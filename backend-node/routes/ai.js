@@ -34,6 +34,7 @@ const FEATURES = {
   'exh-advice':      { label: '전시 참가사 상황 상담',      effort: 'medium', where: '전시 참가사 드로어' },
   'mail-draft':      { label: 'AI로 메일 초안',            effort: 'medium', where: '메일 쓰기 · 여러 곳에 메일' },
   'org-pdf-summary': { label: '업체 소개서 PDF 요약',       effort: 'low',    where: '기업 DB › 회사소개' },
+  'contact-pitch':   { label: '컨택 기업 분석·영업 방향',   effort: 'medium', where: '컨택 › 오늘 할 컨택' },
 };
 const EFFORTS = ['low', 'medium', 'high'];
 
@@ -716,6 +717,67 @@ router.post('/org-pdf-summary', async (req, res) => {
   const out = await askJson(req, res, 'org-pdf-summary', { content: content, schema, timeoutMsg: '시간 안에 끝나지 않았어요 — 쪽 수를 줄여 보세요' });
   if (!out) return;
   res.json({ ok: true, ...Object.fromEntries(keys.map((k) => [k, String(out[k] || '').trim().slice(0, k === 'intro' ? 3000 : 300)])) });
+});
+
+/* 컨택 기업 분석·영업 방향 — 이 회사는 어떤 곳이고 이 차수 목표로 어떻게 다가갈지.
+   보내는 것: 회사 정보(이름·국가·종류·업종·웹·품목·회사소개), 참가 이력(행사 이름·역할),
+   이 차수(행사·차수 이름·채널·목표), 연락 기록의 날짜·채널·반응과 메모(메일 주소·번호는 지운다).
+   담당자 이름·전화·메일은 보내지 않는다.
+   body: { org:{ko,en,country,kind,sectors,website,products,intro}, history:[{event,roles}],
+           round:{event,date,name,channel,goal}, attempts:[{date,channel,reaction,note}], today } */
+router.post('/contact-pitch', async (req, res) => {
+  const b = req.body || {};
+  const str = (v, n) => scrub(String(v || '').slice(0, n));
+  const o = b.org || {};
+  const org = { ko: str(o.ko, 80), en: str(o.en, 80), country: str(o.country, 40), kind: str(o.kind, 40),
+    sectors: str(o.sectors, 120), website: str(o.website, 120), products: str(o.products, 400), intro: str(o.intro, 1500) };
+  if (!org.ko && !org.en) return res.status(400).json({ ok: false, error: '회사 이름이 없어요' });
+  const history = (Array.isArray(b.history) ? b.history : []).slice(0, 20).map((h) => ({ event: str(h.event, 60), roles: str(h.roles, 60) })).filter((h) => h.event);
+  const r = b.round || {};
+  const attempts = (Array.isArray(b.attempts) ? b.attempts : []).slice(0, 20).map((a) => ({
+    date: str(a.date, 10), channel: str(a.channel, 6), reaction: str(a.reaction, 20), note: str(a.note, 300) }));
+
+  const schema = {
+    type: 'object', additionalProperties: false, required: ['profile', 'fit', 'angle', 'talk', 'next', 'caution', 'sure'],
+    properties: {
+      profile: { type: 'string' }, fit: { type: 'string' }, angle: { type: 'string' },
+      talk: { type: 'array', items: { type: 'string' } },
+      next: { type: 'string' }, caution: { type: 'string' }, sure: { type: 'boolean' },
+    },
+  };
+  const prompt = [
+    '행사 운영대행사의 영업 담당자가 아래 회사에 TM(전화)·DM(메일)으로 연락하려 합니다.',
+    '이 회사가 어떤 곳인지, 이번 차수 목표로 어떤 방향으로 다가가면 좋을지 한국어로 짧게 정리해 주세요.',
+    '',
+    '답하는 법:',
+    '- profile: 이 회사가 무엇을 하는 곳인지 1~2문장. 잘 알려진 회사면 아는 내용을 써도 되지만, 아래 정보로 판단이 안 되면 «정보가 적어 짐작»이라고 밝히세요.',
+    '- fit: 이 회사가 이번 행사·목표에 왜 맞을 수 있는지(또는 왜 어려운지) 1~2문장. 참가 이력이 있으면 활용하세요.',
+    '- angle: 영업 방향 한두 문장(예: «작년 참가 경험을 꺼내며 신제품 홍보 효과를 강조»).',
+    '- talk: 통화·메일에서 꺼낼 말 2~4개, 각 한 문장. 연락 기록이 있으면 지난 반응·메모를 이어받으세요(부재가 잦으면 시간대·DM 전환 등).',
+    '- next: 지금 할 다음 행동 한 문장.',
+    '- caution: 조심할 점 한 줄(예: 이미 거절, 다른 차수에서 부정). 없으면 "".',
+    '- sure: 회사를 잘 알거나 정보가 충분하면 true, 짐작이 많으면 false.',
+    '- 날짜·금액·혜택을 지어내지 마세요. 담당자 이름은 모릅니다.',
+    '',
+    `오늘: ${str(b.today, 10)}`,
+    `이번 차수: 행사 ${str(r.event, 80) || '-'}${r.date ? ` (${str(r.date, 20)})` : ''} · 차수 ${str(r.name, 80) || '-'} · 채널 ${str(r.channel, 6) || '-'} · 목표 ${str(r.goal, 60) || '-'}`,
+    '',
+    `회사: ${[org.ko, org.en].filter(Boolean).join(' / ')}`,
+    org.country ? `국가: ${org.country}` : '',
+    org.kind ? `종류: ${org.kind}` : '',
+    org.sectors ? `업종: ${org.sectors}` : '',
+    org.website ? `웹: ${org.website}` : '',
+    org.products ? `품목: ${org.products}` : '',
+    org.intro ? `회사소개:${NL}${org.intro}` : '',
+    `참가 이력: ${history.map((h) => `${h.event}${h.roles ? `(${h.roles})` : ''}`).join(', ') || '없음'}`,
+    `연락 기록 (날짜 | 채널 | 반응 | 메모):${NL}${attempts.map((a) => [a.date, a.channel, a.reaction, a.note || '-'].join(' | ')).join(NL) || '없음'}`,
+  ].filter((x) => x !== '').join(NL);
+
+  const out = await askJson(req, res, 'contact-pitch', { content: prompt, schema, maxTokens: 4000 });
+  if (!out) return;
+  const cut = (v, n) => String(v || '').slice(0, n);
+  res.json({ ok: true, profile: cut(out.profile, 500), fit: cut(out.fit, 500), angle: cut(out.angle, 500),
+    talk: (out.talk || []).slice(0, 5).map((t) => cut(t, 300)), next: cut(out.next, 300), caution: cut(out.caution, 300), sure: !!out.sure });
 });
 
 module.exports = router;

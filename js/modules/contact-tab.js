@@ -33,6 +33,7 @@ import { reloadContactData } from '../api/exh-save.js';
 import { buildCoDB } from '../domain/co-db.js';
 import { markSalesTargets } from '../domain/sales-targets.js';
 import { ensureOrgsForNames, orgIdForName } from '../domain/orgs.js';
+import { aiContactPitch } from '../api/ai.js';
 
 /* ── 반응 — 채널마다 누를 수 있는 것이 다르다. next: 다음 연락까지 며칠(0=곧바로),
    close: 이 반응이면 끝낸다. 값은 여기 한 곳에만 둔다. ── */
@@ -83,6 +84,7 @@ function retryAt(m, atts){
 const LS_ROUND = 'contact_round';
 let curRoundId = (() => { try { return localStorage.getItem(LS_ROUND) || null; } catch(e){ return null; } })();
 let stFil = 'now';                 // now(걸 차례+다시 걸 차례) | todo | again | wait | done | goal | contacted | all
+const aiPitch = {};               // 명단 줄 id → AI 영업 방향 답 { loading | error | 답 }
 const histOpen = new Set();        // 기록을 펼친 명단 줄
 const personForm = {};             // 줄마다 열어 둔 담당자 칸 — { mid: 'new' | 연락처 id }
 const editOpen = new Set();        // 주의사항 등을 고치는 중인 줄
@@ -609,6 +611,7 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
       </span>
     </div>
     ${histLine(co)}
+    ${pitchBox(m)}
     ${calling && !calling.me ? `<div style="font-size:var(--fs-11_5);color:var(--am);background:var(--ab);border-radius:var(--rd-4);padding:3px 7px;margin-top:5px;font-weight:600">📞 ${escapeHtml(calling.by)} 님이 거는 중 · ${calling.mins ? `${calling.mins}분 전부터` : '방금'}</div>` : ''}
     ${recentOther ? `<div style="font-size:var(--fs-11);color:var(--a);margin-top:4px">${escapeHtml(recentOther.by_name || '')} 님이 ${escapeHtml(String(recentOther.at).slice(11, 16))}에 기록했어요</div>` : ''}
     ${m.caution ? `<div style="font-size:var(--fs-11);color:var(--re);margin-top:4px">⚠ ${escapeHtml(m.caution)}</div>` : ''}
@@ -1027,6 +1030,45 @@ export function setContactInt(v){ intFil = v; showLimit = 150; renderToday(); }
 export function setContactMiss(on){ missFil = !!on; showLimit = 150; renderToday(); }
 /* 치던 메모는 담아만 둔다 — 다시 그리지 않는다 */
 /* TM 걸기 전에 이 기업이 어느 행사에 어떤 역할로 왔는지 — 기업DB(co.events)와 같은 값. 최근 행사부터 */
+/* AI 영업 방향 — 이 회사는 어떤 곳이고 어떻게 다가갈지. 담당자 이름·번호·메일은 보내지 않는다 */
+function pitchBox(m){
+  const p = aiPitch[m.id];
+  const link = `<a href="javascript:void(0)" onclick="askContactPitch('${escAttr(m.id)}')" style="color:var(--a)">${p && !p.loading ? '↻ 다시 분석' : '✨ AI 영업 방향'}</a>`;
+  if(!p) return `<div style="font-size:var(--fs-11);margin-top:4px">${link}</div>`;
+  if(p.loading) return `<div style="font-size:var(--fs-11);color:var(--i4);margin-top:4px">✨ 회사와 연락 기록을 살펴보는 중…</div>`;
+  if(p.error) return `<div style="font-size:var(--fs-11);color:var(--re);margin-top:4px">AI 분석 실패 — ${escapeHtml(p.error)} · ${link}</div>`;
+  const row = (k, v) => v ? `<div><b style="color:var(--i2)">${k}</b> ${escapeHtml(v)}</div>` : '';
+  return `<div style="font-size:var(--fs-11_5);line-height:1.55;color:var(--i2);background:var(--ad);border-radius:var(--rs);padding:6px 9px;margin-top:5px">
+    ${row('어떤 회사', p.profile)}${row('왜 맞나', p.fit)}${row('영업 방향', p.angle)}
+    ${p.talk?.length ? `<div><b style="color:var(--i2)">꺼낼 말</b><ul style="margin:2px 0 2px 18px;padding:0">${p.talk.map(t => `<li>${escapeHtml(t)}</li>`).join('')}</ul></div>` : ''}
+    ${row('다음 행동', p.next)}
+    ${p.caution ? `<div style="color:var(--re)">⚠ ${escapeHtml(p.caution)}</div>` : ''}
+    <div style="font-size:var(--fs-10_5);color:var(--i4);margin-top:2px">${p.sure ? '' : '정보가 적어 짐작이 섞였어요 · '}AI 답이니 확인하고 쓰세요 · ${link} · <a href="javascript:void(0)" onclick="closeContactPitch('${escAttr(m.id)}')" style="color:var(--i4)">닫기</a></div>
+  </div>`;
+}
+export async function askContactPitch(mid){
+  const m = ROUND_MEMBERS.find(x => x.id === mid);
+  if(!m) return;
+  const r = roundById(m.round_id) || {};
+  const co = coOf(m.org_id) || {};
+  const ev = evOf(r.event_id) || {};
+  aiPitch[mid] = { loading: true }; renderToday();
+  const atts = attemptsOf(m.id);
+  const j = await aiContactPitch({
+    today: today(),
+    org: { ko: co.nameKo || memberName(m), en: co.nameEn || '', country: co.country || '', kind: co.kind || '',
+      sectors: (co.sectors || []).join(', '), website: co.website || '', products: co.products || '', intro: co.intro || '' },
+    history: (co.events || []).map(e => ({ event: e.short || e.name, roles: (e.roles || []).join('·') })),
+    round: { event: evLabel(r.event_id), date: ev.date || '', name: r.name || '', channel: r.channel || '', goal: r.goal || '' },
+    attempts: atts.map(a => ({ date: String(a.at || '').slice(0, 10), channel: a.channel || r.channel || '',
+      reaction: REACTIONS[a.reaction]?.label || a.reaction || '', note: a.note || '' })),
+  });
+  aiPitch[mid] = j.ok ? j : { error: j.error || '실패' };
+  if(j.ok) trackAction('log', '컨택 AI 영업 방향', memberName(m), escapeHtml(memberName(m)));
+  renderToday();
+}
+export function closeContactPitch(mid){ delete aiPitch[mid]; renderToday(); }
+
 function histLine(co){
   const evs = (co?.events || []).slice().sort((a, b) => String(b.date || b.year).localeCompare(String(a.date || a.year)));
   if(!evs.length) return co ? `<div style="font-size:var(--fs-11);color:var(--i4);margin-top:4px">참가 이력 없음</div>` : '';
@@ -1751,7 +1793,7 @@ export async function sendCommit(){
 Object.assign(window, {
   fillMode, fillPickSec, openSendToRound, openAssign, assignCommit, setContactOwner, sendRoundInfo, sendCommit,
   moveToDnc, restoreFromDnc, setContactInt,
-  pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setEvAllView, toggleNavClosed, exportRoundList, exportEvAllCoXlsx, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactEdit,
+  pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setEvAllView, toggleNavClosed, exportRoundList, exportEvAllCoXlsx, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactEdit, askContactPitch, closeContactPitch,
   pickContactPerson, pickContactChannel, recordContact, undoContactAttempt, setContactNext,
   toggleContactGoal, closeContactMember, reopenContactMember, saveContactMemberEdit, removeContactMember,
   openContactCo, openRoundMember, openPersonForm, savePersonForm,
