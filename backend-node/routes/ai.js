@@ -727,7 +727,7 @@ router.post('/org-pdf-summary', async (req, res) => {
 /* 컨택 기업 분석·영업 방향 — 이 회사는 어떤 곳이고 이 차수 목표로 어떻게 다가갈지.
    보내는 것: 회사 정보(이름·국가·종류·업종·웹·품목·회사소개), 참가 이력(행사 이름·역할),
    이 차수(행사·차수 이름·채널·목표), 연락 기록의 날짜·채널·반응과 메모(메일 주소·번호는 지운다).
-   담당자 이름·전화·메일은 보내지 않는다. 회사명으로 웹 검색을 한다(2026-11-30 요청).
+   담당자 이름·전화·메일은 보내지 않는다. 회사명으로 웹 검색을 한다(최대 2번, 2026-11-30 요청).
    body: { org:{ko,en,country,kind,sectors,website,products,intro}, history:[{event,roles}],
            round:{event,date,name,channel,goal}, attempts:[{date,channel,reaction,note}], today } */
 // 업계마다 누가 중요한가 — 영업 방향을 잡을 때 «누구에게·무엇을» 기준
@@ -766,7 +766,7 @@ router.post('/contact-pitch', async (req, res) => {
     '답하는 법:',
     PITCH_GUIDE,
     '',
-    '- 먼저 웹 검색으로 회사명(국문·영문)을 찾아 무엇을 하는 회사인지, 최근 소식(수주·신사업·행사 참가·채용 등)을 확인하세요. 검색은 2~3번이면 충분합니다. 동명 회사와 헷갈리지 않게 웹 주소·업종으로 맞춰 보세요.',
+    '- 먼저 웹 검색으로 회사명(국문·영문)을 찾아 무엇을 하는 회사인지, 최근 소식(수주·신사업·행사 참가·채용 등)을 확인하세요. 검색은 최대 2번입니다. 동명 회사와 헷갈리지 않게 웹 주소·업종으로 맞춰 보세요.',
     '- news: 검색에서 찾은 영업에 쓸 만한 최근 소식 한두 줄(출처 사이트 이름 붙여서). 못 찾았으면 "".',
     '- profile: 이 회사가 무엇을 하는 곳인지 1~2문장. 잘 알려진 회사면 아는 내용을 써도 되지만, 아래 정보로 판단이 안 되면 «정보가 적어 짐작»이라고 밝히세요.',
     '- whom: 이 회사에게 중요한 상대(위 기준) 한 줄 — 우리 행사에서 누구를 만나게 해 줄 수 있는지.',
@@ -793,7 +793,7 @@ router.post('/contact-pitch', async (req, res) => {
   ].filter((x) => x !== '').join(NL);
 
   const out = await askJson(req, res, 'contact-pitch', { content: prompt, schema, maxTokens: 6000,
-    tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3 }], timeoutMsg: '검색이 길어져 시간 안에 끝나지 않았어요 — 다시 눌러 보세요' });
+    tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 2 }], timeoutMsg: '검색이 길어져 시간 안에 끝나지 않았어요 — 다시 눌러 보세요' });
   if (!out) return;
   const cut = (v, n) => String(v || '').slice(0, n);
   res.json({ ok: true, profile: cut(out.profile, 500), news: cut(out.news, 500), whom: cut(out.whom, 300), fit: cut(out.fit, 500), angle: cut(out.angle, 500),
