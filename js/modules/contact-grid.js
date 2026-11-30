@@ -215,6 +215,13 @@ export function setGridFil(k){ gFil = k; renderGrid(); }
    담당 = 명단 줄의 담당 배정, 없으면 차수 담당.
 ══════════════════════════════════════════ */
 let gStaff = '';
+const gFold = new Set();   // 담당자별 — 접어 둔 담당자
+export function toggleGridFold(owner){
+  if(owner === '*all') { gFold.clear(); }
+  else if(owner === '*none') { (window.__gOwners || []).forEach(o => gFold.add(o)); }
+  else gFold.has(owner) ? gFold.delete(owner) : gFold.add(owner);
+  renderGrid();
+}
 let gB = '', gPart = '';   // 반응 숫자를 누르면 — 그 반응(마지막 반응)인 곳만, 파트를 눌렀으면 그 파트만
 export function setGridB(b, owner, rid){
   if(gB === b && gPart === (rid || '') && (owner === undefined || (owner || '') === gStaff)){ gB = ''; gPart = ''; }
@@ -299,8 +306,8 @@ function renderStaffGrid(el, cur, data){
       <th style="${th}" colspan="5">오늘 ${sl(today)}</th><th style="${th};background:var(--ad)" colspan="5">총계 (곳마다 마지막 반응)</th>
       <th style="${th}" rowspan="2">전체 수</th><th style="${th}" rowspan="2">진행률</th><th style="${th}" rowspan="2">목표 달성</th></tr>
     <tr><th style="${th}">진행</th>${SUM_B.map(b => `<th style="${th}">${b}</th>`).join('')}${SUM_B.map(b => `<th style="${th};background:var(--ad)">${b}</th>`).join('')}<th style="${th};background:var(--ad)">계</th></tr></thead>
-    <tbody>${shown.map(g => sumRow(`<b>${escapeHtml(g.owner)}</b>`, g.s, 'background:var(--i9)', g.owner) +
-      g.parts.map(x => sumRow(`<span style="padding-left:14px;cursor:pointer;color:var(--a)" onclick="pickRound('${escAttr(x.r?.id || '')}')">${escapeHtml(x.r?.channel || 'TM')} · ${escapeHtml(x.r?.name || '')}</span>`, x.s, '', g.owner, x.r?.id)).join('')).join('')}
+    <tbody>${shown.map(g => sumRow(`<span style="cursor:pointer" onclick="toggleGridFold('${escAttr(g.owner)}')">${gFold.has(g.owner) ? '▸' : '▾'} <b>${escapeHtml(g.owner)}</b></span>`, g.s, 'background:var(--i9)', g.owner) +
+      (gFold.has(g.owner) ? [] : g.parts).map(x => sumRow(`<span style="padding-left:14px;cursor:pointer;color:var(--a)" onclick="pickRound('${escAttr(x.r?.id || '')}')">${escapeHtml(x.r?.channel || 'TM')} · ${escapeHtml(x.r?.name || '')}</span>`, x.s, '', g.owner, x.r?.id)).join('')).join('')}
       ${shown.length > 1 ? sumRow('<b>합계</b>', tot, 'font-weight:700;background:var(--i8)') : ''}</tbody></table></div>`;
   /* 명단 — 엑셀 TM 현황 시트 */
   let no = 0;
@@ -330,8 +337,9 @@ function renderStaffGrid(el, cur, data){
           <td style="${td};white-space:normal;color:var(--i3);min-width:200px">${escapeHtml(e.note)}</td></tr>`;
       }).join('');
   };
-  const body = shown.map(g => { const inner = g.parts.map(x => partBody(g, x)).join(''); return inner ? `<tr><td colspan="17" style="${td};background:var(--ad);font-weight:700">${escapeHtml(g.owner)}
-      <span style="font-weight:400;color:var(--i3)"> — ${g.s.touched}/${g.s.total}곳 연락 · 목표 ${g.s.goal}</span></td></tr>` + inner : ''; }).join('');
+  window.__gOwners = shown.map(g => g.owner);
+  const body = shown.map(g => { const fold = gFold.has(g.owner); const inner = g.parts.map(x => partBody(g, x)).join(''); return inner ? `<tr><td colspan="17" style="${td};background:var(--ad);font-weight:700;cursor:pointer" onclick="toggleGridFold('${escAttr(g.owner)}')" title="${fold ? '펼치기' : '접기'}"><span style="display:inline-block;width:14px">${fold ? '▸' : '▾'}</span>${escapeHtml(g.owner)}
+      <span style="font-weight:400;color:var(--i3)"> — ${g.s.touched}/${g.s.total}곳 연락 · 목표 ${g.s.goal}</span></td></tr>` + (fold ? '' : inner) : ''; }).join('');
   el.innerHTML = `
     <div class="tbar" style="flex-wrap:wrap;gap:8px">
       <div class="seg"><button class="seg-b" onclick="setGridScope('part')">파트별</button><button class="seg-b" onclick="setGridScope('event')">행사 전체</button><button class="seg-b on" onclick="setGridScope('staff')">담당자별</button></div>
@@ -340,7 +348,8 @@ function renderStaffGrid(el, cur, data){
         <option value="">담당자 전체</option>${list.map(g => `<option value="${escAttr(g.owner)}"${gStaff === g.owner ? ' selected' : ''}>${escapeHtml(g.owner)}</option>`).join('')}</select>
       <span class="tct">${no}곳</span>
       ${gB ? `<span class="pill p-blue" style="cursor:pointer" onclick="setGridB('')" title="거르기 풀기">${escapeHtml(gB)}만${gPart ? ` · ${escapeHtml(roundById(gPart)?.name || '')}` : ''} ✕</span>` : ''}
-      <button class="btn bs" style="margin-left:auto" onclick="exportStaffGrid()">엑셀로 받기</button>
+      <span style="margin-left:auto;display:inline-flex;gap:4px"><button class="btn bs" onclick="toggleGridFold('*all')">모두 펼치기</button><button class="btn bs" onclick="toggleGridFold('*none')">모두 접기</button></span>
+      <button class="btn bs" onclick="exportStaffGrid()">엑셀로 받기</button>
     </div>
     ${summary}
     <div class="tw"><table style="width:100%;border-collapse:collapse;min-width:1200px">
@@ -570,4 +579,4 @@ export async function exportStaffGrid(){
   }
 }
 
-Object.assign(window, { renderGrid, setGridFil, setGridScope, setGridStaff, setGridB, exportContactGrid, exportStaffGrid });
+Object.assign(window, { renderGrid, setGridFil, setGridScope, setGridStaff, setGridB, toggleGridFold, exportContactGrid, exportStaffGrid });
