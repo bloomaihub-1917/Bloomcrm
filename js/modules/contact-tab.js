@@ -344,6 +344,7 @@ export function renderToday(){
           <button class="btn bs" onclick="openRoundMail('${escAttr(r.id)}')" title="명단에 기업마다 한 통씩 — 보낸 것은 DM 기록으로 남아요">✉ 메일 보내기</button>
           <button class="btn bs" onclick="openAssign()" title="분야별로 누가 맡을지 정해요">담당 나누기</button>
           <button class="btn bs" onclick="openBulkRemove()" title="여러 곳을 골라 한 번에 빼요">명단 빼기</button>
+          <button class="btn bs" onclick="exportRoundList('${escAttr(r.id)}')" title="이 차수 명단 전체를 엑셀로 — 담당자·연락처·관심도·반응·메모">엑셀로 받기</button>
           <button class="btn bs bp" onclick="openFillRound()">명단 채우기</button>
         </span>
       </div>
@@ -1239,6 +1240,30 @@ export function mainOwnerFor(r, orgId){
   const evRounds = new Set(CONTACT_ROUNDS.filter(x => x.event_id === r.event_id).map(x => x.id));
   return ROUND_MEMBERS.find(m => evRounds.has(m.round_id) && String(m.org_id) === String(orgId) && m.assignee)?.assignee || r.owner || '';
 }
+/* 차수 명단을 엑셀로 — 한 줄에 한 곳(받을 사람·담당·관심도·최근 반응·횟수·연락 기록 전부) */
+export function exportRoundList(id){
+  const r = roundById(id);
+  if(!r || !window.XLSX){ alert('엑셀 도구를 불러오지 못했어요. 새로고침 후 다시 해 주세요.'); return; }
+  const H = ['No', '명단(출처)', '기업', '담당자', '부서·직위', '전화', '휴대폰', '이메일', '담당(우리)', '상태', '관심도', '최근 반응', '최근 연락', '횟수', '목표 달성', '주의사항', '태그', '연락 기록(최근 먼저)'];
+  const rows = [H];
+  membersOf(id).slice().sort((a, b) => memberName(a).localeCompare(memberName(b), 'ko')).forEach((m, i) => {
+    const atts = attemptsOf(m.id), a = atts[0], p = peopleOf(m)[0] || {};
+    const it = interestOf(atts);
+    rows.push([i + 1, m.source || '', memberName(m), p.nameKo || p.nameEn || '', [p.deptKo, p.titleKo].filter(Boolean).join(' '),
+      p.phone1 || '', p.phone2 || '', p.email1 || '', m.assignee || r.owner || '',
+      isDnc(m) ? DNC : m.closed_at ? `끝냄${m.closed_reason ? `(${m.closed_reason})` : ''}` : atts.length ? '연락함' : '연락 전',
+      it ? INTEREST[it] : '', a ? (REACTIONS[a.reaction]?.label || a.reaction || '') : '', a ? String(a.at || '').slice(0, 16) : '',
+      atts.length || '', m.goal_at || '', m.caution || '', tagsOf(m).filter(t => t !== DNC).join(', '),
+      atts.map(x => [String(x.at || '').slice(5, 16), x.channel, REACTIONS[x.reaction]?.label || x.reaction, x.by_name ? `(${x.by_name})` : '', x.contact_name, x.note].filter(Boolean).join(' ')).join(String.fromCharCode(10))]);
+  });
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [5, 14, 26, 10, 14, 14, 14, 24, 9, 9, 8, 9, 15, 5, 11, 16, 14, 80].map(w => ({ wch: w }));
+  ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: 0, c: H.length - 1 } }) };
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, '명단');
+  XLSX.writeFile(wb, `${evLabel(r.event_id)}_${r.channel || 'TM'}_${r.name}_명단_${today()}.xlsx`.replace(/[\/:*?"<>|]/g, ''));
+  trackAction('export', '컨택 차수 명단', r.name, `${escapeHtml(evLabel(r.event_id))} «${escapeHtml(r.name)}» 명단 ${rows.length - 1}곳을 엑셀로 받았어요`);
+}
 export async function toggleRoundClosed(id){
   const r = roundById(id);
   if(!r) return;
@@ -1726,7 +1751,7 @@ export async function sendCommit(){
 Object.assign(window, {
   fillMode, fillPickSec, openSendToRound, openAssign, assignCommit, setContactOwner, sendRoundInfo, sendCommit,
   moveToDnc, restoreFromDnc, setContactInt,
-  pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setEvAllView, toggleNavClosed, exportEvAllCoXlsx, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactEdit,
+  pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setEvAllView, toggleNavClosed, exportRoundList, exportEvAllCoXlsx, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactEdit,
   pickContactPerson, pickContactChannel, recordContact, undoContactAttempt, setContactNext,
   toggleContactGoal, closeContactMember, reopenContactMember, saveContactMemberEdit, removeContactMember,
   openContactCo, openRoundMember, openPersonForm, savePersonForm,
