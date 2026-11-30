@@ -288,6 +288,23 @@ function companyTableHtml(r, d, forCopy = false){
 }
 export function setCoStaff(v){ coStaff = v || ''; renderReport(); }
 export function setCoCh(v){ coCh = v || ''; renderReport(); }
+/* 기업별을 엑셀로 — 보고 있는 범위(담당자·채널·기준일) 그대로, 기록 있는 곳만. 컨택 내용은 한 칸에 줄바꿈 */
+export function exportCompanyXlsx(){
+  const r = roundById(currentRoundId());
+  if(!r || !window.XLSX){ alert('엑셀 도구를 불러오지 못했어요. 새로고침 후 다시 해 주세요.'); return; }
+  const d = repDate || td();
+  const rows = [['담당', '기업', '차수', '누계 건', '마지막 연락', '마지막 반응', '컨택 내용(최근 먼저)']];
+  companyGroups(r, d).filter(([k]) => !coStaff || k === coStaff).forEach(([k, xs]) =>
+    xs.filter(x => x.atts.length).forEach(({ m, rn, atts }) => rows.push([k, memberName(m), rn, atts.length, dayOf(atts[0]),
+      REACTIONS[atts[0].reaction]?.label || '', atts.map(attLine).join('\n')])));
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [{ wch: 10 }, { wch: 28 }, { wch: 18 }, { wch: 8 }, { wch: 12 }, { wch: 10 }, { wch: 90 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, '기업별 컨택');
+  const name = [evLabel(r.event_id), '기업별컨택', coStaff, coCh, d].filter(Boolean).join('_').replace(/[\\/:*?"<>|]/g, '');
+  XLSX.writeFile(wb, `${name}.xlsx`);
+  trackAction('export', '컨택 기업별 엑셀', r.name, `${escapeHtml(evLabel(r.event_id))} 기업별 컨택 ${rows.length - 1}곳을 엑셀로 받았어요`);
+}
 
 let repKind = 'daily';   // 보고 — daily | weekly | company(기업별 컨택 내용)
 let weekEv = null;       // 주간보고 범위 — null이면 지금 차수의 행사, 'all'이면 전체
@@ -359,7 +376,7 @@ export function renderReport(){
         ? `${weekTableHtml(d, weekScope(r))}<details style="padding:8px 12px;font-size:11.5px"><summary style="cursor:pointer;color:var(--i3)">문장으로 보기(특이사항·담당자별 포함)</summary>
             <pre id="rep-text" style="margin:6px 0 0;font-family:inherit;font-size:12px;line-height:1.7;white-space:pre-wrap">${escapeHtml(reportText(r, d, rep))}</pre></details>`
         : `<pre id="rep-text" style="margin:0;padding:10px 12px;font-family:inherit;font-size:12px;line-height:1.7;white-space:pre-wrap">${escapeHtml(reportText(r, d, rep))}</pre>`,
-      `<button id="rep-copy" class="btn bs bp" style="margin-left:auto" onclick="copyDailyReport()">${repKind === 'daily' ? '문장 복사' : '표 복사'}</button>`)}
+      `${repKind === 'company' ? '<button class="btn bs" style="margin-left:auto" onclick="exportCompanyXlsx()">엑셀로 받기</button>' : ''}<button id="rep-copy" class="btn bs bp" style="${repKind === 'company' ? '' : 'margin-left:auto'}" onclick="copyDailyReport()">${repKind === 'daily' ? '문장 복사' : '표 복사'}</button>`)}
 
     ${box('명단별', `<table style="width:100%;border-collapse:collapse"><thead><tr><th style="${thl}">명단</th>${statHead}
         <th style="${th}">${fmtDay(d)}</th><th style="${th}">이번 주</th></tr></thead><tbody>
@@ -433,4 +450,4 @@ export async function copyDailyReport(){
   trackAction('export', `컨택 ${reportName()}`, r.name, `${escapeHtml(evLabel(r.event_id))} ${escapeHtml(r.name)} — ${escapeHtml(d)} ${reportName()} 문장을 복사했어요`);
 }
 
-Object.assign(window, { renderReport, setReportDate, setReportKind, setWeekEvent, setCoStaff, setCoCh, openReportSource, copyDailyReport });
+Object.assign(window, { renderReport, setReportDate, setReportKind, setWeekEvent, setCoStaff, setCoCh, exportCompanyXlsx, openReportSource, copyDailyReport });
