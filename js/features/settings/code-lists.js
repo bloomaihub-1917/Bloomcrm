@@ -266,10 +266,10 @@ export function openBoothPrices(rowId){
     value="${escAttr(fmtN(p[k]?.[cur]))}" placeholder="—" style="width:100%;text-align:right;height:40px;font-size:var(--fs-14)"
     oninput="this.value=this.value.replace(/[^0-9.,]/g,'')">`;
   pop.innerHTML = `<div class="modal" style="max-width:680px;width:94vw">
-    <div class="mh"><div class="mt2">${escapeHtml(c.label || c.code)} — 부스 단가</div>
-      <div class="mc" style="font-size:var(--fs-13);line-height:1.6">부스 <b>1개</b> 기준 금액이에요(부가세 별도라면 아래 설명에 적어 두세요). 모르는 칸은 비워 두면 그 구간·통화는 자동으로 넣지 않아요.
-        조기·사전을 나누는 기준(선착순 부스 수·마감일)은 이 화면 아래 «단가 구간»에서 정해요.</div></div>
-    <div class="mb"><div style="display:grid;grid-template-columns:70px 1fr 1fr;gap:10px;align-items:center;font-size:var(--fs-13)">
+    <div class="mh"><div class="mt2">${escapeHtml(c.label || c.code)} — 부스 단가</div></div>
+    <div class="mb"><div style="font-size:var(--fs-12);line-height:1.6;color:var(--i4);margin-bottom:14px">부스 <b>1개</b> 기준 금액이에요(부가세 별도라면 아래 설명에 적어 두세요). 모르는 칸은 비워 두면 그 구간·통화는 자동으로 넣지 않아요.
+        조기·사전을 나누는 기준(선착순 부스 수·마감일)은 이 화면 아래 «단가 구간»에서 정해요.</div>
+    <div style="display:grid;grid-template-columns:70px 1fr 1fr;gap:10px;align-items:center;font-size:var(--fs-13)">
       <span></span><b style="text-align:right">KRW (₩)</b><b style="text-align:right">USD ($)</b>
       ${PRICE_TIERS.map(([k, l]) => `<b>${l}</b>${cell(k, 'krw')}${cell(k, 'usd')}`).join('')}
     </div>
