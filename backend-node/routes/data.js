@@ -511,6 +511,11 @@ async function enrollTouchedOrgs(client, user, before) {
   const inEvent = new Set((await client.query(
     `SELECT DISTINCT r.event_id || '|' || m.org_id k FROM round_members m JOIN contact_rounds r ON r.id = m.round_id
       WHERE m.org_id = ANY($1::text[])`, [changed.map((o) => o.id)])).rows.map((x) => x.k));
+  /* 한 기업은 한 사람이 — 같은 행사 다른 차수에서 이미 맡은 사람이 있으면 그 사람, 없으면 차수 담당자 */
+  const evOf = new Map((await client.query(`SELECT id, event_id FROM contact_rounds WHERE id = ANY($1::text[])`, [rounds.map((r) => r.id)])).rows.map((x) => [x.id, x.event_id]));
+  const mainBy = new Map((await client.query(
+    `SELECT r.event_id || '|' || m.org_id k, max(m.assignee) a FROM round_members m JOIN contact_rounds r ON r.id = m.round_id
+      WHERE m.org_id = ANY($1::text[]) AND coalesce(m.assignee,'') <> '' GROUP BY 1`, [changed.map((o) => o.id)])).rows.map((x) => [x.k, x.a]));
   const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
   const recs = [];
   changed.forEach((o) => {
@@ -518,7 +523,8 @@ async function enrollTouchedOrgs(client, user, before) {
     rounds.forEach((r) => {
       if (!secs.includes(r.sector) || have.has(r.id + '|' + o.id) || inEvent.has(r.event_id + '|' + o.id)) return;
       recs.push({ id: genId('RM-'), round_id: r.id, org_id: o.id, org_name: o.name_ko || o.name_en || '',
-        source: '기업DB 등록', created_at: now, assignee: r.owner || '' });
+        source: '기업DB 등록', created_at: now, assignee: mainBy.get(evOf.get(r.id) + '|' + o.id) || r.owner || '' });
+      if (!mainBy.has(evOf.get(r.id) + '|' + o.id) && r.owner) mainBy.set(evOf.get(r.id) + '|' + o.id, r.owner);
     });
   });
   if (recs.length) await bulkUpsert(client, 'round_members', 'id',

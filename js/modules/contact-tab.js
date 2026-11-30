@@ -1168,10 +1168,17 @@ export async function saveRoundEditor(id){
 async function giveUnassigned(rid, who){
   const ms = membersOf(rid).filter(m => !m.assignee);
   if(!ms.length) return;
-  ms.forEach(m => { m.assignee = who; });
-  const res = await postToSheet({ sheet: 'round_members', action: 'batchUpsert', dataRows: ms.map(m => ({ id: m.id, assignee: who })) }, '분야 담당 지정');
+  // 다른 차수에서 이미 맡은 사람이 있는 기업은 그 사람 그대로(한 기업은 한 사람이)
+  const r = roundById(rid);
+  ms.forEach(m => { m.assignee = mainOwnerFor(r, m.org_id) || who; });
+  const res = await postToSheet({ sheet: 'round_members', action: 'batchUpsert', dataRows: ms.map(m => ({ id: m.id, assignee: m.assignee })) }, '분야 담당 지정');
   if(!res.ok){ ms.forEach(m => { m.assignee = ''; }); return; }
   trackAction('edit', '컨택 담당 나누기', roundById(rid)?.name || '', `담당 없던 ${ms.length}곳 → ${escapeHtml(who)}`);
+}
+/* 한 기업은 한 사람이 TM·DM — 같은 행사 다른 차수에서 이미 맡은 사람이 있으면 그 사람, 없으면 차수 담당자 */
+export function mainOwnerFor(r, orgId){
+  const evRounds = new Set(CONTACT_ROUNDS.filter(x => x.event_id === r.event_id).map(x => x.id));
+  return ROUND_MEMBERS.find(m => evRounds.has(m.round_id) && String(m.org_id) === String(orgId) && m.assignee)?.assignee || r.owner || '';
 }
 export async function toggleRoundClosed(id){
   const r = roundById(id);
@@ -1230,7 +1237,7 @@ export async function importSentToRound(evKey, name, items){
     if(!m){
       const last = it.sends.map(s => s.ts).sort().pop() || now;
       m = { id: genId('RM-', i), round_id: r.id, org_id: orgId, org_name: co ? coName(co) : it.name, source: name,
-        assignee: r.owner || '', caution: '', hold_until: '', call_hours: '', goal_at: '', closed_at: '', closed_reason: '', created_at: now,
+        assignee: mainOwnerFor(r, orgId), caution: '', hold_until: '', call_hours: '', goal_at: '', closed_at: '', closed_reason: '', created_at: now,
         // 마지막으로 보낸 날 + «보냄» 기다림 날수 뒤가 다음 확인일
         next_at: (() => { const d = new Date(String(last).slice(0, 10)); d.setDate(d.getDate() + (REACTIONS.sent.next || 3)); return d.toISOString().slice(0, 10); })() };
       mem.push(m);
@@ -1419,7 +1426,7 @@ async function addMembers(cos, source, roundId = curRoundId, people = null){
   if(!r || !cos.length) return false;
   const now = nowStamp();
   const rows = cos.map((c, i) => ({ id: genId('RM-', i), round_id: r.id, org_id: c.key, org_name: coName(c),
-    source, assignee: r.owner || '', caution: '', hold_until: '', call_hours: '', next_at: '', goal_at: '', closed_at: '', closed_reason: '', created_at: now }));
+    source, assignee: mainOwnerFor(r, c.key), caution: '', hold_until: '', call_hours: '', next_at: '', goal_at: '', closed_at: '', closed_reason: '', created_at: now }));
   ROUND_MEMBERS.push(...rows);
   (window.renderCrm || renderToday)(); renderRoundNav();
   const res = await addRoundMembers(rows);

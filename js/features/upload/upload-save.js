@@ -351,7 +351,7 @@ export async function runValidationStep(newRows, dupRows){
       const o = getOrgById(id) || {};
       rows.push({ id: 'RM-' + Date.now() + '_' + rows.length, round_id: round.id, org_id: id,
         org_name: o.name_ko || o.name_en || nm, source: uploadedFileName || '업로드',
-        assignee: round.owner || '', created_at: now });
+        assignee: mainOwnerFor(round, id), created_at: now });
     });
     if(rows.length){
       const r = await addRoundMembers(rows);
