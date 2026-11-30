@@ -29,7 +29,7 @@ export const BUCKET = {
 const BUCKETS = ['관심 상', '관심 중·하', '부정', '미연결', '보냄'];
 
 /* 파트(차수)별로 본다 — 행사 전체 1천여 곳 × 차수 26열은 한 파트 현황을 보기 어려웠다(11-27).
-   part: 왼쪽에서 고른 차수 명단·열만 / event: 행사 전체 */
+   part: 왼쪽에서 고른 차수 명단·열만 / event: 행사 전체 / staff: 담당자 › 파트로 묶은 엑셀식 현황(11-30) */
 let gScope = (() => { try { return localStorage.getItem('ct-grid-scope') || 'part'; } catch(e){ return 'part'; } })();
 export function setGridScope(v){ gScope = v; try { localStorage.setItem('ct-grid-scope', v); } catch(e){} renderGrid(); }
 let gFil = 'all';   // all | todo(이 차수 연락 전) | goal(목표 달성) | open(아직 안 끝남)
@@ -83,6 +83,7 @@ export function renderGrid(){
     return;
   }
   const data = gridData(cur.event_id);
+  if(gScope === 'staff') return renderStaffGrid(el, cur, data);
   const part = gScope === 'part';
   const rounds = part ? data.rounds.filter(r => r.id === cur.id) : data.rounds;
   const rows = part ? data.rows.filter(row => row.cells[cur.id]) : data.rows;
@@ -105,7 +106,7 @@ export function renderGrid(){
 
   el.innerHTML = `
     <div class="tbar" style="flex-wrap:wrap;gap:8px">
-      <div class="seg"><button class="seg-b${part ? ' on' : ''}" onclick="setGridScope('part')">파트별</button><button class="seg-b${part ? '' : ' on'}" onclick="setGridScope('event')">행사 전체</button></div>
+      <div class="seg"><button class="seg-b${part ? ' on' : ''}" onclick="setGridScope('part')">파트별</button><button class="seg-b${part ? '' : ' on'}" onclick="setGridScope('event')">행사 전체</button><button class="seg-b" onclick="setGridScope('staff')">담당자별</button></div>
       <span style="font-size:var(--fs-13);font-weight:700">${escapeHtml(part ? cur.name : evLabel(cur.event_id))}</span>
       <span style="font-size:var(--fs-11);color:var(--i4)">${part ? `${escapeHtml(evLabel(cur.event_id))} · ${rows.length}곳` : `차수 ${rounds.length}개 · ${rows.length}곳`}</span>
       <div class="seg">${seg('all', '전체')}${seg('todo', '연락 전')}${seg('open', '안 끝남')}${seg('goal', '목표 달성')}</div>
@@ -186,6 +187,135 @@ function primaryPeople(row){
 }
 
 export function setGridFil(k){ gFil = k; renderGrid(); }
+
+/* ══════════════════════════════════════════
+   담당자별 — 담당자 › 파트(차수) › 기업. 엑셀 TM 현황(DM 1·2차 · TM 1·2·3차 일자 · 횟수 · 반응 · 확정 · 진행 내용)과
+   위에 «TM 현황» 요약표(주간누적 · 오늘 · 총계 반응별 · 전체 수 · 진행률).
+   담당 = 명단 줄의 담당 배정, 없으면 차수 담당.
+══════════════════════════════════════════ */
+let gStaff = '';
+export function setGridStaff(v){ gStaff = v || ''; renderGrid(); }
+const SUM_B = ['관심 상', '관심 중·하', '부정', '미연결'];
+const dOf = (a) => String(a.at || '').slice(0, 10);
+const md = (a) => a ? dOf(a).slice(5).replace('-', '/') : '';
+function staffData(data){
+  const t = new Date(); const p = (v) => String(v).padStart(2, '0');
+  const ymd = (x) => `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}`;
+  const today = ymd(t);
+  const w = new Date(t); w.setDate(t.getDate() - ((t.getDay() + 6) % 7));
+  const mon = ymd(w);
+  const groups = new Map();   // 담당 → Map(차수 id → { r, items })
+  data.rows.forEach(row => Object.entries(row.cells).forEach(([rid, c]) => {
+    const r = roundById(rid);
+    const owner = c.m.assignee || r?.owner || '(담당 없음)';
+    if(!groups.has(owner)) groups.set(owner, new Map());
+    const g = groups.get(owner);
+    if(!g.has(rid)) g.set(rid, { r, items: [] });
+    g.get(rid).items.push({ row, c });
+  }));
+  const stat = (items) => {
+    const s = { total: items.length, touched: 0, week: 0, day: 0, goal: 0 };
+    SUM_B.forEach(b => { s[b] = 0; s['d' + b] = 0; });
+    items.forEach(({ c }) => {
+      if(c.atts.length){ s.touched++; const b = BUCKET[c.atts[0].reaction]; if(s[b] !== undefined) s[b]++; }
+      s.week += c.atts.filter(a => dOf(a) >= mon).length;
+      c.atts.filter(a => dOf(a) === today).forEach(a => { s.day++; const b = BUCKET[a.reaction]; if(s['d' + b] !== undefined) s['d' + b]++; });
+      if(isGoal(c.m)) s.goal++;
+    });
+    return s;
+  };
+  const list = [...groups.entries()]
+    .sort((a, b) => (a[0] === '(담당 없음)') - (b[0] === '(담당 없음)') || a[0].localeCompare(b[0], 'ko'))
+    .map(([owner, g]) => {
+      const parts = [...g.values()].sort((a, b) => String(a.r?.name || '').localeCompare(String(b.r?.name || ''), 'ko'))
+        .map(x => ({ ...x, items: x.items.sort((a, b) => a.row.name.localeCompare(b.row.name, 'ko')), s: stat(x.items) }));
+      return { owner, parts, s: stat(parts.flatMap(x => x.items)) };
+    });
+  return { list, today, mon };
+}
+/* 한 곳의 엑셀식 칸 — DM·TM 일자는 오래된 것부터 1차·2차… */
+function excelCells(c, r){
+  const asc = c.atts.slice().reverse();
+  const ch = (a) => String(a.channel || r?.channel || 'TM').toUpperCase();
+  const dm = asc.filter(a => ch(a) === 'DM'), tm = asc.filter(a => ch(a) !== 'DM');
+  const a0 = c.atts[0];
+  return { dm1: md(dm[0]), dm2: md(dm[1]), tm1: md(tm[0]), tm2: md(tm[1]), tm3: md(tm[2]), tmN: tm.length,
+    b: a0 ? BUCKET[a0.reaction] : '', goal: c.m.goal_at || '', note: (c.atts.find(a => a.note) || {}).note || '' };
+}
+function renderStaffGrid(el, cur, data){
+  const { list, today, mon } = staffData(data);
+  const shown = list.filter(g => !gStaff || g.owner === gStaff);
+  const q = ((document.getElementById('crm-q') || {}).value || '').trim().toLowerCase();
+  const th = 'position:sticky;top:0;background:var(--i8);z-index:1;font-size:var(--fs-11);padding:6px 7px;border-bottom:1px solid var(--i6);white-space:nowrap;text-align:center';
+  const td = 'padding:5px 7px;border-bottom:1px solid var(--i7);font-size:var(--fs-11_5);white-space:nowrap';
+  const n = (v) => v ? v : '<span style="color:var(--i5)">-</span>';
+  const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+  const sl = (d) => d.slice(5).replace('-', '/');
+  /* 요약 — 엑셀 «3) TM 현황» */
+  const sumRow = (label, s, style = '') => `<tr style="${style}"><td style="${td};text-align:left">${label}</td>
+    <td style="${td};text-align:right">${n(s.week)}</td><td style="${td};text-align:right">${n(s.day)}</td>
+    ${SUM_B.map(b => `<td style="${td};text-align:right">${n(s['d' + b])}</td>`).join('')}
+    ${SUM_B.map(b => `<td style="${td};text-align:right">${n(s[b])}</td>`).join('')}
+    <td style="${td};text-align:right;font-weight:700">${s.touched}</td>
+    <td style="${td};text-align:right">${s.total}</td><td style="${td};text-align:right;color:var(--a);font-weight:600">${pct(s.touched, s.total)}%</td>
+    <td style="${td};text-align:right;color:var(--g);font-weight:600">${n(s.goal)}</td></tr>`;
+  const tot = { week: 0, day: 0, touched: 0, total: 0, goal: 0 };
+  SUM_B.forEach(b => { tot[b] = 0; tot['d' + b] = 0; });
+  shown.forEach(g => Object.keys(tot).forEach(k => { tot[k] += g.s[k]; }));
+  const summary = `<div class="sec" style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;min-width:900px">
+    <thead><tr><th style="${th}" rowspan="2">구분 (담당 › 파트)</th><th style="${th}" rowspan="2">주간누적<div style="font-weight:400;color:var(--i4)">${sl(mon)}~</div></th>
+      <th style="${th}" colspan="5">오늘 ${sl(today)}</th><th style="${th};background:var(--ad)" colspan="5">총계 (곳마다 마지막 반응)</th>
+      <th style="${th}" rowspan="2">전체 수</th><th style="${th}" rowspan="2">진행률</th><th style="${th}" rowspan="2">목표 달성</th></tr>
+    <tr><th style="${th}">진행</th>${SUM_B.map(b => `<th style="${th}">${b}</th>`).join('')}${SUM_B.map(b => `<th style="${th};background:var(--ad)">${b}</th>`).join('')}<th style="${th};background:var(--ad)">계</th></tr></thead>
+    <tbody>${shown.map(g => sumRow(`<b>${escapeHtml(g.owner)}</b>`, g.s, 'background:var(--i9)') +
+      g.parts.map(x => sumRow(`<span style="padding-left:14px;cursor:pointer;color:var(--a)" onclick="pickRound('${escAttr(x.r?.id || '')}')">${escapeHtml(x.r?.channel || 'TM')} · ${escapeHtml(x.r?.name || '')}</span>`, x.s)).join('')).join('')}
+      ${shown.length > 1 ? sumRow('<b>합계</b>', tot, 'font-weight:700;background:var(--i8)') : ''}</tbody></table></div>`;
+  /* 명단 — 엑셀 TM 현황 시트 */
+  let no = 0;
+  const hit = (row) => !q || [row.name, ...fullContacts(coOf(row.org_id)).flatMap(p => [p.nameKo, p.nameEn, p.phone1, p.phone2, p.email1])]
+    .filter(Boolean).join(' ').toLowerCase().includes(q);
+  const body = shown.map(g => `<tr><td colspan="17" style="${td};background:var(--ad);font-weight:700">${escapeHtml(g.owner)}
+      <span style="font-weight:400;color:var(--i3)"> — ${g.s.touched}/${g.s.total}곳 연락 · 목표 ${g.s.goal}</span></td></tr>` +
+    g.parts.map(x => {
+      const items = x.items.filter(({ row }) => hit(row));
+      if(!items.length) return '';
+      return `<tr><td colspan="17" style="${td};background:var(--i9);font-weight:600;padding-left:18px">${escapeHtml(x.r?.channel || 'TM')} · ${escapeHtml(x.r?.name || '')}
+        <span style="font-weight:400;color:var(--i4)"> ${x.s.touched}/${x.s.total}곳</span></td></tr>` +
+      items.map(({ row, c }) => {
+        const e = excelCells(c, x.r);
+        const p = peopleOf(c.m)[0];
+        const mark = (b) => `<td style="${td};text-align:center;color:var(--a);font-weight:700">${e.b === b ? 'O' : ''}</td>`;
+        return `<tr style="cursor:pointer" onclick="openRoundMember('${escAttr(c.m.id)}')">
+          <td style="${td};color:var(--i4)">${++no}</td>
+          <td style="${td};font-weight:600;white-space:normal">${escapeHtml(row.name)}</td>
+          <td style="${td}">${escapeHtml(p ? (p.nameKo || p.nameEn || '') : '')}</td>
+          <td style="${td};color:var(--i3)">${escapeHtml(p ? (p.phone2 || p.phone1 || '') : '')}</td>
+          <td style="${td};color:var(--i3)">${escapeHtml(p?.email1 || '')}</td>
+          <td style="${td}">${e.dm1}</td><td style="${td}">${e.dm2}</td>
+          <td style="${td}">${e.tm1}</td><td style="${td}">${e.tm2}</td><td style="${td}">${e.tm3}</td>
+          <td style="${td};text-align:center">${e.tmN ? e.tmN + '회' : ''}</td>
+          ${SUM_B.map(mark).join('')}
+          <td style="${td};color:var(--g)">${escapeHtml(e.goal)}</td>
+          <td style="${td};white-space:normal;color:var(--i3);min-width:200px">${escapeHtml(e.note)}</td></tr>`;
+      }).join('');
+    }).join('')).join('');
+  el.innerHTML = `
+    <div class="tbar" style="flex-wrap:wrap;gap:8px">
+      <div class="seg"><button class="seg-b" onclick="setGridScope('part')">파트별</button><button class="seg-b" onclick="setGridScope('event')">행사 전체</button><button class="seg-b on" onclick="setGridScope('staff')">담당자별</button></div>
+      <span style="font-size:var(--fs-13);font-weight:700">${escapeHtml(evLabel(cur.event_id))}</span>
+      <select onchange="setGridStaff(this.value)" style="font-size:var(--fs-11_5);border:1px solid var(--i6);border-radius:5px;padding:3px 5px">
+        <option value="">담당자 전체</option>${list.map(g => `<option value="${escAttr(g.owner)}"${gStaff === g.owner ? ' selected' : ''}>${escapeHtml(g.owner)}</option>`).join('')}</select>
+      <span class="tct">${no}곳</span>
+    </div>
+    ${summary}
+    <div class="tw"><table style="width:100%;border-collapse:collapse;min-width:1200px">
+      <thead><tr><th style="${th}" rowspan="2">No</th><th style="${th}" rowspan="2">기업</th><th style="${th}" colspan="3">담당자</th>
+        <th style="${th}" colspan="2">DM 활동</th><th style="${th}" colspan="4">TM 활동</th><th style="${th}" colspan="4">반응</th>
+        <th style="${th}" rowspan="2">확정</th><th style="${th}" rowspan="2">진행 내용</th></tr>
+      <tr><th style="${th}">성명</th><th style="${th}">연락처</th><th style="${th}">이메일</th><th style="${th}">1차</th><th style="${th}">2차</th>
+        <th style="${th}">1차</th><th style="${th}">2차</th><th style="${th}">3차</th><th style="${th}">TM 횟수</th>${SUM_B.map(b => `<th style="${th}">${b}</th>`).join('')}</tr></thead>
+      <tbody>${body || `<tr><td colspan="17" style="${td};text-align:center;color:var(--i4);padding:30px">명단이 없어요</td></tr>`}</tbody></table></div>`;
+}
 
 /* ══════════════════════════════════════════
    엑셀
@@ -335,4 +465,4 @@ export async function exportContactGrid(){
   }
 }
 
-Object.assign(window, { renderGrid, setGridFil, setGridScope, exportContactGrid });
+Object.assign(window, { renderGrid, setGridFil, setGridScope, setGridStaff, exportContactGrid });
