@@ -396,6 +396,23 @@ let evAllLimit = 200;
 let evAllBy = '';                  // 기록 거르기 — 블룸 담당자(건 사람)
 let evAllCh = '';                  // 기록 거르기 — 채널(TM·DM…)
 let evAllView = 'list';            // 연락 기록 보기 — 'list' 기록순 | 'company' 기업별
+let evAllLast = null;   // 마지막으로 그린 기업별 묶음 — 엑셀로 받기에 그대로 쓴다
+export function exportEvAllCoXlsx(){
+  if(!evAllLast || !window.XLSX){ alert('엑셀 도구를 불러오지 못했어요. 새로고침 후 다시 해 주세요.'); return; }
+  const { k, coRows, mById } = evAllLast;
+  const line = (a) => `${String(a.at || '').slice(0, 10)} ${a.channel || ''} ${REACTIONS[a.reaction]?.label || a.reaction || ''}${a.by_name ? ` (${a.by_name})` : ''}${[a.contact_name, a.note].filter(Boolean).length ? ' — ' + [a.contact_name, a.note].filter(Boolean).join(' · ') : ''}`;
+  const rows = [['기업', '차수', '건', '마지막 연락', '마지막 반응', '담당', '연락 내용(최근 먼저)']];
+  coRows.forEach(xs => { const a0 = xs[0], m = mById.get(a0.member_id);
+    rows.push([m ? memberName(m) : coName(a0.org_id) || '', [...new Set(xs.map(a => roundById(a.round_id)?.name).filter(Boolean))].join(', '),
+      xs.length, String(a0.at || '').slice(0, 10), REACTIONS[a0.reaction]?.label || a0.reaction || '',
+      [...new Set(xs.map(a => a.by_name).filter(Boolean))].join(', '), xs.map(line).join(String.fromCharCode(10))]); });
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [{ wch: 28 }, { wch: 22 }, { wch: 6 }, { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 90 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, '기업별 연락 기록');
+  const name = [evLabel(k), '연락기록_기업별', evAllBy, evAllCh, today()].filter(Boolean).join('_').replace(/[<>:"|?*\/]/g, '');
+  XLSX.writeFile(wb, `${name}.xlsx`);
+}
 export function setEvAllView(v){ evAllView = v === 'company' ? 'company' : 'list'; evAllLimit = 200; renderToday(); }
 let evAllTab = 'rounds';            // 'rounds' 차수별 | 'log' 연락 기록
 export function setEvAllTab(t){ evAllTab = t === 'log' ? 'log' : 'rounds'; renderToday(); }
@@ -447,6 +464,7 @@ function renderEventAll(el){
   const byCo = new Map();
   atts.forEach(a => { const key = a.member_id || ('o:' + a.org_id); if(!byCo.has(key)) byCo.set(key, []); byCo.get(key).push(a); });
   const coRows = [...byCo.values()];
+  evAllLast = { k, coRows, mById };
   const th = 'text-align:left;padding:5px 8px;font-size:var(--fs-11);color:var(--i4);font-weight:600;border-bottom:1px solid var(--i7);white-space:nowrap';
   const tdc = 'padding:5px 8px;font-size:var(--fs-12);border-bottom:1px solid var(--i8)';
   const num = (v, c) => `<td style="${tdc};text-align:right${c ? `;color:${c}` : ''}">${v}</td>`;
@@ -480,7 +498,8 @@ function renderEventAll(el){
         ${sel('ch', evAllCh, chs.map(x => [x, x]), 'TM·DM 전체')}
         <span>기록 ${atts.length}건${evAllView === 'company' ? ` · ${coRows.length}곳` : ''}</span>
         <span style="margin-left:auto;display:inline-flex;gap:4px">${[['list', '기록순'], ['company', '기업별']].map(([v, l]) =>
-          `<button class="btn bs${evAllView === v ? ' bp' : ''}" onclick="setEvAllView('${v}')">${l}</button>`).join('')}</span>
+          `<button class="btn bs${evAllView === v ? ' bp' : ''}" onclick="setEvAllView('${v}')">${l}</button>`).join('')}
+          ${evAllView === 'company' ? '<button class="btn bs" onclick="exportEvAllCoXlsx()">엑셀로 받기</button>' : ''}</span>
       </div>`}
     </div>
     ${evAllTab !== 'log' ? '' : `<div class="sec-rows">
@@ -1693,7 +1712,7 @@ export async function sendCommit(){
 Object.assign(window, {
   fillMode, fillPickSec, openSendToRound, openAssign, assignCommit, setContactOwner, sendRoundInfo, sendCommit,
   moveToDnc, restoreFromDnc, setContactInt,
-  pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setEvAllView, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactEdit,
+  pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setEvAllView, exportEvAllCoXlsx, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactEdit,
   pickContactPerson, pickContactChannel, recordContact, undoContactAttempt, setContactNext,
   toggleContactGoal, closeContactMember, reopenContactMember, saveContactMemberEdit, removeContactMember,
   openContactCo, openRoundMember, openPersonForm, savePersonForm,
