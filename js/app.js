@@ -8,6 +8,7 @@
    뒤 실행되므로 DOMContentLoaded로 감싸지 않아도 안전하다.
 ═══════════════════════════════════════════════════════════════ */
 
+import './core/keep-scroll.js';   // 체크박스를 눌러도 스크롤 자리 지키기(다시 그려도) — 스스로 document에 건다
 import './modules/db-tab.js';
 import './features/mdb/mdb-bulk.js';   // 마스터DB 선택 → 초청·일괄 고치기·지우기 — 스스로 window에 건다
 import './features/mdb/roster-sync.js';   // 행사 DB «명단 맞추기» — 새 명단 파일과 역할 명단 견주기 — 스스로 window에 건다
