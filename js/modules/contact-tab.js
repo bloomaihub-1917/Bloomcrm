@@ -386,13 +386,15 @@ export function renderToday(){
 
 /* ══════════════════════════════════════════
    행사 전체 컨택 — 한 행사의 모든 차수를 한눈에
-   위: 차수별 명단·연락함·지금 할 곳·목표 달성 / 아래: 모든 연락 기록(최근 것부터).
+   탭 «차수별»: 명단·연락함·지금 할 곳·목표 달성 / 탭 «연락 기록»: 모든 기록(최근 것부터).
    기업을 누르면 그 차수 명단의 줄로 간다(openRoundMember).
 ══════════════════════════════════════════ */
 let evAll = null;                  // 보고 있는 행사 key — 있으면 차수 대신 행사 전체를 보인다
 let evAllRound = '';               // 기록 거르기 — 차수
 let evAllReact = '';               // 기록 거르기 — 반응
 let evAllLimit = 200;
+let evAllTab = 'rounds';            // 'rounds' 차수별 | 'log' 연락 기록
+export function setEvAllTab(t){ evAllTab = t === 'log' ? 'log' : 'rounds'; renderToday(); }
 export function pickEventAll(k){
   evAll = k; evAllRound = ''; evAllReact = ''; evAllLimit = 200;
   window.switchCV?.('today');
@@ -446,7 +448,9 @@ function renderEventAll(el){
         <span class="pill p-gray">${escapeHtml(evLabel(k))}</span>
         <span style="font-size:var(--fs-11);color:var(--i4)">차수 ${rounds.length} · 기업 ${orgN}곳 · 기록 ${evAtts.length}건</span>
       </div>
-      <div style="overflow-x:auto;margin-top:10px">
+      <div style="display:inline-flex;gap:4px;margin-top:10px">${[['rounds', `차수별 (${rounds.length})`], ['log', `연락 기록 (${evAtts.length})`]].map(([t, l]) =>
+        `<button class="btn bs${evAllTab === t ? ' bp' : ''}" onclick="setEvAllTab('${t}')">${l}</button>`).join('')}</div>
+      ${evAllTab === 'rounds' ? `<div style="overflow-x:auto;margin-top:10px">
         <table style="width:100%;border-collapse:collapse">
           <thead><tr><th style="${th}">차수</th><th style="${th}">담당</th><th style="${th};text-align:right">명단</th><th style="${th};text-align:right">연락함</th>
             <th style="${th};text-align:right">지금 할 곳</th><th style="${th};text-align:right">목표 달성</th><th style="${th};text-align:right">기록</th></tr></thead>
@@ -457,14 +461,13 @@ function renderEventAll(el){
             <tr style="font-weight:700"><td style="${tdc}">합계</td><td style="${tdc}"></td>${num(tot.n)}${num(tot.contacted)}${num(tot.now)}${num(tot.goal)}${num(tot.atts)}</tr>
           </tbody>
         </table>
-      </div>
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:var(--fs-11);color:var(--i4)">
+      </div>` : `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:var(--fs-11);color:var(--i4)">
         ${sel('round', evAllRound, rounds.map(r => [r.id, r.name || '(이름 없음)']), '차수 전체')}
         ${sel('react', evAllReact, reacts.map(x => [x, REACTIONS[x]?.label || x]), '반응 전체')}
         <span>기록 ${atts.length}건</span>
-      </div>
+      </div>`}
     </div>
-    <div class="sec-rows">
+    ${evAllTab !== 'log' ? '' : `<div class="sec-rows">
       ${!atts.length ? `<div class="empty" style="height:auto;padding:30px 10px"><p style="font-size:var(--fs-12)">${evAtts.length ? '해당하는 기록이 없어요' : '이 행사에 아직 연락 기록이 없어요'}</p></div>`
         : `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;background:var(--W)">
           <thead><tr><th style="${th}">언제</th><th style="${th}">기업</th><th style="${th}">차수</th><th style="${th}">채널</th><th style="${th}">반응</th><th style="${th}">누가</th><th style="${th}">받은 사람 · 메모</th></tr></thead>
@@ -481,7 +484,7 @@ function renderEventAll(el){
               <td style="${tdc};color:var(--i3)">${escapeHtml([a.contact_name, a.note].filter(Boolean).join(' · '))}</td></tr>`;
           }).join('')}</tbody></table></div>
           ${atts.length > evAllLimit ? `<div style="text-align:center;margin-top:8px"><button class="btn" onclick="evAllMore()">${atts.length - evAllLimit}건 더 보기</button></div>` : ''}`}
-    </div>`;
+    </div>`}`;
 }
 
 /* 기다림이 언제 풀리나 — 연락 자제일 › 다음 연락일 › 부재중 다시 걸 시각 */
@@ -1660,7 +1663,7 @@ export async function sendCommit(){
 Object.assign(window, {
   fillMode, fillPickSec, openSendToRound, openAssign, assignCommit, setContactOwner, sendRoundInfo, sendCommit,
   moveToDnc, restoreFromDnc, setContactInt,
-  pickRound, pickEventAll, setEvAllFil, evAllMore, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactEdit,
+  pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactEdit,
   pickContactPerson, pickContactChannel, recordContact, undoContactAttempt, setContactNext,
   toggleContactGoal, closeContactMember, reopenContactMember, saveContactMemberEdit, removeContactMember,
   openContactCo, openRoundMember, openPersonForm, savePersonForm,
