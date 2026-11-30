@@ -14,7 +14,7 @@
    열은 진하게 보이고, 위쪽 거르기(목표 달성·연락 전 …)도 그 차수를 기준으로 한다.
 ══════════════════════════════════════════════════════════════ */
 import { CONTACT_ROUNDS, CONTACT_ATTEMPTS } from '../state.js';
-import { REACTIONS, memberState, currentRoundId, isGoal } from './contact-tab.js';
+import { REACTIONS, memberState, currentRoundId, isGoal, interestOf, INTEREST } from './contact-tab.js';
 import { roundById, membersOf, attemptsOf, memberName, peopleOf, coOf, fullContacts, evLabel } from '../domain/rounds.js';
 import { loadExcelJs } from './exh-export.js';
 import { showSaveErrorToast } from '../api.js';
@@ -113,12 +113,12 @@ export function renderGrid(){
       <span class="tct">${list.length}곳</span>
     </div>
     ${part ? partStrip(allStats, cur.id) : ''}
-    <div class="tw"><table style="width:100%;border-collapse:collapse;min-width:${360 + rounds.length * 150}px">
+    <div class="tw"><table style="width:100%;border-collapse:collapse;min-width:${part ? 1000 : 360 + rounds.length * 150}px">
       <thead><tr>
         <th style="${th};width:34px">No</th>
         <th style="${th}">기업</th>
         <th style="${th}">담당자</th>
-        ${rounds.map(r => {
+        ${part ? ['관심도', '최근 반응', '횟수', '마지막 연락', '비고 (최근 메모 · 주의사항)'].map(h => `<th style="${th}">${h}</th>`).join('') : rounds.map(r => {
           const s = stats[r.id];
           const on = r.id === cur.id;
           return `<th style="${th};${on ? 'background:var(--ad);color:var(--a)' : ''};cursor:pointer" onclick="pickRound('${escAttr(r.id)}')" title="${escapeHtml(r.purpose || '')}">
@@ -136,10 +136,10 @@ export function renderGrid(){
             ${row.sources.size ? `<div style="font-size:var(--fs-10_5);color:var(--i4)">${escapeHtml([...row.sources].join(' · '))}</div>` : ''}</td>
           <td style="${td}">${p ? `${escapeHtml(p.nameKo || p.nameEn || '')} <span style="color:var(--i4)">${escapeHtml(p.titleKo || '')}</span>
             <div style="font-size:var(--fs-10_5);color:var(--i4)">${escapeHtml(p.phone2 || p.phone1 || '')}</div>` : '<span style="color:var(--i5)">—</span>'}</td>
-          ${rounds.map(r => cellHtml(row.cells[r.id], r, r.id === cur.id, td)).join('')}
+          ${part ? partCells(row.cells[cur.id], cur, td) : rounds.map(r => cellHtml(row.cells[r.id], r, r.id === cur.id, td)).join('')}
           <td style="${td};white-space:nowrap;color:var(--i3)">${row.last ? `${escapeHtml(String(row.last.at).slice(5, 10))} ${escapeHtml(row.last.by_name || '')}<div style="font-size:var(--fs-10_5);color:var(--i4)">총 ${row.total}번</div>` : '<span style="color:var(--i5)">—</span>'}</td>
         </tr>`;
-      }).join('') : `<tr><td colspan="${4 + rounds.length}" style="${td};text-align:center;color:var(--i4);padding:30px">${rows.length ? '해당하는 곳이 없어요' : '이 행사 차수에 명단이 아직 없어요'}</td></tr>`}</tbody>
+      }).join('') : `<tr><td colspan="${part ? 9 : 4 + rounds.length}" style="${td};text-align:center;color:var(--i4);padding:30px">${rows.length ? '해당하는 곳이 없어요' : '이 행사 차수에 명단이 아직 없어요'}</td></tr>`}</tbody>
     </table></div>`;
 }
 
@@ -162,6 +162,24 @@ function partStrip(allStats, curId){
     }).join('')}</tbody></table></div>`;
 }
 
+/* 파트별 — 고른 차수 한 곳의 관심도·최근 반응·횟수·마지막 연락·비고를 칸으로 펼친다 */
+const INT_CLS = { positive: 'p-green', hold: 'p-blue', low: 'p-gray', negative: 'p-red' };
+function partCells(c, r, td){
+  if(!c) return `<td colspan="5" style="${td};color:var(--i5)">—</td>`;
+  const a = c.atts[0];
+  const R = a && REACTIONS[a.reaction];
+  const it = interestOf(c.atts);
+  const notes = c.atts.filter(x => x.note).slice(0, 3);
+  const go = `onclick="openRoundMember('${escAttr(c.m.id)}')" style="${td};cursor:pointer`;
+  return `<td ${go}">${it ? `<span class="pill ${INT_CLS[it] || 'p-gray'}">${escapeHtml(INTEREST[it])}</span>` : '<span style="color:var(--i5)">—</span>'}</td>
+    <td ${go}">${isGoal(c.m) ? `<span class="pill p-green">✓ ${escapeHtml(r.goal || '목표')}</span>` : c.m.closed_at ? '<span class="pill p-gray">끝냄</span>'
+      : a ? `<span class="pill ${R?.cls || 'p-gray'}">${escapeHtml(R?.label || a.reaction)}</span>` : `<span style="color:var(--a);font-size:var(--fs-11)">${r.channel === 'DM' ? '보낼 차례' : '걸 차례'}</span>`}</td>
+    <td ${go};text-align:center">${c.atts.length || ''}</td>
+    <td ${go};white-space:nowrap;color:var(--i3)">${a ? `${escapeHtml(String(a.at).slice(5, 10))} ${escapeHtml(a.by_name || '')}` : ''}</td>
+    <td ${go};white-space:normal;min-width:260px;line-height:1.5">
+      ${notes.map((x, i) => `<div style="${i ? 'color:var(--i4);font-size:var(--fs-10_5)' : ''}">${i ? escapeHtml(String(x.at).slice(5, 10)) + ' ' : ''}${escapeHtml(x.note)}</div>`).join('')}
+      ${c.m.caution ? `<div style="color:var(--re);font-size:var(--fs-11)">⚠ ${escapeHtml(c.m.caution)}</div>` : ''}</td>`;
+}
 function cellHtml(c, r, on, td){
   const bg = on ? ';background:var(--selb)' : '';
   if(!c) return `<td style="${td}${bg};color:var(--i5)">—</td>`;
