@@ -274,7 +274,7 @@ function companyTableHtml(r, d, forCopy = false){
   return `<table style="width:100%;border-collapse:collapse"><thead><tr>
     <th style="${h}">기업</th><th style="${h}">차수</th><th style="${h};text-align:right">누계 건</th><th style="${h}">마지막 연락</th><th style="${h}">마지막 반응</th><th style="${h}">컨택 내용(최근 먼저)</th></tr></thead><tbody>
     ${groups.map(([k, xs]) => {
-      const shown = forCopy ? xs.filter(x => x.atts.length) : xs;
+      const shown = xs.filter(x => x.atts.length);   // 기록 있는 곳만
       const t = xs.filter(x => x.atts.length).length;
       return `<tr><td colspan="6" style="${g}">${escapeHtml(k)} <span style="font-weight:400;color:#666">— ${t}/${xs.length}곳 연락 · ${xs.reduce((s, x) => s + x.atts.length, 0)}건</span></td></tr>
       ${shown.map(({ m, rn, atts }) => { const a0 = atts[0]; return `<tr>
