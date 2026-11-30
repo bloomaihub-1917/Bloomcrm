@@ -138,7 +138,7 @@ export function weeklyText(_r, d, ev = 'all'){
 }
 
 /* ── 주간보고 표 — 행사 › 차수 한 줄씩 ── */
-const WCOLS = ['이번 주 건', '곳', '지난주', '증감', ...BUCKETS, '새로 연락', '이번 주 목표', '연락한 곳', '진행률', '누계 목표'];
+const WCOLS = ['이번 주 건', '곳', '지난주', '증감', ...BUCKETS, '새로 연락', '이번 주 목표', '누계 건', '연락한 곳', '진행률', '누계 목표'];
 function weekRows(d, ev){
   const mon = mondayOf(d), prevMon = shift(mon, -7), prevEnd = shift(mon, -1);
   return CONTACT_ROUNDS.filter(x => membersOf(x.id).length && (ev === 'all' || x.event_id === ev))
@@ -156,6 +156,7 @@ function weekRows(d, ev){
         ...BUCKETS.map(b => wk.filter(a => BUCKET[a.reaction] === b).length),
         [...first.values()].filter(v => v >= mon).length,
         membersOf(r.id).filter(m => m.goal_at && m.goal_at >= mon && m.goal_at <= d).length,
+        all.length,
         `${sum.touched}/${sum.total}`, `${pct(sum.touched, sum.total)}%`, sum.goal] };
     });
 }
@@ -216,7 +217,7 @@ function roundWeekText(r, d){
       L.push(`  - ${k}: ${xs.length}건(${orgs(xs)}곳) · 관심 상 ${b['관심 상']} · 관심 중·하 ${b['관심 중·하']} · 부정 ${b['부정']}`);
     });
   }
-  L.push(`· 누계: 명단 ${sum.total}곳 중 ${sum.touched}곳 연락(${pct(sum.touched, sum.total)}%), ${goal} ${sum.goal}곳`);
+  L.push(`· 누계 ${all.length}건: 명단 ${sum.total}곳 중 ${sum.touched}곳 연락(${pct(sum.touched, sum.total)}%), ${goal} ${sum.goal}곳`);
   L.push(`  최근 반응 — ${BUCKETS.map(b => `${b} ${sum[b]}`).join(' · ')}`);
   if(goalWk.length){
     L.push(`· 이번 주 ${goal}`);
