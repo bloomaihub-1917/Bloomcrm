@@ -6,9 +6,9 @@
    그래서 한 번 올리면
      1) 사업·계약 담당자 → Master DB (contactUpserter — 같은 사람 찾기·16자리 id·기업DB 연결)
      2) 같은 사람 → 고른 행사의 «바이어» 참가
-     3) 기관마다 영업 파이프라인(crm_targets) 한 줄 — 공고(사업명·금액·게시일·공고번호)를 기록으로
+     3) (없앰 2026-11-30) 협의 보드(crm_targets) 카드는 만들지 않는다 — 바이어는 컨택 차수로만
      4) 차수를 고르면 그 차수 명단(round_members)에 기관을 넣고, 담당자를 그 행사 영업 DB(sales_targets)로 켠다
-   를 한 번에 한다. 이미 있는 참가·파이프라인 줄은 건드리지 않고, 파이프라인에는 새 공고만 기록에 더한다.
+   를 한 번에 한다. 이미 있는 참가·차수 명단 줄은 건드리지 않는다.
 
    rows: «검증 공고» 시트를 배열 그대로(머리글 줄 포함). 머리글 이름으로 칸을 찾는다. */
 const { contactUpserter } = require('../db/contact-upsert');
@@ -88,32 +88,10 @@ async function importG2bBuyers(client, { rows, eventId, roundId = '', role = '�
     partNew++; p.part = '새로';
   }
 
-  // 3) 영업 파이프라인 — 기관 한 줄, 공고는 기록(log)에
-  let crmNew = 0, crmAdded = 0, seq = 0;
-  const orgs = [];
-  for (const [org, deals] of byOrg) {
-    deals.sort((a, b) => b.게시일.localeCompare(a.게시일));
-    const note = (d) => `[나라장터] ${d.사업명} · ${d.유형 || '유형 미상'} · ${d.금액 ? (d.금액 / 1e8).toFixed(2) + '억' + (d.금액기준 ? `(${d.금액기준})` : '') : '금액 미상'}${d.공고번호 ? ' · ' + d.공고번호 : ''}${d.url ? '\n' + d.url : ''}`;
-    const ex = (await client.query('SELECT id, log, "lastActivity" FROM crm_targets WHERE name=$1 AND event=$2', [org, ev.name])).rows[0];
-    if (ex) {
-      let log = []; try { log = JSON.parse(ex.log || '[]'); } catch {}
-      const fresh = deals.filter((d) => !log.some((l) => String(l.text || '').includes(d.공고번호 || d.사업명)));
-      if (fresh.length) {
-        log = [...fresh.map((d) => ({ type: '메모', date: d.게시일, color: '#9C9890', text: note(d) })), ...log];
-        const last = [ex.lastActivity, deals[0].게시일].filter(Boolean).sort().pop();
-        await client.query('UPDATE crm_targets SET log=$2, "lastActivity"=$3 WHERE id=$1', [ex.id, JSON.stringify(log), last]);
-        crmAdded += fresh.length;
-      }
-      orgs.push({ org, deals: deals.length, state: fresh.length ? `공고 ${fresh.length}건 더함` : '이미 있음' });
-      continue;
-    }
-    const log = deals.map((d) => ({ type: '메모', date: d.게시일, color: '#9C9890', text: note(d) }));
-    await client.query(`INSERT INTO crm_targets (id,name,"nameEn",sector,hq,event,role,status,priority,assignee,"currentStage","lastActivity",log)
-      VALUES ($1,$2,'',$3,'',$4,$5,'미접촉','mid','','1',$6,$7)`,
-      [String(Date.now() + seq++), org, '공공 행사대행 발주', ev.name, role, deals[0].게시일, JSON.stringify(log)]);
-    crmNew++;
-    orgs.push({ org, deals: deals.length, state: '새로' });
-  }
+  // 3) 기관 목록 — 협의 보드(crm_targets)에는 넣지 않는다(2026-11-30). 바이어는 컨택 차수(4)로만 다룬다.
+  //    전에는 기관마다 «미접촉» 카드를 만들어, 차수에 못 들어간 기관까지 169곳이 협의 보드에 쌓였다.
+  const crmNew = 0, crmAdded = 0;
+  const orgs = [...byOrg].map(([org, deals]) => ({ org, deals: deals.length, state: '' }));
 
   // 4) 차수 명단 — 고른 차수에 기관을 넣고(이미 있으면 건너뜀), 담당자는 이 행사 영업 DB로 켠다(화면 «명단 채우기»와 같다)
   let round = null, rmNew = 0, rmHad = 0, stNew = 0;

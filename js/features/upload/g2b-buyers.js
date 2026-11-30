@@ -1,7 +1,7 @@
 /* ══════════════════════════════════════════════════════════════
    features/upload/g2b-buyers.js — 데이터 업로드 › 나라장터 발주기관 → 바이어
    나라장터 행사대행 공고 엑셀(«검증 공고» 시트)을 올리면
-     담당자 → Master DB(기업DB 연결) · 고른 행사의 바이어 · 기관별 영업 파이프라인(공고를 기록으로)
+     담당자 → Master DB(기업DB 연결) · 고른 행사의 바이어 · 고른 컨택 차수 명단(협의 보드에는 넣지 않음)
    을 서버(backend-node/lib/g2b-buyers.js)가 한 번에 한다. 먼저 시험 실행 결과를 보여 주고 «저장»으로 넣는다.
    window에 거는 것은 맨 아래, 이 파일을 읽는 것은 app.js.
 ═══════════════════════════════════════════════════════════════ */
@@ -106,7 +106,6 @@ function report(r, applied){
       ${stat(r.deals, `공고 · 기관 ${r.orgCount}곳`)}
       ${stat(c.created, `새 연락처 · 붙임 ${c.attached}`)}
       ${stat(r.participations.created, `${ev} 바이어 추가`)}
-      ${stat(r.pipeline.created, `영업 파이프라인 새 기관${r.pipeline.dealsAdded ? ` · 공고 ${r.pipeline.dealsAdded}건 더함` : ''}`)}
       ${r.round ? stat(r.round.added, `차수 «${h(r.round.name)}» 명단에 넣을 기관${r.round.existed ? ` · 이미 ${r.round.existed}` : ''}`) : ''}
       ${r.round ? stat(r.round.salesOn, '영업 DB로 켤 담당자') : ''}
       ${stat(r.orgsCreated.length, '기업DB 새 기업')}
@@ -116,11 +115,11 @@ function report(r, applied){
         <span class="g2b-tag">${p.created ? '새로' : '기존 연락처'}</span>${p.part === '있음' ? ' <span class="g2b-tag">이미 바이어</span>' : ''}</li>`))}
     ${list(`같은 사람인지 확인할 ${c.suspects.length}명 — 새 사람으로 넣어요`, c.suspects.map(s =>
       `<li>${h(s.name)} (${h(s.org)}) ≈ ${h(s.withName)} (${h(s.withOrg)}) — ${h(s.why)}</li>`))}
-    ${list(`이름·메일이 없어 연락처로 못 넣은 ${r.skipped.length}건 (기관은 파이프라인에 들어가요)`, r.skipped.map(s =>
+    ${list(`이름·메일이 없어 연락처로 못 넣은 ${r.skipped.length}건 `, r.skipped.map(s =>
       `<li>${h(s.org)} ${h(s.kind)} — ${h(s.dept)} ${h(s.phone)}</li>`))}
-    ${r.round ? list(`담당자가 없어 차수 명단에 못 넣는 기관 ${r.round.noContact.length}곳 — 파이프라인에는 들어가요`, r.round.noContact.map(o => `<li>${h(o)}</li>`)) : ''}
+    ${r.round ? list(`담당자가 없어 차수 명단에 못 넣는 기관 ${r.round.noContact.length}곳 — 전화번호를 찾아 직접 넣어 주세요`, r.round.noContact.map(o => `<li>${h(o)}</li>`)) : ''}
     ${list('기업DB에 새로 만드는 기업', r.orgsCreated.length ? [`<li>${r.orgsCreated.map(h).join(', ')}</li>`] : [])}
-    ${list('영업 파이프라인', r.orgs.map(o => `<li>${h(o.org)} · 공고 ${o.deals}건 <span class="g2b-tag">${h(o.state)}</span></li>`))}`;
+    ${list('발주기관', r.orgs.map(o => `<li>${h(o.org)} · 공고 ${o.deals}건</li>`))}`;
 }
 
 window.handleG2bFile = handleG2bFile;

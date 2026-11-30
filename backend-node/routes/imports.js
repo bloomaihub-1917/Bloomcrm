@@ -2,7 +2,7 @@
    imports.js — 화면에서 올리는 정해진 양식의 엑셀 가져오기
 
      POST /api/imports/g2b-buyers   { eventId, roundId?, rows, apply }
-          나라장터 행사대행 발주기관 담당자 → Master DB + 행사 바이어 + 영업 파이프라인(lib/g2b-buyers.js)
+          나라장터 행사대행 발주기관 담당자 → Master DB + 행사 바이어 + 컨택 차수 명단(lib/g2b-buyers.js)
           apply가 없으면 시험 실행 — 같은 일을 한 뒤 되돌리고 결과만 돌려준다
 ══════════════════════════════════════════════════════════════ */
 const express = require('express');
