@@ -237,37 +237,55 @@ function roundWeekText(r, d){
   return L.join('\n');
 }
 
-/* ── 기업별 — 차수 명단의 곳마다 기준일까지 한 컨택(최근 먼저) ── */
+/* ── 기업별 — 그 행사의 모든 차수 명단을 합쳐, 담당자마다 곳별 컨택(최근 먼저) ──
+   담당 = 명단 줄의 담당 배정, 없으면 차수 담당. */
+let coStaff = '';   // 기업별 — 담당자 하나만 보기(비면 전체)
+const coOwner = (m) => m.assignee || roundById(m.round_id)?.owner || '(담당 없음)';
 function companyRows(r, d){
-  return membersOf(r.id).map(m => ({ m, atts: attemptsOf(m.id).filter(a => dayOf(a) <= d) }))
+  return CONTACT_ROUNDS.filter(x => x.event_id === r.event_id).flatMap(x => membersOf(x.id))
+    .map(m => ({ m, rn: roundById(m.round_id)?.name || '', owner: coOwner(m), atts: attemptsOf(m.id).filter(a => dayOf(a) <= d) }))
     .sort((a, b) => String(b.atts[0]?.at || '').localeCompare(String(a.atts[0]?.at || '')) || memberName(a.m).localeCompare(memberName(b.m)));
 }
-const attLine = (a) => `${dayOf(a)} ${REACTIONS[a.reaction]?.label || ''}${a.by_name ? ` (${a.by_name})` : ''}${a.note ? ` — ${a.note}` : ''}`;
+function companyGroups(r, d){
+  const g = new Map();
+  companyRows(r, d).forEach(x => { if(!g.has(x.owner)) g.set(x.owner, []); g.get(x.owner).push(x); });
+  return [...g.entries()].sort((a, b) => (a[0] === '(담당 없음)') - (b[0] === '(담당 없음)') || a[0].localeCompare(b[0]));
+}
+const attLine = (a) => `${dayOf(a)} ${a.channel || ''} ${REACTIONS[a.reaction]?.label || ''}${a.by_name ? ` (${a.by_name})` : ''}${a.note ? ` — ${a.note}` : ''}`;
 function companyText(r, d){
-  const L = [`[${evLabel(r.event_id)}] ${r.name} — ${fmtDay(d)} 기준 기업별 컨택`];
-  companyRows(r, d).filter(x => x.atts.length).forEach(({ m, atts }) => {
-    L.push('', `■ ${memberName(m)} — ${atts.length}건`);
-    atts.forEach(a => L.push(`  - ${attLine(a)}`));
+  const L = [`[${evLabel(r.event_id)}] 전체 차수 — ${fmtDay(d)} 기준 담당자별 기업 컨택`];
+  companyGroups(r, d).filter(([k]) => !coStaff || k === coStaff).forEach(([k, xs]) => {
+    const t = xs.filter(x => x.atts.length);
+    L.push('', `▶ ${k} — ${t.length}/${xs.length}곳 연락`);
+    t.forEach(({ m, rn, atts }) => {
+      L.push(`■ ${memberName(m)} [${rn}] — ${atts.length}건`);
+      atts.forEach(a => L.push(`  - ${attLine(a)}`));
+    });
   });
   return L.join('\n');
 }
 function companyTableHtml(r, d, forCopy = false){
-  const rows = companyRows(r, d);
+  const groups = companyGroups(r, d).filter(([k]) => !coStaff || k === coStaff);
   const c = forCopy ? 'border:1px solid #ccc;padding:4px 8px;font-size:12px;vertical-align:top' : 'font-size:12px;padding:6px 8px;border-bottom:1px solid var(--i7);vertical-align:top';
   const h = forCopy ? c + ';background:#f2f2f2;font-weight:700' : 'font-size:11px;padding:6px 8px;border-bottom:1px solid var(--i6);background:var(--i8);white-space:nowrap;text-align:left';
-  const shown = forCopy ? rows.filter(x => x.atts.length) : rows;
-  if(!shown.length) return '<div style="padding:14px 12px;font-size:11.5px">명단이 없어요</div>';
+  const g = forCopy ? c + ';background:#e8eefc;font-weight:700' : 'font-size:12.5px;padding:8px;background:var(--ad);font-weight:700;border-bottom:1px solid var(--i6)';
+  if(!groups.length) return '<div style="padding:14px 12px;font-size:11.5px">명단이 없어요</div>';
   return `<table style="width:100%;border-collapse:collapse"><thead><tr>
-    <th style="${h}">기업</th><th style="${h}">담당</th><th style="${h};text-align:right">누계 건</th><th style="${h}">마지막 연락</th><th style="${h}">마지막 반응</th><th style="${h}">컨택 내용(최근 먼저)</th></tr></thead><tbody>
-    ${shown.map(({ m, atts }) => { const a0 = atts[0]; return `<tr>
+    <th style="${h}">기업</th><th style="${h}">차수</th><th style="${h};text-align:right">누계 건</th><th style="${h}">마지막 연락</th><th style="${h}">마지막 반응</th><th style="${h}">컨택 내용(최근 먼저)</th></tr></thead><tbody>
+    ${groups.map(([k, xs]) => {
+      const shown = forCopy ? xs.filter(x => x.atts.length) : xs;
+      const t = xs.filter(x => x.atts.length).length;
+      return `<tr><td colspan="6" style="${g}">${escapeHtml(k)} <span style="font-weight:400;color:#666">— ${t}/${xs.length}곳 연락 · ${xs.reduce((s, x) => s + x.atts.length, 0)}건</span></td></tr>
+      ${shown.map(({ m, rn, atts }) => { const a0 = atts[0]; return `<tr>
       <td style="${c};font-weight:600">${escapeHtml(memberName(m))}</td>
-      <td style="${c};white-space:nowrap">${escapeHtml(m.assignee || '')}</td>
+      <td style="${c}">${escapeHtml(rn)}</td>
       <td style="${c};text-align:right">${atts.length || ''}</td>
       <td style="${c};white-space:nowrap">${a0 ? escapeHtml(dayOf(a0)) : ''}</td>
       <td style="${c};white-space:nowrap">${a0 ? escapeHtml(REACTIONS[a0.reaction]?.label || '') : '<span style="color:#999">연락 전</span>'}</td>
-      <td style="${c};white-space:normal;line-height:1.6">${atts.map(a => escapeHtml(attLine(a))).join('<br>')}</td></tr>`; }).join('')}
+      <td style="${c};white-space:normal;line-height:1.6">${atts.map(a => escapeHtml(attLine(a))).join('<br>')}</td></tr>`; }).join('')}`; }).join('')}
     </tbody></table>`;
 }
+export function setCoStaff(v){ coStaff = v || ''; renderReport(); }
 
 let repKind = 'daily';   // 보고 — daily | weekly | company(기업별 컨택 내용)
 let weekEv = null;       // 주간보고 범위 — null이면 지금 차수의 행사, 'all'이면 전체
@@ -329,7 +347,9 @@ export function renderReport(){
         <option value="all"${weekScope(r) === 'all' ? ' selected' : ''}>전체 행사</option>
         ${[...new Set(CONTACT_ROUNDS.filter(x => membersOf(x.id).length || x.id === r.id).map(x => x.event_id))].map(ev =>
           `<option value="${escAttr(ev)}"${weekScope(r) === ev ? ' selected' : ''}>${escapeHtml(evLabel(ev))}</option>`).join('')}
-      </select>` : ''}`,
+      </select>` : repKind === 'company' ? `<select onchange="setCoStaff(this.value)" style="font-size:11.5px;border:1px solid var(--i6);border-radius:5px;padding:3px 5px">
+        <option value="">담당자 전체</option>${companyGroups(r, d).map(([k]) => `<option value="${escAttr(k)}"${coStaff === k ? ' selected' : ''}>${escapeHtml(k)}</option>`).join('')}
+      </select><span style="font-size:10.5px;color:var(--i4)">${escapeHtml(evLabel(r.event_id))} 모든 차수 합침</span>` : ''}`,
       repKind === 'company' ? companyTableHtml(r, d)
       : repKind === 'weekly'
         ? `${weekTableHtml(d, weekScope(r))}<details style="padding:8px 12px;font-size:11.5px"><summary style="cursor:pointer;color:var(--i3)">문장으로 보기(특이사항·담당자별 포함)</summary>
@@ -409,4 +429,4 @@ export async function copyDailyReport(){
   trackAction('export', `컨택 ${reportName()}`, r.name, `${escapeHtml(evLabel(r.event_id))} ${escapeHtml(r.name)} — ${escapeHtml(d)} ${reportName()} 문장을 복사했어요`);
 }
 
-Object.assign(window, { renderReport, setReportDate, setReportKind, setWeekEvent, openReportSource, copyDailyReport });
+Object.assign(window, { renderReport, setReportDate, setReportKind, setWeekEvent, setCoStaff, openReportSource, copyDailyReport });
