@@ -618,7 +618,8 @@ export const _orgOnlyRows = [];
 
 /* 명단 한 줄에서 소속 기업에 붙일 값 — 기업 DB에서 비어 있는 칸만 채운다.
    품목은 연락처(products)에도 그대로 남는다(마스터DB 검색이 그쪽을 본다). */
-export const COMPANY_FILL = ['website', 'notes', 'products', 'intro'];
+// phone·email은 담당자 없는 줄(_orgOnlyRows)만 싣는다 — 사람 줄의 번호는 그 사람 것이라 회사에 안 붙인다
+export const COMPANY_FILL = ['website', 'notes', 'products', 'intro', 'phone', 'email'];
 export const companyInfoOf = r => ({
   key: (r.orgKo || r.orgEn || '').trim(),
   website: r._companyWebsite || '', notes: r._companyNote || '',
@@ -866,7 +867,10 @@ function applyColumnMap(colMap){
      그래서 연락처는 만들지 않되 기업은 등록한다. */
   const orgOnly = result.filter(c => !c.nameKo && !c.nameEn && (c.orgKo || c.orgEn));
   _orgOnlyRows.splice(0, _orgOnlyRows.length,
-    ...orgOnly.map(c => ({ name: (c.orgKo || c.orgEn).trim(), beat: c.beat || '', info: companyInfoOf(c) })));
+    /* 담당자가 없으니 그 줄의 전화·메일은 회사 대표 번호·메일이다 — 기업에 붙인다(빈 칸만).
+       전에는 버려서 «업체명·전화·메일»만 있는 명단을 올리면 연락처가 통째로 사라졌다(2026-11-30) */
+    ...orgOnly.map(c => ({ name: (c.orgKo || c.orgEn).trim(), beat: c.beat || '',
+      info: { ...companyInfoOf(c), phone: c.phone1 || c.phone2 || '', email: c.email1 || c.email2 || '' } })));
 
   mappedContacts.splice(0, mappedContacts.length,
     ...result.filter(c => c.nameKo || c.nameEn));

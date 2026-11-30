@@ -410,7 +410,7 @@ export async function runValidationStep(newRows, dupRows){
     if(savedCount > 0) addAiLog('ok', '기업 ' + savedCount + '개를 기업DB에 저장했어요.');
     if(filledFields.size){
       const n = k => [...filledFields.values()].filter(s => s.has(k)).length;
-      const parts = [['products', '취급 품목'], ['intro', '회사소개'], ['website', '웹사이트'], ['notes', '메모']]
+      const parts = [['products', '취급 품목'], ['intro', '회사소개'], ['website', '웹사이트'], ['notes', '메모'], ['phone', '대표 전화'], ['email', '대표 메일']]
         .filter(([k]) => n(k)).map(([k, label]) => label + ' ' + n(k));
       addAiLog('ok', '기업 ' + filledFields.size + '곳의 빈 칸을 명단 값으로 채웠어요 — ' + parts.join(' · '));
     }
