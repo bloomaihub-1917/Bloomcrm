@@ -240,10 +240,11 @@ function roundWeekText(r, d){
 /* ── 기업별 — 그 행사의 모든 차수 명단을 합쳐, 담당자마다 곳별 컨택(최근 먼저) ──
    담당 = 명단 줄의 담당 배정, 없으면 차수 담당. */
 let coStaff = '';   // 기업별 — 담당자 하나만 보기(비면 전체)
+let coCh = '';      // 기업별 — 채널(TM·DM…) 하나만 보기(비면 전체)
 const coOwner = (m) => m.assignee || roundById(m.round_id)?.owner || '(담당 없음)';
 function companyRows(r, d){
   return CONTACT_ROUNDS.filter(x => x.event_id === r.event_id).flatMap(x => membersOf(x.id))
-    .map(m => ({ m, rn: roundById(m.round_id)?.name || '', owner: coOwner(m), atts: attemptsOf(m.id).filter(a => dayOf(a) <= d) }))
+    .map(m => ({ m, rn: roundById(m.round_id)?.name || '', owner: coOwner(m), atts: attemptsOf(m.id).filter(a => dayOf(a) <= d && (!coCh || (a.channel || '') === coCh)) }))
     .sort((a, b) => String(b.atts[0]?.at || '').localeCompare(String(a.atts[0]?.at || '')) || memberName(a.m).localeCompare(memberName(b.m)));
 }
 function companyGroups(r, d){
@@ -253,7 +254,7 @@ function companyGroups(r, d){
 }
 const attLine = (a) => `${dayOf(a)} ${a.channel || ''} ${REACTIONS[a.reaction]?.label || ''}${a.by_name ? ` (${a.by_name})` : ''}${a.note ? ` — ${a.note}` : ''}`;
 function companyText(r, d){
-  const L = [`[${evLabel(r.event_id)}] 전체 차수 — ${fmtDay(d)} 기준 담당자별 기업 컨택`];
+  const L = [`[${evLabel(r.event_id)}] 전체 차수${coCh ? ` ${coCh}` : ''} — ${fmtDay(d)} 기준 담당자별 기업 컨택`];
   companyGroups(r, d).filter(([k]) => !coStaff || k === coStaff).forEach(([k, xs]) => {
     const t = xs.filter(x => x.atts.length);
     L.push('', `▶ ${k} — ${t.length}/${xs.length}곳 연락`);
@@ -286,6 +287,7 @@ function companyTableHtml(r, d, forCopy = false){
     </tbody></table>`;
 }
 export function setCoStaff(v){ coStaff = v || ''; renderReport(); }
+export function setCoCh(v){ coCh = v || ''; renderReport(); }
 
 let repKind = 'daily';   // 보고 — daily | weekly | company(기업별 컨택 내용)
 let weekEv = null;       // 주간보고 범위 — null이면 지금 차수의 행사, 'all'이면 전체
@@ -349,6 +351,8 @@ export function renderReport(){
           `<option value="${escAttr(ev)}"${weekScope(r) === ev ? ' selected' : ''}>${escapeHtml(evLabel(ev))}</option>`).join('')}
       </select>` : repKind === 'company' ? `<select onchange="setCoStaff(this.value)" style="font-size:11.5px;border:1px solid var(--i6);border-radius:5px;padding:3px 5px">
         <option value="">담당자 전체</option>${companyGroups(r, d).map(([k]) => `<option value="${escAttr(k)}"${coStaff === k ? ' selected' : ''}>${escapeHtml(k)}</option>`).join('')}
+      </select><select onchange="setCoCh(this.value)" style="font-size:11.5px;border:1px solid var(--i6);border-radius:5px;padding:3px 5px">
+        <option value="">TM·DM 전체</option>${[...new Set(CONTACT_ATTEMPTS.filter(a => roundById(a.round_id)?.event_id === r.event_id).map(a => a.channel).filter(Boolean))].sort().map(x => `<option value="${escAttr(x)}"${coCh === x ? ' selected' : ''}>${escapeHtml(x)}</option>`).join('')}
       </select><span style="font-size:10.5px;color:var(--i4)">${escapeHtml(evLabel(r.event_id))} 모든 차수 합침</span>` : ''}`,
       repKind === 'company' ? companyTableHtml(r, d)
       : repKind === 'weekly'
@@ -429,4 +433,4 @@ export async function copyDailyReport(){
   trackAction('export', `컨택 ${reportName()}`, r.name, `${escapeHtml(evLabel(r.event_id))} ${escapeHtml(r.name)} — ${escapeHtml(d)} ${reportName()} 문장을 복사했어요`);
 }
 
-Object.assign(window, { renderReport, setReportDate, setReportKind, setWeekEvent, setCoStaff, openReportSource, copyDailyReport });
+Object.assign(window, { renderReport, setReportDate, setReportKind, setWeekEvent, setCoStaff, setCoCh, openReportSource, copyDailyReport });
