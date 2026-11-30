@@ -87,7 +87,7 @@ async function logUsage(req, feature, model, usage, ok) {
 
 /* 공통 호출 — 설정을 읽어 꺼진 기능·한도 초과를 막고, 모델·생각 깊이를 정하고, 쓴 양을 남긴다.
    답: 스키마에 맞춘 JSON. 실패하면 res로 바로 답하고 null */
-async function askJson(req, res, feature, { content, schema, maxTokens = 8000, timeoutMsg = '시간 안에 끝나지 않았어요' }) {
+async function askJson(req, res, feature, { content, schema, maxTokens = 8000, timeoutMsg = '시간 안에 끝나지 않았어요', tools }) {
   if (!enabled()) { res.status(503).json({ ok: false, error: 'AI가 꺼져 있어요(ANTHROPIC_API_KEY 없음)' }); return null; }
   const cfg = await loadConfig();
   const fc = cfg.features[feature];
@@ -107,10 +107,15 @@ async function askJson(req, res, feature, { content, schema, maxTokens = 8000, t
       fallbacks: 'default',
       output_config,
       messages: [{ role: 'user', content }],
+      ...(tools ? { tools } : {}),
     }, { timeout: 55000, maxRetries: 0 }); // Vercel 함수는 60초에 끊긴다 — 그 전에 알아듣게 실패한다
     await logUsage(req, feature, r.model || model, r.usage, r.stop_reason !== 'refusal');
     if (r.stop_reason === 'refusal') { res.status(502).json({ ok: false, error: 'AI가 답하지 않았어요' }); return null; }
-    return JSON.parse(r.content.filter((b) => b.type === 'text').map((b) => b.text).join(''));
+    if (r.stop_reason === 'pause_turn') { res.status(504).json({ ok: false, error: timeoutMsg }); return null; }
+    // 검색을 쓰면 «찾아볼게요» 같은 글이 앞에 붙는다 — 마지막 검색 결과 뒤의 글만 JSON이다
+    let from = 0;
+    r.content.forEach((b, i) => { if (b.type === 'web_search_tool_result' || b.type === 'server_tool_use') from = i + 1; });
+    return JSON.parse(r.content.slice(from).filter((b) => b.type === 'text').map((b) => b.text).join(''));
   } catch (e) {
     // 답은 받았는데 JSON으로 못 읽은 경우는 위에서 이미 사용량을 남겼다 — 두 번 세면 월 한도가 빨리 찬다
     if (!(e instanceof SyntaxError)) await logUsage(req, feature, model, null, false);
@@ -722,7 +727,7 @@ router.post('/org-pdf-summary', async (req, res) => {
 /* 컨택 기업 분석·영업 방향 — 이 회사는 어떤 곳이고 이 차수 목표로 어떻게 다가갈지.
    보내는 것: 회사 정보(이름·국가·종류·업종·웹·품목·회사소개), 참가 이력(행사 이름·역할),
    이 차수(행사·차수 이름·채널·목표), 연락 기록의 날짜·채널·반응과 메모(메일 주소·번호는 지운다).
-   담당자 이름·전화·메일은 보내지 않는다.
+   담당자 이름·전화·메일은 보내지 않는다. 회사명으로 웹 검색을 한다(2026-11-30 요청).
    body: { org:{ko,en,country,kind,sectors,website,products,intro}, history:[{event,roles}],
            round:{event,date,name,channel,goal}, attempts:[{date,channel,reaction,note}], today } */
 // 업계마다 누가 중요한가 — 영업 방향을 잡을 때 «누구에게·무엇을» 기준
@@ -747,9 +752,9 @@ router.post('/contact-pitch', async (req, res) => {
     date: str(a.date, 10), channel: str(a.channel, 6), reaction: str(a.reaction, 20), note: str(a.note, 300) }));
 
   const schema = {
-    type: 'object', additionalProperties: false, required: ['profile', 'whom', 'fit', 'angle', 'talk', 'next', 'caution', 'sure'],
+    type: 'object', additionalProperties: false, required: ['profile', 'news', 'whom', 'fit', 'angle', 'talk', 'next', 'caution', 'sure'],
     properties: {
-      profile: { type: 'string' }, whom: { type: 'string' }, fit: { type: 'string' }, angle: { type: 'string' },
+      profile: { type: 'string' }, news: { type: 'string' }, whom: { type: 'string' }, fit: { type: 'string' }, angle: { type: 'string' },
       talk: { type: 'array', items: { type: 'string' } },
       next: { type: 'string' }, caution: { type: 'string' }, sure: { type: 'boolean' },
     },
@@ -761,6 +766,8 @@ router.post('/contact-pitch', async (req, res) => {
     '답하는 법:',
     PITCH_GUIDE,
     '',
+    '- 먼저 웹 검색으로 회사명(국문·영문)을 찾아 무엇을 하는 회사인지, 최근 소식(수주·신사업·행사 참가·채용 등)을 확인하세요. 검색은 2~3번이면 충분합니다. 동명 회사와 헷갈리지 않게 웹 주소·업종으로 맞춰 보세요.',
+    '- news: 검색에서 찾은 영업에 쓸 만한 최근 소식 한두 줄(출처 사이트 이름 붙여서). 못 찾았으면 "".',
     '- profile: 이 회사가 무엇을 하는 곳인지 1~2문장. 잘 알려진 회사면 아는 내용을 써도 되지만, 아래 정보로 판단이 안 되면 «정보가 적어 짐작»이라고 밝히세요.',
     '- whom: 이 회사에게 중요한 상대(위 기준) 한 줄 — 우리 행사에서 누구를 만나게 해 줄 수 있는지.',
     '- fit: 이 회사가 이번 행사·목표에 왜 맞을 수 있는지(또는 왜 어려운지) 1~2문장. 참가 이력이 있으면 활용하세요.',
@@ -785,10 +792,11 @@ router.post('/contact-pitch', async (req, res) => {
     `연락 기록 (날짜 | 채널 | 반응 | 메모):${NL}${attempts.map((a) => [a.date, a.channel, a.reaction, a.note || '-'].join(' | ')).join(NL) || '없음'}`,
   ].filter((x) => x !== '').join(NL);
 
-  const out = await askJson(req, res, 'contact-pitch', { content: prompt, schema, maxTokens: 4000 });
+  const out = await askJson(req, res, 'contact-pitch', { content: prompt, schema, maxTokens: 6000,
+    tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3 }], timeoutMsg: '검색이 길어져 시간 안에 끝나지 않았어요 — 다시 눌러 보세요' });
   if (!out) return;
   const cut = (v, n) => String(v || '').slice(0, n);
-  res.json({ ok: true, profile: cut(out.profile, 500), whom: cut(out.whom, 300), fit: cut(out.fit, 500), angle: cut(out.angle, 500),
+  res.json({ ok: true, profile: cut(out.profile, 500), news: cut(out.news, 500), whom: cut(out.whom, 300), fit: cut(out.fit, 500), angle: cut(out.angle, 500),
     talk: (out.talk || []).slice(0, 5).map((t) => cut(t, 300)), next: cut(out.next, 300), caution: cut(out.caution, 300), sure: !!out.sure });
 });
 
