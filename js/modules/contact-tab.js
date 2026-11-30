@@ -366,10 +366,10 @@ export function renderToday(){
           <option value="__me"${ownFil === '__me' ? ' selected' : ''}>내 담당 (${ownN('__me')})</option>
           ${owners.map(o => `<option value="${escapeHtml(o)}"${o === ownFil ? ' selected' : ''}>${escapeHtml(o)} (${ownN(o)})</option>`).join('')}
           <option value="__none"${ownFil === '__none' ? ' selected' : ''}>담당 없음 (${ownN('__none')})</option></select>
-        <select onchange="setContactInt(this.value)" title="마지막으로 남긴 관심 반응으로 거른다 — 고르면 상태와 상관없이 그 관심도의 기업을 다 봐요" style="font-size:var(--fs-11);padding:3px 4px;border:1px solid ${intFil ? (intFil === 'negative' ? 'var(--re)' : 'var(--a)') : 'var(--i6)'};border-radius:var(--rs);color:${intFil ? (intFil === 'negative' ? 'var(--re)' : 'var(--a)') : 'var(--i2)'}">
-          <option value="">관심도 전체</option>
-          ${Object.entries(INTEREST).map(([k, l]) => `<option value="${k}"${intFil === k ? ' selected' : ''}>${l} (${intN(k)})</option>`).join('')}
-          <option value="none"${intFil === 'none' ? ' selected' : ''}>관심 기록 없음 (${intN('none')})</option></select>
+        <span style="display:inline-flex;gap:3px;align-items:center" title="마지막으로 남긴 관심 반응으로 거른다 — 누르면 상태와 상관없이 그 관심도의 기업을 다 봐요. 다시 누르면 풀려요">
+          ${[...Object.entries(INTEREST), ['none', '기록 없음']].map(([k, l]) => { const on = intFil === k, neg = k === 'negative';
+            return `<button type="button" class="btn bs" onclick="setContactInt('${on ? '' : k}')" style="padding:2px 7px;font-size:var(--fs-11);${on ? `background:${neg ? 'var(--re)' : 'var(--a)'};color:#fff;border-color:transparent` : neg ? 'color:var(--re)' : ''}">${l} <b>${intN(k)}</b></button>`; }).join('')}
+        </span>
         ${intFil === 'negative' && list.some(x => !x.dnc) ? `<button class="btn bs" style="color:var(--re);border-color:var(--re)" onclick="moveToDnc([${list.filter(x => !x.dnc).map(x => `'${escAttr(x.m.id)}'`).join(',')}])" title="부정인 곳을 모두 «연락 안 함» 명단으로 옮겨요">🚫 이 ${list.filter(x => !x.dnc).length}곳 연락 안 함으로</button>` : ''}
         <a href="javascript:void(0)" onclick="setContactFil('${stFil === 'dnc' ? 'now' : 'dnc'}')" style="color:${stFil === 'dnc' ? 'var(--a)' : 'var(--re)'};font-weight:600" title="부정 등으로 더 연락하지 않기로 한 곳 — 다른 목록에서는 빠져요">${stFil === 'dnc' ? '← 명단으로 돌아가기' : `🚫 연락 안 함 ${dncN}`}</a>
         ${missN ? `<label style="display:flex;align-items:center;gap:3px;cursor:pointer;color:${missFil ? 'var(--am)' : 'var(--i3)'}"><input type="checkbox" ${missFil ? 'checked' : ''} onchange="setContactMiss(this.checked)" style="margin:0">미연결 ${limit}번 이상 이어진 곳 ${missN}</label>` : ''}
