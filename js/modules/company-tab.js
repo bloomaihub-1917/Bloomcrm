@@ -687,8 +687,41 @@ function renderCoKindBar(n){
     ${coCountryF ? `<span class="pill p-gray" style="font-size:var(--fs-10)">${{domestic:'국내',overseas:'해외',unknown:'미확인'}[coCountryF]}</span>` : ''}
     <span class="db-ct">${n}개 기업</span>
     ${n ? `<button class="btn bs" style="font-size:var(--fs-11);padding:3px 8px" onclick="coSendToRound()"
-      title="지금 걸러 본 기업들을 컨택 차수의 명단에 넣습니다">컨택 명단에 넣기</button>` : ''}`;
+      title="지금 걸러 본 기업들을 컨택 차수의 명단에 넣습니다">컨택 명단에 넣기</button>
+    <button class="btn bs" style="font-size:var(--fs-11);padding:3px 8px" onclick="exportCoXlsx()"
+      title="지금 걸러 본 기업들을 엑셀로 받습니다 (거르지 않았으면 전체)">⬇ 엑셀 받기</button>` : ''}`;
 }
+
+/* 지금 보이는 목록(거르기·정렬 그대로)을 엑셀로 — 기업 정보 + 담당자 명단 두 장 */
+export function exportCoXlsx(){
+  if(!window.XLSX) return alert('엑셀 라이브러리를 불러오지 못했어요. 새로고침 후 다시 해 주세요.');
+  const list = coFilteredList();
+  const secs = c => (c.sectors && c.sectors.length ? c.sectors : [c.sector]).filter(Boolean).map(s => parseSectorScope(s).plainName).join(', ');
+  const kindLabel = k => ORG_KINDS.find(x => x.key === k)?.label || '';
+  const head = ['국문명', '영문명', '다른 이름', '섹터', '종류', '상태', '국가', '대표 전화', '대표 메일', '홈페이지',
+    '주소', '사업자번호', '품목', '소개', '메모', '분류코드', '출처', '재직 담당자 수', '참여 행사 수', '등록일', '수정일'];
+  const rows = list.map(c => [
+    c.nameKo, c.nameEn, c.aliases.join(' / '), secs(c), kindLabel(c.kind), c.orgStatus,
+    (c.country || c.hq) ? countryName(c.country || c.hq) : '',
+    c.phone || c.fbPhone?.v || '', c.email || c.fbEmail?.v || '', c.website,
+    c.address, c.bizNo, c.products, c.intro, c.notes, c.catCode, c.source,
+    (c.contacts || []).filter(p => !p.left_at).length, c.events.length,
+    shortDate(c.createdAt), shortDate(c.updatedAt),
+  ]);
+  const people = [['기업', '이름', '영문 이름', '직함', '메일', '전화', '퇴사']];
+  list.forEach(c => (c.contacts || []).forEach(p => people.push([
+    c.nameKo || c.nameEn, p.name, p.nameEn, p.title, p.email, p.phone, p.left_at ? 'Y' : '',
+  ])));
+  const X = window.XLSX, wb = X.utils.book_new();
+  const ws = X.utils.aoa_to_sheet([head, ...rows]);
+  ws['!cols'] = head.map((h, i) => ({ wch: i < 2 ? 28 : 14 }));
+  X.utils.book_append_sheet(wb, ws, '기업');
+  X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(people), '담당자');
+  const label = coListLabel() === '전체' ? '전체' : coListLabel();
+  const fname = `기업DB_${label}_${new Date().toISOString().slice(0, 10)}.xlsx`.replace(/[\\/:*?"<>|]/g, '');
+  X.writeFile(wb, fname);
+}
+window.exportCoXlsx = exportCoXlsx;
 /* 지금 걸러 본 목록을 컨택 명단으로 — 고르는 창은 컨택 탭(contact-tab.js)이 그린다 */
 export function coSendToRound(){
   window.openSendToRound?.(coFilteredList().map(c => c.key), coListLabel() === '전체' ? '기업DB' : coListLabel());
