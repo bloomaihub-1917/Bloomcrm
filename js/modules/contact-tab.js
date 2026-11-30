@@ -393,15 +393,19 @@ let evAll = null;                  // 보고 있는 행사 key — 있으면 차
 let evAllRound = '';               // 기록 거르기 — 차수
 let evAllReact = '';               // 기록 거르기 — 반응
 let evAllLimit = 200;
+let evAllBy = '';                  // 기록 거르기 — 블룸 담당자(건 사람)
+let evAllCh = '';                  // 기록 거르기 — 채널(TM·DM…)
+let evAllView = 'list';            // 연락 기록 보기 — 'list' 기록순 | 'company' 기업별
+export function setEvAllView(v){ evAllView = v === 'company' ? 'company' : 'list'; evAllLimit = 200; renderToday(); }
 let evAllTab = 'rounds';            // 'rounds' 차수별 | 'log' 연락 기록
 export function setEvAllTab(t){ evAllTab = t === 'log' ? 'log' : 'rounds'; renderToday(); }
 export function pickEventAll(k){
-  evAll = k; evAllRound = ''; evAllReact = ''; evAllLimit = 200;
+  evAll = k; evAllRound = ''; evAllReact = ''; evAllBy = ''; evAllCh = ''; evAllLimit = 200;
   window.switchCV?.('today');
   renderRoundNav(); renderToday();
 }
 export function setEvAllFil(kind, v){
-  if(kind === 'round') evAllRound = v; else evAllReact = v;
+  if(kind === 'round') evAllRound = v; else if(kind === 'by') evAllBy = v; else if(kind === 'ch') evAllCh = v; else evAllReact = v;
   evAllLimit = 200; renderToday();
 }
 export function evAllMore(){ evAllLimit += 200; renderToday(); }
@@ -427,6 +431,8 @@ function renderEventAll(el){
   const atts = evAtts
     .filter(a => !evAllRound || a.round_id === evAllRound)
     .filter(a => !evAllReact || a.reaction === evAllReact)
+    .filter(a => !evAllBy || (a.by_name || a.by_email || '(이름 없음)') === evAllBy)
+    .filter(a => !evAllCh || (a.channel || '') === evAllCh)
     .filter(a => {
       if(!q.length) return true;
       const m = mById.get(a.member_id);
@@ -435,6 +441,12 @@ function renderEventAll(el){
     })
     .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
   const reacts = [...new Set(evAtts.map(a => a.reaction).filter(Boolean))];
+  const bys = [...new Set(evAtts.map(a => a.by_name || a.by_email || '(이름 없음)'))].sort();
+  const chs = [...new Set(evAtts.map(a => a.channel).filter(Boolean))].sort();
+  /* 기업별 — 거른 기록을 곳(명단 줄)마다 묶는다, 최근 연락한 곳 먼저 */
+  const byCo = new Map();
+  atts.forEach(a => { const key = a.member_id || ('o:' + a.org_id); if(!byCo.has(key)) byCo.set(key, []); byCo.get(key).push(a); });
+  const coRows = [...byCo.values()];
   const th = 'text-align:left;padding:5px 8px;font-size:var(--fs-11);color:var(--i4);font-weight:600;border-bottom:1px solid var(--i7);white-space:nowrap';
   const tdc = 'padding:5px 8px;font-size:var(--fs-12);border-bottom:1px solid var(--i8)';
   const num = (v, c) => `<td style="${tdc};text-align:right${c ? `;color:${c}` : ''}">${v}</td>`;
@@ -464,11 +476,29 @@ function renderEventAll(el){
       </div>` : `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:var(--fs-11);color:var(--i4)">
         ${sel('round', evAllRound, rounds.map(r => [r.id, r.name || '(이름 없음)']), '차수 전체')}
         ${sel('react', evAllReact, reacts.map(x => [x, REACTIONS[x]?.label || x]), '반응 전체')}
-        <span>기록 ${atts.length}건</span>
+        ${sel('by', evAllBy, bys.map(x => [x, x]), '담당자 전체')}
+        ${sel('ch', evAllCh, chs.map(x => [x, x]), 'TM·DM 전체')}
+        <span>기록 ${atts.length}건${evAllView === 'company' ? ` · ${coRows.length}곳` : ''}</span>
+        <span style="margin-left:auto;display:inline-flex;gap:4px">${[['list', '기록순'], ['company', '기업별']].map(([v, l]) =>
+          `<button class="btn bs${evAllView === v ? ' bp' : ''}" onclick="setEvAllView('${v}')">${l}</button>`).join('')}</span>
       </div>`}
     </div>
     ${evAllTab !== 'log' ? '' : `<div class="sec-rows">
       ${!atts.length ? `<div class="empty" style="height:auto;padding:30px 10px"><p style="font-size:var(--fs-12)">${evAtts.length ? '해당하는 기록이 없어요' : '이 행사에 아직 연락 기록이 없어요'}</p></div>`
+        : evAllView === 'company' ? `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;background:var(--W)">
+          <thead><tr><th style="${th}">기업</th><th style="${th}">차수</th><th style="${th};text-align:right">건</th><th style="${th}">마지막</th><th style="${th}">마지막 반응</th><th style="${th}">담당</th><th style="${th}">연락 내용(최근 먼저)</th></tr></thead>
+          <tbody>${coRows.slice(0, evAllLimit).map(xs => {
+            const a0 = xs[0], m = mById.get(a0.member_id);
+            return `<tr>
+              <td style="${tdc};font-weight:600;vertical-align:top">${m ? `<a href="javascript:void(0)" onclick="openRoundMember('${escAttr(m.id)}')" style="color:var(--i1)" title="그 차수 명단에서 보기">${escapeHtml(memberName(m))}</a>` : escapeHtml(coName(a0.org_id) || '')}</td>
+              <td style="${tdc};color:var(--i3);vertical-align:top">${escapeHtml([...new Set(xs.map(a => roundById(a.round_id)?.name).filter(Boolean))].join(', '))}</td>
+              <td style="${tdc};text-align:right;vertical-align:top">${xs.length}</td>
+              <td style="${tdc};color:var(--i4);white-space:nowrap;vertical-align:top">${escapeHtml(String(a0.at || '').slice(0, 10))}</td>
+              <td style="${tdc};vertical-align:top"><span class="pill ${REACTIONS[a0.reaction]?.cls || 'p-gray'}">${escapeHtml(REACTIONS[a0.reaction]?.label || a0.reaction || '')}</span></td>
+              <td style="${tdc};white-space:nowrap;vertical-align:top">${escapeHtml([...new Set(xs.map(a => a.by_name).filter(Boolean))].join(', '))}</td>
+              <td style="${tdc};color:var(--i3);line-height:1.6">${xs.map(a => escapeHtml(`${String(a.at || '').slice(5, 10)} ${a.channel || ''} ${REACTIONS[a.reaction]?.label || ''}${a.by_name ? ` (${a.by_name})` : ''}${[a.contact_name, a.note].filter(Boolean).length ? ' — ' + [a.contact_name, a.note].filter(Boolean).join(' · ') : ''}`)).join('<br>')}</td></tr>`;
+          }).join('')}</tbody></table></div>
+          ${coRows.length > evAllLimit ? `<div style="text-align:center;margin-top:8px"><button class="btn" onclick="evAllMore()">${coRows.length - evAllLimit}곳 더 보기</button></div>` : ''}`
         : `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;background:var(--W)">
           <thead><tr><th style="${th}">언제</th><th style="${th}">기업</th><th style="${th}">차수</th><th style="${th}">채널</th><th style="${th}">반응</th><th style="${th}">누가</th><th style="${th}">받은 사람 · 메모</th></tr></thead>
           <tbody>${atts.slice(0, evAllLimit).map(a => {
@@ -1663,7 +1693,7 @@ export async function sendCommit(){
 Object.assign(window, {
   fillMode, fillPickSec, openSendToRound, openAssign, assignCommit, setContactOwner, sendRoundInfo, sendCommit,
   moveToDnc, restoreFromDnc, setContactInt,
-  pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactEdit,
+  pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setEvAllView, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactEdit,
   pickContactPerson, pickContactChannel, recordContact, undoContactAttempt, setContactNext,
   toggleContactGoal, closeContactMember, reopenContactMember, saveContactMemberEdit, removeContactMember,
   openContactCo, openRoundMember, openPersonForm, savePersonForm,
