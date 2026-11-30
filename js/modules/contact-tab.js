@@ -216,17 +216,23 @@ export function renderRoundNav(){
       <button class="nr${evAll === k ? ' on' : ''}" onclick="pickEventAll('${escAttr(k)}')" title="이 행사의 모든 차수 명단·기록을 한 번에 봐요">
         <span style="flex:1;text-align:left">📋 행사 전체 컨택</span>
         <span class="nbg">${CONTACT_ATTEMPTS.filter(a => (roundById(a.round_id) || {}).event_id === k).length}</span></button>
-      ${byEv.get(k).sort((a, b) => (a.status === 'closed') - (b.status === 'closed')).map(r => {
+      ${(() => { const all = byEv.get(k), closed = all.filter(r => r.status === 'closed');
+        const list = all.filter(r => r.status !== 'closed').concat(navClosed.has(k) ? closed : []);
+        return list.map(r => {
         const ms = membersOf(r.id);
         const n = ms.filter(m => ['todo', 'again'].includes(memberState(m))).length;
         return `<button class="nr${!evAll && r.id === curRoundId ? ' on' : ''}" onclick="pickRound('${escAttr(r.id)}')"
           style="${r.status === 'closed' ? 'opacity:.55' : ''}" title="${escapeHtml(r.purpose || r.name || '')}">
           <span class="pill p-gray" style="margin-right:4px;padding:1px 5px">${escapeHtml(r.channel || 'TM')}</span>
           <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left">${escapeHtml(r.name || '(이름 없음)')}${r.owner ? `<span style="color:var(--i4);font-size:var(--fs-10_5)"> · ${escapeHtml(r.owner)}</span>` : ''}</span>
-          <span class="nbg">${r.status === 'closed' ? '닫음' : n}</span></button>`;
-      }).join('')}`).join('')
+          <span class="nbg">${r.status === 'closed' ? '종료' : n}</span></button>`;
+      }).join('') + (closed.length ? `<button class="nr" onclick="toggleNavClosed('${escAttr(k)}')" style="color:var(--i4);font-size:var(--fs-11)">
+          ${navClosed.has(k) ? '▴ 종료된 차수 접기' : `▾ 종료된 차수 ${closed.length}개 보기`}</button>` : ''); })()}`).join('')
     + `<button class="nr" onclick="openRoundEditor()" style="color:var(--a)">+ 차수 만들기</button>`;
 }
+/* 종료된 차수는 행사마다 접어 둔다 — 펼친 행사 key */
+const navClosed = new Set();
+export function toggleNavClosed(k){ navClosed.has(k) ? navClosed.delete(k) : navClosed.add(k); renderRoundNav(); }
 let navMine = (() => { try { return localStorage.getItem('ct-nav-mine') !== '0'; } catch(e){ return true; } })();
 export function setRoundNavMine(on){
   navMine = !!on;
@@ -330,10 +336,11 @@ export function renderToday(){
         <span class="pill p-gray">${escapeHtml(evLabel(r.event_id))}</span>
         ${goalIsExh(r) ? `<span class="pill p-green" title="목표 달성 = 이 행사 전시 참가기업 등록">목표 전시 참가기업 등록</span>` : r.goal ? `<span class="pill p-green">목표 ${escapeHtml(r.goal)}</span>` : ''}
         ${period ? `<span style="font-size:var(--fs-11);color:var(--i4)">${escapeHtml(period)}${dday !== null ? ` · ${dday >= 0 ? `D-${dday}` : '기간 지남'}` : ''}</span>` : ''}
-        ${r.status === 'closed' ? '<span class="pill p-gray">닫은 차수</span>' : ''}
+        ${r.status === 'closed' ? '<span class="pill p-gray">종료된 차수</span>' : ''}
         <span style="margin-left:auto;display:flex;gap:5px">
           ${/^https?:\/\//.test(r.script_url || '') ? `<a class="btn bs" href="${escapeHtml(r.script_url)}" target="_blank" rel="noopener" title="통화 스크립트를 새 창으로 열어요 — 링크는 «차수 고치기»에서 바꿔요">📄 스크립트</a>` : ''}
           <button class="btn bs" onclick="openRoundEditor('${escAttr(r.id)}')">차수 고치기</button>
+          <button class="btn bs" onclick="toggleRoundClosed('${escAttr(r.id)}')" title="${r.status === 'closed' ? '다시 걸 수 있게 열어요' : '이 차수를 끝내요 — 기록은 그대로 남고, 왼쪽 목록에서는 «종료된 차수»로 접혀요'}">${r.status === 'closed' ? '차수 다시 열기' : '차수 종료'}</button>
           <button class="btn bs" onclick="openRoundMail('${escAttr(r.id)}')" title="명단에 기업마다 한 통씩 — 보낸 것은 DM 기록으로 남아요">✉ 메일 보내기</button>
           <button class="btn bs" onclick="openAssign()" title="분야별로 누가 맡을지 정해요">담당 나누기</button>
           <button class="btn bs" onclick="openBulkRemove()" title="여러 곳을 골라 한 번에 빼요">명단 빼기</button>
@@ -485,7 +492,7 @@ function renderEventAll(el){
           <thead><tr><th style="${th}">차수</th><th style="${th}">담당</th><th style="${th};text-align:right">명단</th><th style="${th};text-align:right">연락함</th>
             <th style="${th};text-align:right">지금 할 곳</th><th style="${th};text-align:right">목표 달성</th><th style="${th};text-align:right">기록</th></tr></thead>
           <tbody>${rows.map(x => `<tr style="cursor:pointer;${x.r.status === 'closed' ? 'opacity:.55' : ''}" onclick="pickRound('${escAttr(x.r.id)}')" title="이 차수로 가기">
-            <td style="${tdc}"><span class="pill p-gray" style="padding:1px 5px;margin-right:4px">${escapeHtml(x.r.channel || 'TM')}</span>${escapeHtml(x.r.name || '(이름 없음)')}${x.r.status === 'closed' ? ' <span style="color:var(--i4);font-size:var(--fs-10_5)">닫음</span>' : ''}</td>
+            <td style="${tdc}"><span class="pill p-gray" style="padding:1px 5px;margin-right:4px">${escapeHtml(x.r.channel || 'TM')}</span>${escapeHtml(x.r.name || '(이름 없음)')}${x.r.status === 'closed' ? ' <span style="color:var(--i4);font-size:var(--fs-10_5)">종료</span>' : ''}</td>
             <td style="${tdc};color:var(--i3)">${escapeHtml(x.r.owner || '')}</td>
             ${num(x.n)}${num(x.contacted)}${num(x.now, 'var(--a)')}${num(x.goal, 'var(--g)')}${num(x.atts)}</tr>`).join('')}
             <tr style="font-weight:700"><td style="${tdc}">합계</td><td style="${tdc}"></td>${num(tot.n)}${num(tot.contacted)}${num(tot.now)}${num(tot.goal)}${num(tot.atts)}</tr>
@@ -1178,7 +1185,7 @@ export function openRoundEditor(id){
     ${fld('re-note', '메모', r?.note || '')}
     <div style="display:flex;gap:6px;align-items:center;margin-top:6px">
       ${r ? (nAtt
-        ? `<button class="btn bs" onclick="toggleRoundClosed('${escAttr(r.id)}')">${r.status === 'closed' ? '차수 다시 열기' : '차수 닫기'}</button>
+        ? `<button class="btn bs" onclick="toggleRoundClosed('${escAttr(r.id)}')">${r.status === 'closed' ? '차수 다시 열기' : '차수 종료'}</button>
            <span style="font-size:var(--fs-10_5);color:var(--i4)">기록 ${nAtt}건이 있어 지울 수 없어요</span>`
         : `<button class="btn bs" style="color:var(--re)" onclick="removeRound('${escAttr(r.id)}')">차수 지우기</button>`) : ''}
       <button class="btn bp" style="margin-left:auto" onclick="saveRoundEditor(${r ? `'${escAttr(r.id)}'` : ''})">${r ? '저장' : '만들기'}</button>
@@ -1236,11 +1243,18 @@ export async function toggleRoundClosed(id){
   const r = roundById(id);
   if(!r) return;
   const prev = r.status;
+  if(prev !== 'closed'){
+    const left = membersOf(id).filter(m => ['todo', 'again'].includes(memberState(m))).length;
+    if(!confirm(`«${r.name}» 차수를 종료할까요?${left ? `
+아직 걸 곳이 ${left}곳 남아 있어요.` : ''}
+기록은 그대로 남고, 언제든 «차수 다시 열기»로 되살릴 수 있어요.`)) return;
+  }
   r.status = r.status === 'closed' ? 'open' : 'closed';
   const res = await saveRound({ id, status: r.status });
   if(!res.ok){ r.status = prev; return; }
   document.getElementById('round-ed')?.remove();
   renderRoundNav(); (window.renderCrm || renderToday)();
+  trackAction('edit', r.status === 'closed' ? '컨택 차수 종료' : '컨택 차수 다시 열기', r.name, `${escapeHtml(evLabel(r.event_id))} «${escapeHtml(r.name)}» ${r.status === 'closed' ? '종료' : '다시 열기'}`);
 }
 /* 이미 보낸 일괄 메일을 컨택 차수로 옮긴다 — «여러 기업에 메일»로 보낸 단계(감사서한 등)를
    컨택에서 회신·후속을 체크하게. 같은 행사·같은 이름 차수가 있으면 거기에 없는 기업·기록만 더한다.
@@ -1712,7 +1726,7 @@ export async function sendCommit(){
 Object.assign(window, {
   fillMode, fillPickSec, openSendToRound, openAssign, assignCommit, setContactOwner, sendRoundInfo, sendCommit,
   moveToDnc, restoreFromDnc, setContactInt,
-  pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setEvAllView, exportEvAllCoXlsx, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactEdit,
+  pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setEvAllView, toggleNavClosed, exportEvAllCoXlsx, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactEdit,
   pickContactPerson, pickContactChannel, recordContact, undoContactAttempt, setContactNext,
   toggleContactGoal, closeContactMember, reopenContactMember, saveContactMemberEdit, removeContactMember,
   openContactCo, openRoundMember, openPersonForm, savePersonForm,
