@@ -271,6 +271,8 @@ function appItemRows(a, x, live){
             title="${dead ? '취소를 되돌립니다' : '지우지 않고 내립니다 — 이력은 남아요'}">${dead ? '되돌리기' : '취소'}</button>`
         : `<span style="color:var(--i4)">${escapeHtml(i.qty || '')}${i.qty && i.amount ? ' · ' : ''}${
             i.amount ? escapeHtml(money(i.amount)) : ''}</span>`}
+        ${dead ? `<button class="btn bs" style="font-size:var(--fs-10_5);padding:2px 7px;color:var(--re)" onclick="if(confirm('취소된 줄을 완전히 지울까요? 이력에서도 사라져요.')) delExhItem('${escAttr(i.id)}')"
+            title="취소된 줄을 완전히 지웁니다 — 이력에서도 사라져요">삭제</button>` : ''}
       </div>`; }).join('')}
   </div>`;
 }
