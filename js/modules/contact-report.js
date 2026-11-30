@@ -305,7 +305,7 @@ export function renderReport(){
 
     ${box('명단별', `<table style="width:100%;border-collapse:collapse"><thead><tr><th style="${thl}">명단</th>${statHead}
         <th style="${th}">${fmtDay(d)}</th><th style="${th}">이번 주</th></tr></thead><tbody>
-      ${bySrc.map(([src, s]) => `<tr><td style="${tdl}">${escapeHtml(src)}</td>${statCols(s)}<td style="${tdc}">${s.day || ''}</td><td style="${tdc}">${s.week || ''}</td></tr>`).join('')}
+      ${bySrc.map(([src, s]) => `<tr style="cursor:pointer" title="이 명단의 기업만 보기" onclick="openReportSource('${escAttr(src === '(명단 이름 없음)' ? '' : src)}')"><td style="${tdl};color:var(--a)">${escapeHtml(src)}</td>${statCols(s)}<td style="${tdc}">${s.day || ''}</td><td style="${tdc}">${s.week || ''}</td></tr>`).join('')}
       <tr style="font-weight:700;background:var(--i9)"><td style="${tdl}">합계</td>${statCols(sum)}<td style="${tdc}">${sum.day || ''}</td><td style="${tdc}">${sum.week || ''}</td></tr>
       </tbody></table>`, `<span style="font-size:10.5px;color:var(--i4)">반응은 곳마다 ${fmtDay(d)}까지의 마지막 반응</span>`)}
 
@@ -342,6 +342,11 @@ export function renderReport(){
 
 export function setReportDate(v){ repDate = v && v !== td() ? v : null; renderReport(); }
 export function setReportKind(k){ repKind = k === 'weekly' ? 'weekly' : 'daily'; renderReport(); }
+/* 명단별 줄을 누르면 «오늘 할 컨택»으로 가서 그 명단의 기업만 거른다 */
+export function openReportSource(src){
+  window.switchCV?.('today');
+  window.setContactSrc?.(src);
+}
 export function setWeekEvent(v){ weekEv = v || null; renderReport(); }
 
 export async function copyDailyReport(){
@@ -370,4 +375,4 @@ export async function copyDailyReport(){
   trackAction('export', `컨택 ${reportName()}`, r.name, `${escapeHtml(evLabel(r.event_id))} ${escapeHtml(r.name)} — ${escapeHtml(d)} ${reportName()} 문장을 복사했어요`);
 }
 
-Object.assign(window, { renderReport, setReportDate, setReportKind, setWeekEvent, copyDailyReport });
+Object.assign(window, { renderReport, setReportDate, setReportKind, setWeekEvent, openReportSource, copyDailyReport });
