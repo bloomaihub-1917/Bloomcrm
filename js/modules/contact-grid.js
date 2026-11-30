@@ -324,6 +324,7 @@ function renderStaffGrid(el, cur, data){
       <select onchange="setGridStaff(this.value)" style="font-size:var(--fs-11_5);border:1px solid var(--i6);border-radius:5px;padding:3px 5px">
         <option value="">담당자 전체</option>${list.map(g => `<option value="${escAttr(g.owner)}"${gStaff === g.owner ? ' selected' : ''}>${escapeHtml(g.owner)}</option>`).join('')}</select>
       <span class="tct">${no}곳</span>
+      <button class="btn bs" style="margin-left:auto" onclick="exportStaffGrid()">엑셀로 받기</button>
     </div>
     ${summary}
     <div class="tw"><table style="width:100%;border-collapse:collapse;min-width:1200px">
@@ -483,4 +484,74 @@ export async function exportContactGrid(){
   }
 }
 
-Object.assign(window, { renderGrid, setGridFil, setGridScope, setGridStaff, exportContactGrid });
+/* 담당자별 현황을 엑셀로 — «요약»(TM 현황) + «현황»(담당 › 파트 › 기업), 담당자 하나만 골랐으면 그 사람만 */
+export async function exportStaffGrid(){
+  const cur = roundById(currentRoundId());
+  if(!cur) return showSaveErrorToast('차수를 먼저 고르세요');
+  try {
+    const ExcelJS = await loadExcelJs();
+    const stamp = stampNow();
+    const { list, today, mon } = staffData(gridData(cur.event_id));
+    const shown = list.filter(g => !gStaff || g.owner === gStaff);
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'Bloom CRM';
+    const box = (cell) => { cell.font = cell.font || FONT; cell.border = { top: BORDER, left: BORDER, bottom: BORDER, right: BORDER }; };
+    const title = `${evLabel(cur.event_id)} TM/DM 현황 — 담당자별${gStaff ? ` (${gStaff})` : ''}`;
+
+    /* 요약 */
+    const ss = wb.addWorksheet('요약');
+    ss.getCell(1, 1).value = title; ss.getCell(1, 1).font = { ...FONT, size: 13, bold: true };
+    ss.getCell(2, 1).value = `${stamp.text} 기준 · 주간 ${mon}~ · 오늘 ${today}`; ss.getCell(2, 1).font = FONT;
+    const SH = ['구분', '주간누적', '오늘 진행', ...SUM_B.map(b => `오늘 ${b}`), ...SUM_B.map(b => `총계 ${b}`), '총계 계', '전체 수', '진행률', '목표 달성'];
+    SH.forEach((h, i) => { headCell(ss.getCell(4, i + 1), C_HEAD, h); ss.getColumn(i + 1).width = i ? 9 : 30; });
+    let y = 5;
+    const sumRow = (label, s, bold) => {
+      const xr = ss.getRow(y++);
+      xr.values = [label, s.week, s.day, ...SUM_B.map(b => s['d' + b]), ...SUM_B.map(b => s[b]), s.touched, s.total, s.total ? s.touched / s.total : 0, s.goal];
+      xr.eachCell({ includeEmpty: true }, (c) => { c.font = { ...FONT, bold: !!bold }; box(c); });
+      xr.getCell(SH.length - 1).numFmt = '0%';
+      if(bold) xr.eachCell({ includeEmpty: true }, (c) => { c.fill = fillOf(C_CUR); });
+    };
+    const tot = { week: 0, day: 0, touched: 0, total: 0, goal: 0 };
+    SUM_B.forEach(b => { tot[b] = 0; tot['d' + b] = 0; });
+    shown.forEach(g => {
+      sumRow(g.owner, g.s, true);
+      g.parts.forEach(x => sumRow(`   ${x.r?.channel || 'TM'} · ${x.r?.name || ''}`, x.s));
+      Object.keys(tot).forEach(k => { tot[k] += g.s[k]; });
+    });
+    if(shown.length > 1) sumRow('합계', tot, true);
+
+    /* 현황 */
+    const ws = wb.addWorksheet('현황', { views: [{ state: 'frozen', ySplit: 2, xSplit: 4 }] });
+    const H = [['담당(우리)', 10], ['파트(차수)', 20], ['No', 5], ['기업', 26], ['성명', 10], ['연락처', 15], ['이메일', 24],
+      ['DM 1차', 8], ['DM 2차', 8], ['TM 1차', 8], ['TM 2차', 8], ['TM 3차', 8], ['TM 횟수', 7],
+      ...SUM_B.map(b => [b, 8]), ['확정', 11], ['진행 내용', 50]];
+    ws.getCell(1, 1).value = title; ws.getCell(1, 1).font = { ...FONT, size: 13, bold: true };
+    H.forEach(([h, w], i) => { headCell(ws.getCell(2, i + 1), C_HEAD, h); ws.getColumn(i + 1).width = w; });
+    let row = 3, no = 0;
+    shown.forEach(g => g.parts.forEach(x => x.items.forEach(({ row: o, c }) => {
+      const e = excelCells(c, x.r);
+      const p = peopleOf(c.m)[0];
+      const xr = ws.getRow(row++);
+      xr.values = [g.owner, `${x.r?.channel || 'TM'} · ${x.r?.name || ''}`, ++no, o.name,
+        p ? (p.nameKo || p.nameEn || '') : '', p ? (p.phone2 || p.phone1 || '') : '', p?.email1 || '',
+        e.dm1, e.dm2, e.tm1, e.tm2, e.tm3, e.tmN || '', ...SUM_B.map(b => e.b === b ? 'O' : ''), e.goal,
+        c.atts.filter(a => a.note).map(a => `${String(a.at).slice(5, 10)} ${a.note}`).join('\n')];
+      xr.eachCell({ includeEmpty: true }, (cell, col) => { cell.font = FONT; box(cell); cell.alignment = { vertical: 'top', wrapText: col === H.length }; });
+    })));
+    ws.autoFilter = { from: { row: 2, column: 1 }, to: { row: 2, column: H.length } };
+
+    const buf = await wb.xlsx.writeBuffer();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = `${evLabel(cur.event_id)}_TM DM 현황_담당자별${gStaff ? '_' + gStaff : ''}_${stamp.file}.xlsx`.replace(/[\\/:*?"<>|]/g, '');
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    trackAction('export', '컨택 현황표(담당자별)', cur.event_id, `${escapeHtml(evLabel(cur.event_id))} 담당자별 현황표(${no}곳)를 엑셀로 내려받았어요`);
+  } catch(err){
+    console.error('[contact] 담당자별 현황 내보내기 실패:', err);
+    showSaveErrorToast(err.message || '엑셀을 만들지 못했어요');
+  }
+}
+
+Object.assign(window, { renderGrid, setGridFil, setGridScope, setGridStaff, exportContactGrid, exportStaffGrid });
