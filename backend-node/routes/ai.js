@@ -725,6 +725,15 @@ router.post('/org-pdf-summary', async (req, res) => {
    담당자 이름·전화·메일은 보내지 않는다.
    body: { org:{ko,en,country,kind,sectors,website,products,intro}, history:[{event,roles}],
            round:{event,date,name,channel,goal}, attempts:[{date,channel,reaction,note}], today } */
+// 업계마다 누가 중요한가 — 영업 방향을 잡을 때 «누구에게·무엇을» 기준
+const PITCH_GUIDE = [
+  '업계별로 이 회사에게 중요한 상대(= 우리 행사에서 만나게 해 줄 수 있는 사람·기관):',
+  '- 이벤트·공연·연출 업계(이벤트사, 공연기획, 영상·조명·무대 연출): 예술감독·연출감독·총감독 같은 크리에이티브 결정권자가 중요. 이들과 만날 자리, 작업을 보여 줄 무대·쇼케이스를 강조.',
+  '- 행사 대행사(PCO·이벤트 대행·전시 대행): 발주처인 공공기관·지자체·공기업·협회가 중요. 발주 담당자와 만날 기회, 공공 행사 수주 레퍼런스를 강조.',
+  '- 서비스·장비·공급 업체(시공, 렌탈, 인쇄·제작, 케이터링, 통역, 등록 시스템 등): 이들을 쓰는 대행사가 중요. 대행사 바이어·PM과의 연결, 협력사 등록 기회를 강조.',
+  '- 공공기관·지자체: 행사 성과·홍보, 믿을 만한 대행사·서비스사를 한자리에서 보는 것을 강조.',
+  '- 위에 없는 업종은 «이 회사가 일감을 받는 쪽은 누구인가»로 판단.',
+].join(NL);
 router.post('/contact-pitch', async (req, res) => {
   const b = req.body || {};
   const str = (v, n) => scrub(String(v || '').slice(0, n));
@@ -738,9 +747,9 @@ router.post('/contact-pitch', async (req, res) => {
     date: str(a.date, 10), channel: str(a.channel, 6), reaction: str(a.reaction, 20), note: str(a.note, 300) }));
 
   const schema = {
-    type: 'object', additionalProperties: false, required: ['profile', 'fit', 'angle', 'talk', 'next', 'caution', 'sure'],
+    type: 'object', additionalProperties: false, required: ['profile', 'whom', 'fit', 'angle', 'talk', 'next', 'caution', 'sure'],
     properties: {
-      profile: { type: 'string' }, fit: { type: 'string' }, angle: { type: 'string' },
+      profile: { type: 'string' }, whom: { type: 'string' }, fit: { type: 'string' }, angle: { type: 'string' },
       talk: { type: 'array', items: { type: 'string' } },
       next: { type: 'string' }, caution: { type: 'string' }, sure: { type: 'boolean' },
     },
@@ -750,7 +759,10 @@ router.post('/contact-pitch', async (req, res) => {
     '이 회사가 어떤 곳인지, 이번 차수 목표로 어떤 방향으로 다가가면 좋을지 한국어로 짧게 정리해 주세요.',
     '',
     '답하는 법:',
+    PITCH_GUIDE,
+    '',
     '- profile: 이 회사가 무엇을 하는 곳인지 1~2문장. 잘 알려진 회사면 아는 내용을 써도 되지만, 아래 정보로 판단이 안 되면 «정보가 적어 짐작»이라고 밝히세요.',
+    '- whom: 이 회사에게 중요한 상대(위 기준) 한 줄 — 우리 행사에서 누구를 만나게 해 줄 수 있는지.',
     '- fit: 이 회사가 이번 행사·목표에 왜 맞을 수 있는지(또는 왜 어려운지) 1~2문장. 참가 이력이 있으면 활용하세요.',
     '- angle: 영업 방향 한두 문장(예: «작년 참가 경험을 꺼내며 신제품 홍보 효과를 강조»).',
     '- talk: 통화·메일에서 꺼낼 말 2~4개, 각 한 문장. 연락 기록이 있으면 지난 반응·메모를 이어받으세요(부재가 잦으면 시간대·DM 전환 등).',
@@ -776,7 +788,7 @@ router.post('/contact-pitch', async (req, res) => {
   const out = await askJson(req, res, 'contact-pitch', { content: prompt, schema, maxTokens: 4000 });
   if (!out) return;
   const cut = (v, n) => String(v || '').slice(0, n);
-  res.json({ ok: true, profile: cut(out.profile, 500), fit: cut(out.fit, 500), angle: cut(out.angle, 500),
+  res.json({ ok: true, profile: cut(out.profile, 500), whom: cut(out.whom, 300), fit: cut(out.fit, 500), angle: cut(out.angle, 500),
     talk: (out.talk || []).slice(0, 5).map((t) => cut(t, 300)), next: cut(out.next, 300), caution: cut(out.caution, 300), sure: !!out.sure });
 });
 

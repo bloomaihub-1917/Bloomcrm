@@ -1039,7 +1039,7 @@ function pitchBox(m){
   if(p.error) return `<div style="font-size:var(--fs-11);color:var(--re);margin-top:4px">AI 분석 실패 — ${escapeHtml(p.error)} · ${link}</div>`;
   const row = (k, v) => v ? `<div><b style="color:var(--i2)">${k}</b> ${escapeHtml(v)}</div>` : '';
   return `<div style="font-size:var(--fs-11_5);line-height:1.55;color:var(--i2);background:var(--ad);border-radius:var(--rs);padding:6px 9px;margin-top:5px">
-    ${row('어떤 회사', p.profile)}${row('왜 맞나', p.fit)}${row('영업 방향', p.angle)}
+    ${row('어떤 회사', p.profile)}${row('중요한 상대', p.whom)}${row('왜 맞나', p.fit)}${row('영업 방향', p.angle)}
     ${p.talk?.length ? `<div><b style="color:var(--i2)">꺼낼 말</b><ul style="margin:2px 0 2px 18px;padding:0">${p.talk.map(t => `<li>${escapeHtml(t)}</li>`).join('')}</ul></div>` : ''}
     ${row('다음 행동', p.next)}
     ${p.caution ? `<div style="color:var(--re)">⚠ ${escapeHtml(p.caution)}</div>` : ''}
