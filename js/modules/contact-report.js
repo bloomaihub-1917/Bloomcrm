@@ -122,10 +122,10 @@ export function dailyText(r, d, rep = roundReport(r, d)){
 }
 
 /* ── 주간보고 — 모든 행사의 모든 차수를 행사별로 묶는다(명단이 있는 차수만) ── */
-export function weeklyText(_r, d){
+export function weeklyText(_r, d, ev = 'all'){
   const mon = mondayOf(d);
   const byEv = new Map();
-  CONTACT_ROUNDS.filter(x => membersOf(x.id).length)
+  CONTACT_ROUNDS.filter(x => membersOf(x.id).length && (ev === 'all' || x.event_id === ev))
     .sort((a, b) => String(a.date_from || a.created_at || '').localeCompare(String(b.date_from || b.created_at || '')))
     .forEach(x => { if(!byEv.has(x.event_id)) byEv.set(x.event_id, []); byEv.get(x.event_id).push(x); });
   const out = [`${fmtDay(mon)}~${fmtDay(d)} 주간보고`];
@@ -198,7 +198,9 @@ function roundWeekText(r, d){
 }
 
 let repKind = 'daily';   // 보고 문장 — daily | weekly
-const reportText = (r, d, rep) => repKind === 'weekly' ? weeklyText(r, d) : dailyText(r, d, rep);
+let weekEv = null;       // 주간보고 범위 — null이면 지금 차수의 행사, 'all'이면 전체
+const weekScope = (r) => weekEv || r.event_id;
+const reportText = (r, d, rep) => repKind === 'weekly' ? weeklyText(r, d, weekScope(r)) : dailyText(r, d, rep);
 const reportName = () => repKind === 'weekly' ? '주간보고' : '일일보고';
 
 /* ══════════════════════════════════════════
@@ -250,7 +252,12 @@ export function renderReport(){
     </div>
 
     ${box(`<span style="display:inline-flex;gap:4px">${[['daily', '일일보고'], ['weekly', '주간보고']].map(([k, l]) =>
-        `<button class="btn bs${repKind === k ? ' bp' : ''}" onclick="setReportKind('${k}')">${l}</button>`).join('')}</span>`,
+        `<button class="btn bs${repKind === k ? ' bp' : ''}" onclick="setReportKind('${k}')">${l}</button>`).join('')}</span>
+      ${repKind === 'weekly' ? `<select onchange="setWeekEvent(this.value)" style="font-size:11.5px;border:1px solid var(--i6);border-radius:5px;padding:3px 5px">
+        <option value="all"${weekScope(r) === 'all' ? ' selected' : ''}>전체 행사</option>
+        ${[...new Set(CONTACT_ROUNDS.filter(x => membersOf(x.id).length || x.id === r.id).map(x => x.event_id))].map(ev =>
+          `<option value="${escAttr(ev)}"${weekScope(r) === ev ? ' selected' : ''}>${escapeHtml(evLabel(ev))}</option>`).join('')}
+      </select>` : ''}`,
       `<pre id="rep-text" style="margin:0;padding:10px 12px;font-family:inherit;font-size:12px;line-height:1.7;white-space:pre-wrap">${escapeHtml(reportText(r, d, rep))}</pre>`,
       `<button id="rep-copy" class="btn bs bp" style="margin-left:auto" onclick="copyDailyReport()">문장 복사</button>`)}
 
@@ -293,6 +300,7 @@ export function renderReport(){
 
 export function setReportDate(v){ repDate = v && v !== td() ? v : null; renderReport(); }
 export function setReportKind(k){ repKind = k === 'weekly' ? 'weekly' : 'daily'; renderReport(); }
+export function setWeekEvent(v){ weekEv = v || null; renderReport(); }
 
 export async function copyDailyReport(){
   const r = roundById(currentRoundId());
@@ -312,4 +320,4 @@ export async function copyDailyReport(){
   trackAction('export', `컨택 ${reportName()}`, r.name, `${escapeHtml(evLabel(r.event_id))} ${escapeHtml(r.name)} — ${escapeHtml(d)} ${reportName()} 문장을 복사했어요`);
 }
 
-Object.assign(window, { renderReport, setReportDate, setReportKind, copyDailyReport });
+Object.assign(window, { renderReport, setReportDate, setReportKind, setWeekEvent, copyDailyReport });
