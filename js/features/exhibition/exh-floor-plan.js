@@ -11,7 +11,8 @@
    탭(exh-tab.js)은 이 파일을 import하지 않는다 — window로만 부른다. 읽는 것은 app.js.
 ═══════════════════════════════════════════════════════════════ */
 
-import { API_BASE_URL, currentUser, exhEvent } from '../../state.js';
+import { API_BASE_URL, currentUser, exhEvent, getOrgById } from '../../state.js';
+import { parseSectors, sectorName } from '../../domain/sectors.js';
 import { escAttr, escapeHtml, td } from '../../utils.js';
 import { safeFetch } from '../../api.js';
 import { saveFloorPlan, deleteFloorPlan } from '../../api/exh-save.js';
@@ -145,7 +146,9 @@ function fpBody(){
   }
   const p = curPlan();
   const all = activeExhibitors(exhEvent).filter(x => !isNoBooth(x));
-  if(fp.all) return bar + `<div class="sec">${allPlansSvg(all)}${legend(fp.plans, all)}</div>`;
+  if(fp.all) return bar + `<div class="sec" style="display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:12px;align-items:start">
+      <div>${allPlansSvg(all)}${legend(fp.plans, all)}</div>
+      <div>${companyLists(all, ro)}</div></div>`;
   return bar + `<div class="sec" style="display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:12px;align-items:start">
       <div>${planSvg(p, all)}${legend(p, all)}</div>
       <div>${sidePanel(p, all, ro)}</div>
@@ -197,7 +200,7 @@ function planSvg(p, all){
       ${!ex.length && b.memo ? `<text x="${b.x + b.w / 2}" y="${b.y + b.h / 2 + fs * 0.9}" font-size="${fs * 0.8}" text-anchor="middle" fill="var(--i3)">${escapeHtml(String(b.memo).slice(0, Math.max(3, Math.floor(b.w / (fs * 0.85)))))}</text>` : ''}
       ${grp ? '' : `<text x="${b.x + 0.2}" y="${b.y + fs + 0.15}" font-size="${fs}" font-weight="700" fill="var(--i2)">${escapeHtml(b.no)}</text>`}
       ${short && !grp ? `<text x="${b.x + b.w / 2}" y="${b.y + b.h / 2 + fs * 0.9}" font-size="${fs * 0.9}" text-anchor="middle" fill="var(--ak)">${escapeHtml(short)}</text>` : ''}
-      <title>${escapeHtml(b.no)} · ${b.w}×${b.h}m · ${st.label}${name ? ' · ' + escapeHtml(name) : ''}${b.memo ? ' · ' + escapeHtml(b.memo) : ''}</title>
+      <title>${escapeHtml(b.no)} · ${b.w}×${b.h}m · ${st.label}${name ? ' · ' + escapeHtml(name) : ''}${ex.length ? ex.map(catOf).filter(Boolean).map(c => ' · ' + escapeHtml(c)).join('') : ''}${b.memo ? ' · ' + escapeHtml(b.memo) : ''}</title>
     </g>`;
   }).join('');
   const size = fit ? `width="100%" style="display:block;background:var(--W);touch-action:none;max-height:calc(100vh - 290px);margin:0 auto"`
@@ -298,10 +301,10 @@ function sidePanel(p, all, ro){
         <span>세로 m</span><input class="fi" type="number" step="0.5" min="1" value="${b.h}" onchange="fpSetBooth('h', this.value)">
       </div>`}
       <div style="margin-top:8px;font-size:var(--fs-11_5)">
-        ${ex.length ? ex.map(x => `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
-            <span style="flex:1;cursor:pointer;color:var(--ak)" onclick="openExhDr('${escAttr(x.id)}','progress')"
+        ${ex.length ? ex.map(x => `<div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap">
+            <span style="flex:1 1 100%;cursor:pointer;color:var(--ak)" onclick="openExhDr('${escAttr(x.id)}','progress')"
               title="${escAttr(boothTypeText(x.booth_type))}">${escapeHtml(exhNames(x).ko)}
-              <span style="color:var(--i4)">${escapeHtml(x.booth_no)}</span></span>
+              <span style="color:var(--i4)">${escapeHtml(x.booth_no)} · ${escapeHtml(qtyText(x))}</span>${catLine(x)}</span>
             ${ro ? `<span class="pill ${isConfirmed(x) ? 'p-blue' : 'p-amber'}">${isConfirmed(x) ? '확정' : '미정'}</span>`
               : `<div class="seg" title="진행현황의 «부스 배정 확정»과 같은 값이에요">
                   <button class="seg-b${isConfirmed(x) ? '' : ' on'}" onclick="fpConfirm('${escAttr(x.id)}', false)">미정</button>
@@ -321,25 +324,65 @@ function sidePanel(p, all, ro){
     </div>`;
   }
   /* 배치도에 아직 자리가 없는 기업 — 번호가 없거나, 있어도 어느 도면에도 그 칸이 없다 */
+  return top + companyLists(all, ro);
+}
+
+/* 기업 카테고리 — 기업DB의 분야(sectors). 여럿이면 «·»로 */
+function catOf(x){
+  const o = x.org_id ? getOrgById(x.org_id) : null;
+  return o && o.sectors ? parseSectors(o.sectors).map(sectorName).filter(Boolean).join(' · ') : '';
+}
+/* 신청한 부스 — 수량·타입. 수량이 비어 있으면 «수량 미정»(1로 지어내지 않는다) */
+const qtyText = (x) => {
+  const q = String(x.booth_qty || '').trim();
+  return [q ? `${q}부스` : '수량 미정', x.booth_type ? boothTypeText(x.booth_type) : ''].filter(Boolean).join(' · ');
+};
+const catLine = (x) => { const c = catOf(x); return c ? `<div style="font-size:var(--fs-10);color:var(--i4);line-height:1.3">${escapeHtml(c)}</div>` : ''; };
+
+/* 배정 안 된 기업과 배정된 기업을 한 칸에 — 위는 할 일(미배정), 아래는 한 일(배정, 부스 번호 순) */
+function companyLists(all, ro){
   const nos = allBoothNos();
   const q = fp.q.trim().toLowerCase();
-  const waiting = all.filter(x => !onPlan(x, nos))
-    .filter(x => !q || (exhNames(x).ko + ' ' + exhNames(x).en + ' ' + (x.booth_no || '')).toLowerCase().includes(q))
-    .sort((a, b) => boothSortKey(a) - boothSortKey(b) || exhNames(a).ko.localeCompare(exhNames(b).ko));
-  const list = waiting.map(x => {
+  const hit = (x) => !q || (exhNames(x).ko + ' ' + exhNames(x).en + ' ' + (x.booth_no || '')).toLowerCase().includes(q);
+  const byName = (a, b) => exhNames(a).ko.localeCompare(exhNames(b).ko);
+  const waiting = all.filter(x => !onPlan(x, nos)).filter(hit)
+    .sort((a, b) => boothSortKey(a) - boothSortKey(b) || byName(a, b));
+  const placed = all.filter(x => onPlan(x, nos)).filter(hit)
+    .sort((a, b) => boothSortKey(a) - boothSortKey(b) || byName(a, b));
+  const nConf = placed.filter(isConfirmed).length;
+  const rowW = (x) => {
     const on = fp.pick === x.id;
     return `<div onclick="${ro ? '' : `fpPick('${escAttr(x.id)}')`}" style="padding:5px 8px;border-radius:var(--rs);cursor:pointer;
         font-size:var(--fs-11_5);display:flex;gap:6px;${on ? 'background:var(--a);color:var(--on)' : ''}">
-      <span style="flex:1">${escapeHtml(exhNames(x).ko)}</span>
-      <span style="opacity:.7">${x.booth_no ? escapeHtml(x.booth_no) : '번호 없음'}</span></div>`;
-  }).join('');
-  return top + `<div class="uc" style="padding:10px 12px">
-    <div style="font-weight:700;font-size:var(--fs-12_5);margin-bottom:4px">배치 안 된 기업 ${waiting.length}</div>
+      <span style="flex:1">${escapeHtml(exhNames(x).ko)}${on ? '' : catLine(x)}</span>
+      <span style="opacity:.75;text-align:right;font-size:var(--fs-10_5)"><b>${escapeHtml(qtyText(x))}</b>${x.booth_no ? `<br>${escapeHtml(x.booth_no)} (도면에 없음)` : ''}</span></div>`;
+  };
+  const rowP = (x) => `<div onclick="fpGoBooth('${escAttr(x.id)}')" style="padding:5px 8px;border-radius:var(--rs);cursor:pointer;
+        font-size:var(--fs-11_5);display:flex;gap:6px;align-items:center" title="도면에서 이 부스로">
+      <span style="min-width:54px;font-weight:700;color:var(--i2)">${escapeHtml(x.booth_no)}</span>
+      <span style="flex:1">${escapeHtml(exhNames(x).ko)}${catLine(x)}</span>
+      <span style="font-size:var(--fs-10_5);color:var(--i3);text-align:right">${escapeHtml(qtyText(x))}</span>
+      <span class="pill ${isConfirmed(x) ? 'p-blue' : 'p-amber'}" style="font-size:var(--fs-10)">${isConfirmed(x) ? '확정' : '미정'}</span></div>`;
+  return `<div class="uc" style="padding:10px 12px">
+    <input class="fi" placeholder="기업 찾기" value="${escAttr(fp.q)}" oninput="fpSearch(this.value)" style="width:100%;margin-bottom:8px">
+    <div style="font-weight:700;font-size:var(--fs-12_5);margin-bottom:2px">배정 안 된 기업 <span style="color:var(--re)">${waiting.length}</span></div>
     <div style="font-size:var(--fs-10_5);color:var(--i4);margin-bottom:6px">${
-      fp.pick ? '<b style="color:var(--a)">이제 도면에서 부스를 누르세요</b> — 그 번호로 배정되고, 붙은 칸이면 «시작-끝»으로 늘어납니다' : '기업을 고른 뒤 부스를 누르면 배정돼요'}</div>
-    <input class="fi" placeholder="기업 찾기" value="${escAttr(fp.q)}" oninput="fpSearch(this.value)" style="width:100%;margin-bottom:6px">
-    <div style="max-height:46vh;overflow:auto">${list || '<div style="color:var(--i4);font-size:var(--fs-11_5)">모두 배치됐어요</div>'}</div>
+      fp.pick ? '<b style="color:var(--a)">이제 도면에서 부스를 누르세요</b> — 그 번호로 배정되고, 붙은 칸이면 «시작-끝»으로 늘어납니다' : ro ? '' : '기업을 고른 뒤 부스를 누르면 배정돼요'}</div>
+    <div style="max-height:30vh;overflow:auto">${waiting.map(rowW).join('') || '<div style="color:var(--i4);font-size:var(--fs-11_5)">모두 배정됐어요</div>'}</div>
+    <div style="font-weight:700;font-size:var(--fs-12_5);margin:12px 0 4px;padding-top:10px;border-top:1px solid var(--i6)">배정된 기업 ${placed.length}
+      <span style="font-weight:400;font-size:var(--fs-11);color:var(--i4)">확정 ${nConf} · 미정 ${placed.length - nConf}</span></div>
+    <div style="max-height:30vh;overflow:auto">${placed.map(rowP).join('') || '<div style="color:var(--i4);font-size:var(--fs-11_5)">아직 없어요</div>'}</div>
   </div>`;
+}
+
+/* 배정된 기업을 누르면 그 부스가 있는 도면으로 가서 고른다 */
+function fpGoBooth(exhId){
+  const x = activeExhibitors(exhEvent).find(e => e.id === exhId);
+  if(!x) return;
+  for(const p of fp.plans || []){
+    const i = p.booths.findIndex(b => exhOfBooth(b.no, [x]).length);
+    if(i >= 0){ fp.all = false; fp.cur = p.id; fp.sel = i; fp.selZ = -1; fp.pick = null; return redraw(); }
+  }
 }
 
 /* ── 끌어 옮기기 / 누르기 ── */
@@ -568,4 +611,4 @@ function fpSearch(v){
 }
 
 Object.assign(window, { renderFloorView, fpDown, fpAddPlan, fpEditPlan, fpAddRow, fpSetBooth, fpDupBooth,
-  fpDelBooth, fpAddZone, fpSetZone, fpDelZone, fpSelPlan, fpConfirm, fpAll, fpPick, fpZoom, fpSearch, fpUnassign });
+  fpDelBooth, fpAddZone, fpSetZone, fpDelZone, fpSelPlan, fpGoBooth, fpConfirm, fpAll, fpPick, fpZoom, fpSearch, fpUnassign });
