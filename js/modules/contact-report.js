@@ -137,6 +137,45 @@ export function weeklyText(_r, d, ev = 'all'){
   return out.join('\n');
 }
 
+/* ── 주간보고 표 — 행사 › 차수 한 줄씩 ── */
+const WCOLS = ['이번 주 건', '곳', '지난주', '증감', ...BUCKETS, '새로 연락', '이번 주 목표', '연락한 곳', '진행률', '누계 목표'];
+function weekRows(d, ev){
+  const mon = mondayOf(d), prevMon = shift(mon, -7), prevEnd = shift(mon, -1);
+  return CONTACT_ROUNDS.filter(x => membersOf(x.id).length && (ev === 'all' || x.event_id === ev))
+    .sort((a, b) => String(evLabel(a.event_id)).localeCompare(String(evLabel(b.event_id))) || String(a.date_from || a.created_at || '').localeCompare(String(b.date_from || b.created_at || '')))
+    .map(r => {
+      const all = CONTACT_ATTEMPTS.filter(a => a.round_id === r.id && dayOf(a) <= d);
+      const wk = all.filter(a => dayOf(a) >= mon);
+      const prev = all.filter(a => dayOf(a) >= prevMon && dayOf(a) <= prevEnd).length;
+      const first = new Map();
+      all.forEach(a => { const f = first.get(a.member_id); if(!f || dayOf(a) < f) first.set(a.member_id, dayOf(a)); });
+      const sum = roundReport(r, d).sum;
+      const x = wk.length - prev;
+      return { r, ev: evLabel(r.event_id), name: `${r.channel || 'TM'} · ${r.name}`, vals: [
+        wk.length, new Set(wk.map(a => a.member_id)).size, prev, x > 0 ? `+${x}` : x < 0 ? `${x}` : '±0',
+        ...BUCKETS.map(b => wk.filter(a => BUCKET[a.reaction] === b).length),
+        [...first.values()].filter(v => v >= mon).length,
+        membersOf(r.id).filter(m => m.goal_at && m.goal_at >= mon && m.goal_at <= d).length,
+        `${sum.touched}/${sum.total}`, `${pct(sum.touched, sum.total)}%`, sum.goal] };
+    });
+}
+/* 메일·엑셀에 붙여도 표로 남게 인라인 스타일 HTML */
+function weekTableHtml(d, ev, forCopy = false){
+  const rows = weekRows(d, ev);
+  const c = forCopy ? 'border:1px solid #ccc;padding:4px 8px;font-size:12px' : 'font-size:12px;padding:6px 8px;border-bottom:1px solid var(--i7);white-space:nowrap';
+  const h = forCopy ? c + ';background:#f2f2f2;font-weight:700' : 'font-size:11px;padding:6px 8px;border-bottom:1px solid var(--i6);background:var(--i8);white-space:nowrap';
+  const mon = mondayOf(d);
+  if(!rows.length) return '<div style="padding:14px 12px;font-size:11.5px">명단이 있는 차수가 없어요</div>';
+  const span = new Map(); rows.forEach(x => span.set(x.ev, (span.get(x.ev) || 0) + 1));
+  const seen = new Set();
+  return `${forCopy ? `<p><b>${escapeHtml(`${fmtDay(mon)}~${fmtDay(d)} 주간보고`)}</b></p>` : ''}<table style="width:100%;border-collapse:collapse"><thead><tr>
+    <th style="${h};text-align:left">행사</th><th style="${h};text-align:left">차수</th>${WCOLS.map(k => `<th style="${h};text-align:right">${k}</th>`).join('')}</tr></thead><tbody>
+    ${rows.map(x => `<tr>${seen.has(x.ev) ? '' : (seen.add(x.ev), `<td rowspan="${span.get(x.ev)}" style="${c};text-align:left;vertical-align:top;font-weight:600;white-space:normal">${escapeHtml(x.ev)}</td>`)}
+      <td style="${c};text-align:left;white-space:normal">${escapeHtml(x.name)}</td>
+      ${x.vals.map((v, i) => `<td style="${c};text-align:right${i === 0 ? ';font-weight:700' : ''}">${v === 0 ? '' : escapeHtml(String(v))}</td>`).join('')}</tr>`).join('')}
+    </tbody></table>`;
+}
+
 /* 한 차수의 주간 — 기준일이 든 주(월요일~기준일)를 지난주와 견준다 */
 function roundWeekText(r, d){
   const mon = mondayOf(d);
@@ -258,8 +297,11 @@ export function renderReport(){
         ${[...new Set(CONTACT_ROUNDS.filter(x => membersOf(x.id).length || x.id === r.id).map(x => x.event_id))].map(ev =>
           `<option value="${escAttr(ev)}"${weekScope(r) === ev ? ' selected' : ''}>${escapeHtml(evLabel(ev))}</option>`).join('')}
       </select>` : ''}`,
-      `<pre id="rep-text" style="margin:0;padding:10px 12px;font-family:inherit;font-size:12px;line-height:1.7;white-space:pre-wrap">${escapeHtml(reportText(r, d, rep))}</pre>`,
-      `<button id="rep-copy" class="btn bs bp" style="margin-left:auto" onclick="copyDailyReport()">문장 복사</button>`)}
+      repKind === 'weekly'
+        ? `${weekTableHtml(d, weekScope(r))}<details style="padding:8px 12px;font-size:11.5px"><summary style="cursor:pointer;color:var(--i3)">문장으로 보기(특이사항·담당자별 포함)</summary>
+            <pre id="rep-text" style="margin:6px 0 0;font-family:inherit;font-size:12px;line-height:1.7;white-space:pre-wrap">${escapeHtml(reportText(r, d, rep))}</pre></details>`
+        : `<pre id="rep-text" style="margin:0;padding:10px 12px;font-family:inherit;font-size:12px;line-height:1.7;white-space:pre-wrap">${escapeHtml(reportText(r, d, rep))}</pre>`,
+      `<button id="rep-copy" class="btn bs bp" style="margin-left:auto" onclick="copyDailyReport()">${repKind === 'weekly' ? '표 복사' : '문장 복사'}</button>`)}
 
     ${box('명단별', `<table style="width:100%;border-collapse:collapse"><thead><tr><th style="${thl}">명단</th>${statHead}
         <th style="${th}">${fmtDay(d)}</th><th style="${th}">이번 주</th></tr></thead><tbody>
@@ -307,7 +349,15 @@ export async function copyDailyReport(){
   if(!r) return;
   const d = repDate || td();
   const text = reportText(r, d);
-  try { await navigator.clipboard.writeText(text); }
+  try {
+    if(repKind === 'weekly' && window.ClipboardItem){
+      /* 표로 복사 — 메일·엑셀에 붙이면 표, 메신저엔 문장 */
+      const html = weekTableHtml(d, weekScope(r), true);
+      await navigator.clipboard.write([new ClipboardItem({
+        'text/html': new Blob([html], { type: 'text/html' }),
+        'text/plain': new Blob([text], { type: 'text/plain' }) })]);
+    } else await navigator.clipboard.writeText(text);
+  }
   catch(e){
     // 클립보드 권한이 없으면 글을 골라 두어 Ctrl+C로 가져가게 한다
     const pre = document.getElementById('rep-text');
