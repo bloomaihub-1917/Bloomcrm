@@ -71,14 +71,25 @@ export async function reloadContactData(){
   if(!API_BASE_URL || !currentUser) return null;
   const base = API_BASE_URL + '/api/data?sheet=';
   const headers = await authHeaders();
-  const [r, m, a] = await Promise.all([
-    safeFetch(base + 'contact_rounds', 'contact_rounds', 1, headers),
-    safeFetch(base + 'round_members', 'round_members', 1, headers),
-    safeFetch(base + 'contact_attempts', 'contact_attempts', 1, headers),
-  ]);
+  /* 지문만 먼저 받는다(수십 바이트) — 바뀐 표만 통째로 다시 읽고, 나머지는 지난번 받은 것을 쓴다.
+     예전엔 30초마다 세 표 약 1.1MB를 받아 DB 전송 한도를 넘겼다(2026-11-30) */
+  const sig = await safeFetch(API_BASE_URL + '/api/data/contact-sig', 'contact-sig', 1, headers);
+  const pull = (t) => (sig && sig[t] && contactCache[t] && contactSig[t] === sig[t])
+    ? Promise.resolve(contactCache[t])
+    : safeFetch(base + t, t, 1, headers);
+  const [r, m, a] = await Promise.all(CONTACT_TABLES.map(pull));
   if(!Array.isArray(r) || !Array.isArray(m) || !Array.isArray(a)) return null;
-  return { rounds: r, members: m, attempts: a };
+  [r, m, a].forEach((rows, i) => {
+    const t = CONTACT_TABLES[i];
+    contactCache[t] = rows;
+    contactSig[t] = sig ? sig[t] : '';
+  });
+  /* 화면이 받은 배열을 그대로 채워 넣으므로 복사본을 넘긴다 — 캐시가 화면 편집에 물들지 않게 */
+  return { rounds: r.map(x => ({ ...x })), members: m.map(x => ({ ...x })), attempts: a.map(x => ({ ...x })) };
 }
+const CONTACT_TABLES = ['contact_rounds', 'round_members', 'contact_attempts'];
+const contactCache = {};   // 표 이름 → 지난번 받은 줄들
+const contactSig = {};     // 표 이름 → 그때 지문
 /* 옛 엑셀 기록 가져오기 — 수백 건이 한 번에 들어간다 */
 export const addAttempts     = (rows) => postToSheet(
   { sheet: 'contact_attempts', action: 'batchAppend', dataRows: rows }, '컨택 기록 가져오기');

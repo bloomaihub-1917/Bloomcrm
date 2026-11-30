@@ -422,6 +422,25 @@ function participationFromRow(row) {
 const LOG_BODY_TABLES = new Set(['exhibitor_logs', 'speaker_logs']);
 const LOG_BODY_MAX = 6000;
 const LOG_BODY_CUT = '\n\n… (본문이 길어 앞부분만 보여요 — 전체는 메일함 «원문 보기»에서)';
+/* 컨택 화면은 30초마다 팀원 기록을 받아 온다. 예전엔 세 표(약 1.1MB)를 매번 통째로 받아
+   Neon 전송 한도를 넘겼다(2026-11-30). 이제 표마다 지문(내용 해시)만 먼저 받고, 바뀐 표만 다시 읽는다.
+   updated_at 칸이 없어 내용으로 잰다 — 고침·지움·더함이 모두 잡힌다 */
+const CONTACT_SIG_TABLES = ['contact_rounds', 'round_members', 'contact_attempts'];
+router.get('/contact-sig', async (req, res) => {
+  try {
+    const out = {};
+    for (const t of CONTACT_SIG_TABLES) {
+      const { rows } = await pool.query(
+        `SELECT count(*)::int || ':' || coalesce(md5(string_agg(md5(x::text), '' ORDER BY x.id)), '') AS s FROM ${t} x`);
+      out[t] = rows[0].s;
+    }
+    res.json(out);
+  } catch (e) {
+    console.error('[data] contact-sig 실패:', e.message);
+    res.status(500).json({ ok: false, error: '읽기에 실패했어요' });
+  }
+});
+
 router.get('/', async (req, res) => {
   const { sheet } = req.query;
   // 시험 계정은 기업명·이름을 가리고 연락처는 통째로 지운 값을 받는다(test-mask.js)
