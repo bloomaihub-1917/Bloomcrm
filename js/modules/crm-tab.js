@@ -184,7 +184,7 @@ export function switchCV(v, btn) {
   const show = (id, on) => { const e = document.getElementById(id); if (e) e.style.display = on ? '' : 'none'; };
   show('crm-sb-rounds', contact); show('crm-sb-ev', !contact); show('crm-sb-st', !contact);
   const lbl = document.getElementById('crm-add-lbl');
-  if (lbl) lbl.textContent = v === 'today' ? '명단 채우기' : v === 'grid' ? '엑셀로 내려받기' : v === 'report' ? '일일보고 복사' : '협의 추가';
+  if (lbl) lbl.textContent = v === 'today' ? '명단 채우기' : v === 'grid' ? '엑셀로 내려받기' : v === 'report' ? '보고 복사' : '협의 추가';
   renderCrm();
 }
 /* 위쪽 + 단추 — 보고 있는 보기에 맞는 것을 더한다 */

@@ -121,6 +121,86 @@ export function dailyText(r, d, rep = roundReport(r, d)){
   return L.join('\n');
 }
 
+/* ── 주간보고 — 모든 행사의 모든 차수를 행사별로 묶는다(명단이 있는 차수만) ── */
+export function weeklyText(_r, d){
+  const mon = mondayOf(d);
+  const byEv = new Map();
+  CONTACT_ROUNDS.filter(x => membersOf(x.id).length)
+    .sort((a, b) => String(a.date_from || a.created_at || '').localeCompare(String(b.date_from || b.created_at || '')))
+    .forEach(x => { if(!byEv.has(x.event_id)) byEv.set(x.event_id, []); byEv.get(x.event_id).push(x); });
+  const out = [`${fmtDay(mon)}~${fmtDay(d)} 주간보고`];
+  byEv.forEach((rs, ev) => {
+    out.push('', `[${evLabel(ev)}]`);
+    rs.forEach(x => out.push(roundWeekText(x, d)));
+  });
+  if(!byEv.size) out.push('', '명단이 있는 차수가 없어요');
+  return out.join('\n');
+}
+
+/* 한 차수의 주간 — 기준일이 든 주(월요일~기준일)를 지난주와 견준다 */
+function roundWeekText(r, d){
+  const mon = mondayOf(d);
+  const prevMon = shift(mon, -7), prevEnd = shift(mon, -1);
+  const goal = r.goal || '목표';
+  const members = membersOf(r.id);
+  const memOf = new Map(members.map(m => [m.id, m]));
+  const all = CONTACT_ATTEMPTS.filter(a => a.round_id === r.id && dayOf(a) <= d);
+  const wk = all.filter(a => dayOf(a) >= mon);
+  const prev = all.filter(a => dayOf(a) >= prevMon && dayOf(a) <= prevEnd);
+  const diff = (a, b) => { const x = a - b; return x > 0 ? `+${x}` : x < 0 ? `${x}` : '±0'; };
+  const orgs = (xs) => new Set(xs.map(a => a.member_id)).size;
+  const bk = (xs) => Object.fromEntries(BUCKETS.map(b => [b, xs.filter(a => BUCKET[a.reaction] === b).length]));
+  const wB = bk(wk);
+  /* 이번 주에 처음 연락한 곳 — 그 곳의 첫 기록이 이번 주 */
+  const firstDay = new Map();
+  all.forEach(a => { const f = firstDay.get(a.member_id); if(!f || dayOf(a) < f) firstDay.set(a.member_id, dayOf(a)); });
+  const newOrgs = [...firstDay.values()].filter(x => x >= mon).length;
+  const goalWk = members.filter(m => m.goal_at && m.goal_at >= mon && m.goal_at <= d);
+  const sum = roundReport(r, d).sum;
+
+  const L = [];
+  L.push(`■ ${r.channel || 'TM'} · ${r.name}`);
+  L.push(`· 이번 주 진행 ${wk.length}건(${orgs(wk)}곳) — 지난주 ${prev.length}건 대비 ${diff(wk.length, prev.length)}`);
+  L.push(`  반응 — ${BUCKETS.map(b => `${b} ${wB[b]}`).join(' · ')}`);
+  L.push(`· 새로 연락한 곳 ${newOrgs}곳, ${goal} ${goalWk.length}곳`);
+  /* 요일별 */
+  const days = [];
+  for(let x = mon; x <= d; x = shift(x, 1)) days.push(x);
+  L.push(`· 요일별: ${days.map(x => `${WD[new Date(x + 'T00:00').getDay()]} ${wk.filter(a => dayOf(a) === x).length}`).join(' · ')}`);
+  /* 담당자별 */
+  const st = new Map();
+  wk.forEach(a => { const k = a.by_name || a.by_email || '(이름 없음)'; if(!st.has(k)) st.set(k, []); st.get(k).push(a); });
+  if(st.size){
+    L.push('· 담당자별');
+    [...st.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([k, xs]) => {
+      const b = bk(xs);
+      L.push(`  - ${k}: ${xs.length}건(${orgs(xs)}곳) · 관심 상 ${b['관심 상']} · 관심 중·하 ${b['관심 중·하']} · 부정 ${b['부정']}`);
+    });
+  }
+  L.push(`· 누계: 명단 ${sum.total}곳 중 ${sum.touched}곳 연락(${pct(sum.touched, sum.total)}%), ${goal} ${sum.goal}곳`);
+  L.push(`  최근 반응 — ${BUCKETS.map(b => `${b} ${sum[b]}`).join(' · ')}`);
+  if(goalWk.length){
+    L.push(`· 이번 주 ${goal}`);
+    goalWk.slice(0, 15).forEach(m => L.push(`  - ${memberName(m)}`));
+    if(goalWk.length > 15) L.push(`  … 외 ${goalWk.length - 15}곳`);
+  }
+  /* 관심 상 메모 — 같은 곳은 마지막 것만 */
+  const hot = new Map();
+  wk.filter(a => a.note && BUCKET[a.reaction] === '관심 상')
+    .sort((a, b) => String(a.at).localeCompare(String(b.at)))
+    .forEach(a => hot.set(a.member_id, a));
+  if(hot.size){
+    L.push('· 관심 상 주요 내용');
+    [...hot.values()].slice(0, 12).forEach(a => { const m = memOf.get(a.member_id); L.push(`  - ${m ? memberName(m) : ''}: ${a.note}`); });
+    if(hot.size > 12) L.push(`  … 외 ${hot.size - 12}곳`);
+  }
+  return L.join('\n');
+}
+
+let repKind = 'daily';   // 보고 문장 — daily | weekly
+const reportText = (r, d, rep) => repKind === 'weekly' ? weeklyText(r, d) : dailyText(r, d, rep);
+const reportName = () => repKind === 'weekly' ? '주간보고' : '일일보고';
+
 /* ══════════════════════════════════════════
    화면
 ══════════════════════════════════════════ */
@@ -169,8 +249,10 @@ export function renderReport(){
           <div style="font-size:10.5px;color:var(--i4)">${s}</div></div>`).join('')}
     </div>
 
-    ${box('일일보고', `<pre id="rep-text" style="margin:0;padding:10px 12px;font-family:inherit;font-size:12px;line-height:1.7;white-space:pre-wrap">${escapeHtml(dailyText(r, d, rep))}</pre>`,
-      `<button class="btn bs bp" style="margin-left:auto" onclick="copyDailyReport()">문장 복사</button>`)}
+    ${box(`<span style="display:inline-flex;gap:4px">${[['daily', '일일보고'], ['weekly', '주간보고']].map(([k, l]) =>
+        `<button class="btn bs${repKind === k ? ' bp' : ''}" onclick="setReportKind('${k}')">${l}</button>`).join('')}</span>`,
+      `<pre id="rep-text" style="margin:0;padding:10px 12px;font-family:inherit;font-size:12px;line-height:1.7;white-space:pre-wrap">${escapeHtml(reportText(r, d, rep))}</pre>`,
+      `<button id="rep-copy" class="btn bs bp" style="margin-left:auto" onclick="copyDailyReport()">문장 복사</button>`)}
 
     ${box('명단별', `<table style="width:100%;border-collapse:collapse"><thead><tr><th style="${thl}">명단</th>${statHead}
         <th style="${th}">${fmtDay(d)}</th><th style="${th}">이번 주</th></tr></thead><tbody>
@@ -210,12 +292,13 @@ export function renderReport(){
 }
 
 export function setReportDate(v){ repDate = v && v !== td() ? v : null; renderReport(); }
+export function setReportKind(k){ repKind = k === 'weekly' ? 'weekly' : 'daily'; renderReport(); }
 
 export async function copyDailyReport(){
   const r = roundById(currentRoundId());
   if(!r) return;
   const d = repDate || td();
-  const text = dailyText(r, d);
+  const text = reportText(r, d);
   try { await navigator.clipboard.writeText(text); }
   catch(e){
     // 클립보드 권한이 없으면 글을 골라 두어 Ctrl+C로 가져가게 한다
@@ -224,9 +307,9 @@ export async function copyDailyReport(){
     alert('자동 복사가 안 돼서 문장을 골라 두었어요. Ctrl+C로 복사하세요.');
     return;
   }
-  const btn = document.querySelector('#v-report button.bp');
+  const btn = document.getElementById('rep-copy');
   if(btn){ const t = btn.textContent; btn.textContent = '복사했어요'; setTimeout(() => { btn.textContent = t; }, 1500); }
-  trackAction('export', '컨택 일일보고', r.name, `${escapeHtml(evLabel(r.event_id))} ${escapeHtml(r.name)} — ${escapeHtml(d)} 일일보고 문장을 복사했어요`);
+  trackAction('export', `컨택 ${reportName()}`, r.name, `${escapeHtml(evLabel(r.event_id))} ${escapeHtml(r.name)} — ${escapeHtml(d)} ${reportName()} 문장을 복사했어요`);
 }
 
-Object.assign(window, { renderReport, setReportDate, copyDailyReport });
+Object.assign(window, { renderReport, setReportDate, setReportKind, copyDailyReport });
