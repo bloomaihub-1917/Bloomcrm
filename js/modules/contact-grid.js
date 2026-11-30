@@ -211,7 +211,7 @@ export function setGridFil(k){ gFil = k; renderGrid(); }
 
 /* ══════════════════════════════════════════
    담당자별 — 담당자 › 파트(차수) › 기업. 엑셀 TM 현황(DM 1·2차 · TM 1·2·3차 일자 · 횟수 · 반응 · 확정 · 진행 내용)과
-   위에 «TM 현황» 요약표(주간누적 · 오늘 · 총계 반응별 · 전체 수 · 진행률).
+   위에 «TM 현황» 요약표(주간누적 TM·DM · 오늘 TM 반응별 · 오늘 DM 보낸 수 · 총계 반응별 · 전체 수 · 진행률).
    담당 = 명단 줄의 담당 배정, 없으면 차수 담당.
 ══════════════════════════════════════════ */
 let gStaff = '';
@@ -251,12 +251,17 @@ function staffData(data){
     g.get(rid).items.push({ row, c });
   }));
   const stat = (items) => {
-    const s = { total: items.length, touched: 0, week: 0, day: 0, goal: 0 };
+    /* 오늘·주간은 TM·DM을 나눈다 — DM은 보내기만 하니 보낸 수, 관심도는 TM 반응으로 센다 */
+    const s = { total: items.length, touched: 0, week: 0, weekDm: 0, day: 0, dayDm: 0, goal: 0 };
     SUM_B.forEach(b => { s[b] = 0; s['d' + b] = 0; });
     items.forEach(({ c }) => {
+      const isDm = (a) => String(a.channel || roundById(c.m.round_id)?.channel || 'TM').toUpperCase() === 'DM';
       if(c.atts.length){ s.touched++; const b = BUCKET[c.atts[0].reaction]; if(s[b] !== undefined) s[b]++; }
-      s.week += c.atts.filter(a => dOf(a) >= mon).length;
-      c.atts.filter(a => dOf(a) === today).forEach(a => { s.day++; const b = BUCKET[a.reaction]; if(s['d' + b] !== undefined) s['d' + b]++; });
+      c.atts.filter(a => dOf(a) >= mon).forEach(a => { if(isDm(a)) s.weekDm++; else s.week++; });
+      c.atts.filter(a => dOf(a) === today).forEach(a => {
+        if(isDm(a)){ s.dayDm++; return; }
+        s.day++; const b = BUCKET[a.reaction]; if(s['d' + b] !== undefined) s['d' + b]++;
+      });
       if(isGoal(c.m)) s.goal++;
     });
     return s;
@@ -295,20 +300,22 @@ function renderStaffGrid(el, cur, data){
       ${v ? `onclick="setGridB('${escAttr(b)}','${escAttr(owner || '')}','${escAttr(rid || '')}')" title="${escapeHtml(b)}인 곳만 아래 목록에 보기"` : ''}>${n(v)}</td>`;
   };
   const sumRow = (label, s, style = '', owner = '', rid = '') => `<tr style="${style}"><td style="${td};text-align:left">${label}</td>
-    <td style="${td};text-align:right">${n(s.week)}</td><td style="${td};text-align:right">${n(s.day)}</td>
+    <td style="${td};text-align:right">${n(s.week)}</td><td style="${td};text-align:right">${n(s.weekDm)}</td>
+    <td style="${td};text-align:right;font-weight:600">${n(s.day)}</td>
     ${SUM_B.map(b => `<td style="${td};text-align:right">${n(s['d' + b])}</td>`).join('')}
+    <td style="${td};text-align:right;font-weight:600">${n(s.dayDm)}</td>
     ${SUM_B.map(b => bCell(b, s[b], owner, rid)).join('')}
     <td style="${td};text-align:right;font-weight:700">${s.touched}</td>
     <td style="${td};text-align:right">${s.total}</td><td style="${td};text-align:right;color:var(--a);font-weight:600">${pct(s.touched, s.total)}%</td>
     <td style="${td};text-align:right;color:var(--g);font-weight:600">${n(s.goal)}</td></tr>`;
-  const tot = { week: 0, day: 0, touched: 0, total: 0, goal: 0 };
+  const tot = { week: 0, weekDm: 0, day: 0, dayDm: 0, touched: 0, total: 0, goal: 0 };
   SUM_B.forEach(b => { tot[b] = 0; tot['d' + b] = 0; });
   shown.forEach(g => Object.keys(tot).forEach(k => { tot[k] += g.s[k]; }));
   const summary = `<div class="sec" style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;min-width:900px">
-    <thead><tr><th style="${th}" rowspan="2">구분 (담당 › 파트)</th><th style="${th}" rowspan="2">주간누적<div style="font-weight:400;color:var(--i4)">${sl(mon)}~</div></th>
-      <th style="${th}" colspan="5">오늘 ${sl(today)}</th><th style="${th};background:var(--ad)" colspan="5">총계 (곳마다 마지막 반응)</th>
+    <thead><tr><th style="${th}" rowspan="2">구분 (담당 › 파트)</th><th style="${th}" colspan="2">주간누적 <span style="font-weight:400;color:var(--i4)">${sl(mon)}~</span></th>
+      <th style="${th}" colspan="5">오늘 ${sl(today)} TM</th><th style="${th}">오늘 DM</th><th style="${th};background:var(--ad)" colspan="5">총계 (곳마다 마지막 반응)</th>
       <th style="${th}" rowspan="2">전체 수</th><th style="${th}" rowspan="2">진행률</th><th style="${th}" rowspan="2">목표 달성</th></tr>
-    <tr><th style="${th}">진행</th>${SUM_B.map(b => `<th style="${th}">${b}</th>`).join('')}${SUM_B.map(b => `<th style="${th};background:var(--ad)">${b}</th>`).join('')}<th style="${th};background:var(--ad)">계</th></tr></thead>
+    <tr><th style="${th}">TM</th><th style="${th}">DM</th><th style="${th}">진행</th>${SUM_B.map(b => `<th style="${th}">${b}</th>`).join('')}<th style="${th}">보낸 수</th>${SUM_B.map(b => `<th style="${th};background:var(--ad)">${b}</th>`).join('')}<th style="${th};background:var(--ad)">계</th></tr></thead>
     <tbody>${shown.map(g => sumRow(`<span style="cursor:pointer" onclick="toggleGridFold('${escAttr(g.owner)}')">${gFold.has(g.owner) ? '▸' : '▾'} <b>${escapeHtml(g.owner)}</b></span>`, g.s, 'background:var(--i9)', g.owner) +
       (gFold.has(g.owner) ? [] : g.parts).map(x => sumRow(`<span style="padding-left:14px;cursor:pointer;color:var(--a)" onclick="pickRound('${escAttr(x.r?.id || '')}')">${escapeHtml(x.r?.channel || 'TM')} · ${escapeHtml(x.r?.name || '')}</span>`, x.s, '', g.owner, x.r?.id)).join('')).join('')}
       ${shown.length > 1 ? sumRow('<b>합계</b>', tot, 'font-weight:700;background:var(--i8)') : ''}</tbody></table></div>`;
@@ -532,17 +539,17 @@ export async function exportStaffGrid(){
     const ss = wb.addWorksheet('요약');
     ss.getCell(1, 1).value = title; ss.getCell(1, 1).font = { ...FONT, size: 13, bold: true };
     ss.getCell(2, 1).value = `${stamp.text} 기준 · 주간 ${mon}~ · 오늘 ${today}`; ss.getCell(2, 1).font = FONT;
-    const SH = ['구분', '주간누적', '오늘 진행', ...SUM_B.map(b => `오늘 ${b}`), ...SUM_B.map(b => `총계 ${b}`), '총계 계', '전체 수', '진행률', '목표 달성'];
+    const SH = ['구분', '주간 TM', '주간 DM', '오늘 TM 진행', ...SUM_B.map(b => `오늘 TM ${b}`), '오늘 DM 보낸 수', ...SUM_B.map(b => `총계 ${b}`), '총계 계', '전체 수', '진행률', '목표 달성'];
     SH.forEach((h, i) => { headCell(ss.getCell(4, i + 1), C_HEAD, h); ss.getColumn(i + 1).width = i ? 9 : 30; });
     let y = 5;
     const sumRow = (label, s, bold) => {
       const xr = ss.getRow(y++);
-      xr.values = [label, s.week, s.day, ...SUM_B.map(b => s['d' + b]), ...SUM_B.map(b => s[b]), s.touched, s.total, s.total ? s.touched / s.total : 0, s.goal];
+      xr.values = [label, s.week, s.weekDm, s.day, ...SUM_B.map(b => s['d' + b]), s.dayDm, ...SUM_B.map(b => s[b]), s.touched, s.total, s.total ? s.touched / s.total : 0, s.goal];
       xr.eachCell({ includeEmpty: true }, (c) => { c.font = { ...FONT, bold: !!bold }; box(c); });
       xr.getCell(SH.length - 1).numFmt = '0%';
       if(bold) xr.eachCell({ includeEmpty: true }, (c) => { c.fill = fillOf(C_CUR); });
     };
-    const tot = { week: 0, day: 0, touched: 0, total: 0, goal: 0 };
+    const tot = { week: 0, weekDm: 0, day: 0, dayDm: 0, touched: 0, total: 0, goal: 0 };
     SUM_B.forEach(b => { tot[b] = 0; tot['d' + b] = 0; });
     shown.forEach(g => {
       sumRow(g.owner, g.s, true);
