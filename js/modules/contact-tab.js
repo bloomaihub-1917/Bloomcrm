@@ -226,7 +226,7 @@ export function renderRoundNav(){
         return `<button class="nr${!evAll && r.id === curRoundId ? ' on' : ''}" onclick="pickRound('${escAttr(r.id)}')"
           style="${r.status === 'closed' ? 'opacity:.55' : ''}" title="${escapeHtml(r.purpose || r.name || '')}">
           <span class="pill p-gray" style="margin-right:4px;padding:1px 5px">${escapeHtml(r.channel || 'TM')}</span>
-          <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left">${escapeHtml(r.name || '(이름 없음)')}${r.owner ? `<span style="color:var(--i4);font-size:var(--fs-10_5)"> · ${escapeHtml(r.owner)}</span>` : ''}</span>
+          <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left">${escapeHtml(r.name || '(이름 없음)')}${navOwner(r) ? `<span style="color:var(--i4);font-size:var(--fs-10_5)"> · ${escapeHtml(navOwner(r))}</span>` : ''}</span>
           <span class="nbg">${r.status === 'closed' ? '종료' : n}</span></button>`;
       }).join('') + (closed.length ? `<button class="nr" onclick="toggleNavClosed('${escAttr(k)}')" style="color:var(--i4);font-size:var(--fs-11)">
           ${navClosed.has(k) ? '▴ 종료된 차수 접기' : `▾ 종료된 차수 ${closed.length}개 보기`}</button>` : ''); })()}`).join('')
@@ -1278,6 +1278,14 @@ async function giveUnassigned(rid, who){
   trackAction('edit', '컨택 담당 나누기', roundById(rid)?.name || '', `담당 없던 ${ms.length}곳 → ${escapeHtml(who)}`);
 }
 /* 한 기업은 한 사람이 TM·DM — 같은 행사 다른 차수에서 이미 맡은 사람이 있으면 그 사람, 없으면 차수 담당자 */
+/* 왼쪽 차수 목록에 보일 담당 — 차수 담당자가 없으면 명단에서 나눠 맡은 사람들(많이 맡은 순, 셋 넘으면 «외 N») */
+function navOwner(r){
+  if(r.owner) return r.owner;
+  const cnt = {};
+  membersOf(r.id).forEach(m => { if(m.assignee) cnt[m.assignee] = (cnt[m.assignee] || 0) + 1; });
+  const names = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]);
+  return names.length > 2 ? `${names.slice(0, 2).join('·')} 외 ${names.length - 2}` : names.join('·');
+}
 export function mainOwnerFor(r, orgId){
   const evRounds = new Set(CONTACT_ROUNDS.filter(x => x.event_id === r.event_id).map(x => x.id));
   return ROUND_MEMBERS.find(m => evRounds.has(m.round_id) && String(m.org_id) === String(orgId) && m.assignee)?.assignee || r.owner || '';
