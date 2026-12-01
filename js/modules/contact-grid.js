@@ -397,12 +397,87 @@ const BASE_COLS = [
 ];
 const ROUND_COLS = [['최근 일자', 11], ['반응', 8], ['횟수', 6], ['목표', 10], ['진행 내용', 46]];
 
+/* ── 발주처 보고 양식 «기업리스트(국내)·(해외)» — BK2022 전시 DM,TM 현황보고.xlsx와 같은 칸 ──
+   한 줄에 한 기업, 행사의 모든 차수 기록을 합쳐 DM 1·2차 / TM 1~3차 일자, 마지막 반응(긍정·보류·부정), 신청.
+   2행 묶음 머리, 3행 칸마다 개수, 4행 머리글 — 양식 그대로 */
+const KR_RE = /^(|한국|대한민국|korea|republic of korea|south korea|kr|kor)$/i;
+const RPT_COLS = [
+  ['No', 5], ['출처', 16], ['국가', 9], ['구분', 10], ['확인용', 22], ['회사명(영문)', 26],
+  ['담당자', 10], ['직함', 12], ['연락처', 14], ['휴대전화', 14], ['이메일', 24],
+  ['1차', 7], ['2차', 7], ['발송 수', 6], ['수신확인', 8], ['수신 수', 6],
+  ['1차', 7], ['2차', 7], ['3차', 7], ['TM횟수', 6],
+  ['긍정', 5], ['보류', 5], ['부정', 5], ['신청', 5], ['신청일', 9], ['진행 내용', 50],
+];
+const RPT_GROUPS = [[7, 11, '기업정보'], [12, 16, 'DM 활동 내역'], [17, 20, 'TM 활동 내역'], [21, 23, '반응'], [24, 25, '확정'], [26, 26, '참고 사항']];
+/* 엑셀 날짜는 UTC로 적힌다 — 그 날짜 자정 UTC로 만들어야 하루 밀리지 않는다 */
+const ymdDate = (s) => { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(Date.UTC(+m[1], m[2] - 1, +m[3])) : ''; };
+const toDate = (a) => ymdDate(a?.at);
+
+function reportRow(row, rounds){
+  const co = coOf(row.org_id);
+  const [p] = primaryPeople(row);
+  const items = rounds.flatMap(r => { const c = row.cells[r.id]; return c ? c.atts.map(a => ({ a, ch: String(a.channel || r.channel || 'TM').toUpperCase() })) : []; })
+    .sort((x, y) => String(x.a.at || '').localeCompare(String(y.a.at || '')));
+  const dm = items.filter(x => x.ch === 'DM').map(x => x.a);
+  const tm = items.filter(x => x.ch !== 'DM').map(x => x.a);
+  const sent = dm.filter(a => a.reaction !== 'bounce');
+  const recv = dm.find(a => a.reaction === 'reply' || a.reaction === 'positive');
+  const last = items.length ? BUCKET[items[items.length - 1].a.reaction] : '';
+  const goal = Object.values(row.cells).map(c => c.m.goal_at).filter(Boolean).sort()[0] || '';
+  const sector = co?.sector && co.sector !== '미분류' ? co.sector : '';
+  return [
+    null, [...row.sources].join(' · '), co?.country || '', sector, row.name, co?.nameEn || '',
+    p ? (p.nameKo || p.nameEn || '') : '', p ? (p.titleKo || p.titleEn || '') : '', p?.phone1 || '', p?.phone2 || '', p?.email1 || '',
+    toDate(dm[0]), toDate(dm[1]), sent.length ? 'O' : '', toDate(recv), recv ? 'O' : '',
+    toDate(tm[0]), toDate(tm[1]), toDate(tm[2]), tm.length || '',
+    last === '관심 상' ? 'O' : '', last === '관심 중·하' ? 'O' : '', last === '부정' ? 'O' : '',
+    goal ? 'O' : '', ymdDate(goal),
+    items.filter(x => x.a.note).map(x => `${String(x.a.at || '').slice(5, 10).replace('-', '/')} ${x.a.note}`).join('\n'),
+  ];
+}
+
+function addReportSheet(wb, name, rows, rounds){
+  const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 4, xSplit: 6 }] });
+  const box = { top: BORDER, left: BORDER, bottom: BORDER, right: BORDER };
+  RPT_COLS.forEach(([h, w], i) => { ws.getColumn(i + 1).width = w; });
+  /* 머리 — 기업정보 앞 여섯 칸은 2~4행을 세로로 합친다 */
+  for(let c = 1; c <= 6; c++){ ws.mergeCells(2, c, 4, c); headCell(ws.getCell(2, c), C_HEAD, RPT_COLS[c - 1][0]); }
+  RPT_GROUPS.forEach(([a, b, l]) => { if(b > a) ws.mergeCells(2, a, 2, b); headCell(ws.getCell(2, a), C_GROUP, l); });
+  ws.mergeCells(3, 7, 3, 11); headCell(ws.getCell(3, 7), C_HEAD, '');
+  for(let c = 7; c <= RPT_COLS.length; c++) headCell(ws.getCell(4, c), C_HEAD, RPT_COLS[c - 1][0]);
+  const data = rows.map(r => reportRow(r, rounds));
+  data.forEach((vals, i) => {
+    vals[0] = i + 1;
+    const xr = ws.getRow(5 + i);
+    xr.values = vals;
+    xr.eachCell({ includeEmpty: true }, (cell, col) => {
+      cell.font = FONT; cell.border = box;
+      cell.alignment = { vertical: 'top', horizontal: col >= 12 && col <= 25 ? 'center' : undefined, wrapText: col === RPT_COLS.length };
+      if(cell.value instanceof Date) cell.numFmt = 'mm.dd';
+    });
+  });
+  /* 3행 — 칸마다 개수(TM횟수는 합), 양식의 «1378개» 줄 */
+  for(let c = 12; c <= 25; c++){
+    const cnt = c === 20 ? data.reduce((s, v) => s + (+v[19] || 0), 0) : data.filter(v => v[c - 1] !== '' && v[c - 1] != null).length;
+    headCell(ws.getCell(3, c), C_HEAD, c === 20 ? cnt : `${cnt}개`);
+  }
+  headCell(ws.getCell(3, 26), C_HEAD, '');
+  ws.getRow(2).height = 20; ws.getRow(4).height = 18;
+  ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: RPT_COLS.length } };
+}
+
 export function buildContactWorkbook(ExcelJS, evKey, stamp){
   const { rounds, rows } = gridData(evKey);
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Bloom CRM';
   wb.created = new Date();
   const title = `${evLabel(evKey)} TM/DM 현황`;
+
+  /* 보고 양식 시트가 맨 앞 — 국내·해외로 나눈다(국가가 비면 국내) */
+  const isKr = (row) => KR_RE.test(String(coOf(row.org_id)?.country || '').trim());
+  const kr = rows.filter(isKr), ov = rows.filter(r => !isKr(r));
+  addReportSheet(wb, '기업리스트(국내)', kr, rounds);
+  if(ov.length) addReportSheet(wb, '기업리스트(해외)', ov, rounds);
 
   /* ── 현황표 ── 1행 제목, 2행 기준 시각, 3행 묶음 머리(차수), 4행 머리글 */
   const ws = wb.addWorksheet('현황표', { views: [{ state: 'frozen', ySplit: 4, xSplit: 4 }] });
