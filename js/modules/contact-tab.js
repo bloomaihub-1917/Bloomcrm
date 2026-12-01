@@ -102,6 +102,7 @@ let showLimit = 150;
 let srcFil = '';                   // 명단 거르기 — 명단을 나눠 맡을 때
 let ownFil = (() => { try { return localStorage.getItem('contact_owner') || ''; } catch(e){ return ''; } })();   // '' 전체 | '__me' 내 담당 | '__none' 담당 없음 | 이름
 let intFil = '';                   // 관심도 거르기 — '' 전체 | positive | hold | low | negative | none
+let notTodayFil = false;           // 오늘 아직 아무도 연락 안 한 곳만(끝난 곳 빼고)
 let missFil = false;               // 미연결이 정한 횟수 넘게 이어진 곳만
 const memoDraft = {};              // 줄마다 치던 메모 — 화면을 다시 그려도 남게
 let busy = 0;                      // 저장 중인 일 — 이 동안 받아 온 것은 덮어쓰지 않는다
@@ -292,6 +293,9 @@ export function renderToday(){
   if(ownFil && !['__me', '__none'].includes(ownFil) && !owners.includes(ownFil)) ownFil = '';
   const ownN = (f) => all.filter(x => f === '__me' ? isMine(x.m) : f === '__none' ? !x.m.assignee : x.m.assignee === f).length;
   const missN = all.filter(x => x.st !== 'done' && missStreak(x.atts) >= limit).length;
+  const tDay = today();
+  all.forEach(x => { x.notToday = !isDnc(x.m) && x.st !== 'done' && !x.atts.some(a => String(a.at || '').startsWith(tDay)); });
+  const notTodayN = all.filter(x => x.notToday).length;
   all.forEach(x => { x.int = interestOf(x.atts); x.dnc = isDnc(x.m); });
   const dncN = all.filter(x => x.dnc).length;
   const dncElse = dncOrgs(r.event_id);
@@ -299,12 +303,13 @@ export function renderToday(){
   const intN = (k) => all.filter(x => !x.dnc && (k === 'none' ? !x.int : x.int === k)).length;
   // 미연결 거르기를 켜면 상태(지금 할 곳·기다림)와 상관없이 안 끝난 곳을 다 본다 — 세는 숫자와 맞게
   let list = all.filter(x => stFil === 'dnc' ? x.dnc : !x.dnc)
-    .filter(x => stFil === 'dnc' || missFil || intFil || stFil === 'all' ? true : stFil === 'now' ? (x.st === 'todo' || x.st === 'again')
+    .filter(x => stFil === 'dnc' || missFil || notTodayFil || intFil || stFil === 'all' ? true : stFil === 'now' ? (x.st === 'todo' || x.st === 'again')
       : stFil === 'goal' ? isGoal(x.m) : stFil === 'contacted' ? x.atts.length > 0 : x.st === stFil)
     .filter(x => matchQ(x.m, q))
     .filter(x => !srcFil || (x.m.source || '') === srcFil)
     .filter(x => !ownFil || (ownFil === '__me' ? isMine(x.m) : ownFil === '__none' ? !x.m.assignee : x.m.assignee === ownFil))
     .filter(x => !missFil || (x.st !== 'done' && missStreak(x.atts) >= limit))
+    .filter(x => !notTodayFil || stFil === 'dnc' || x.notToday)
     .filter(x => !intFil || stFil === 'dnc' || (intFil === 'none' ? !x.int : x.int === intFil));
   // 다시 걸 차례 → 걸 차례 → 기다림 → 끝남. 다시 걸 차례는 오래 전에 건 곳부터
   const ORDER = { again: 0, todo: 1, wait: 2, done: 3 };
@@ -375,6 +380,7 @@ export function renderToday(){
         </span>
         ${intFil === 'negative' && list.some(x => !x.dnc) ? `<button class="btn bs" style="color:var(--re);border-color:var(--re)" onclick="moveToDnc([${list.filter(x => !x.dnc).map(x => `'${escAttr(x.m.id)}'`).join(',')}])" title="부정인 곳을 모두 «연락 안 함» 명단으로 옮겨요">🚫 이 ${list.filter(x => !x.dnc).length}곳 연락 안 함으로</button>` : ''}
         <a href="javascript:void(0)" onclick="setContactFil('${stFil === 'dnc' ? 'now' : 'dnc'}')" style="color:${stFil === 'dnc' ? 'var(--a)' : 'var(--re)'};font-weight:600" title="부정 등으로 더 연락하지 않기로 한 곳 — 다른 목록에서는 빠져요">${stFil === 'dnc' ? '← 명단으로 돌아가기' : `🚫 연락 안 함 ${dncN}`}</a>
+        <label title="끝나지 않은 곳 중 오늘 아무도 기록을 남기지 않은 곳 — 켜면 처음·다시·기다리는 곳을 다 봐요" style="display:flex;align-items:center;gap:3px;cursor:pointer;color:${notTodayFil ? 'var(--a)' : 'var(--i3)'};font-weight:${notTodayFil ? 600 : 400}"><input type="checkbox" ${notTodayFil ? 'checked' : ''} onchange="setContactNotToday(this.checked)" style="margin:0">오늘 안 한 곳 ${notTodayN}</label>
         ${missN ? `<label style="display:flex;align-items:center;gap:3px;cursor:pointer;color:${missFil ? 'var(--am)' : 'var(--i3)'}"><input type="checkbox" ${missFil ? 'checked' : ''} onchange="setContactMiss(this.checked)" style="margin:0">미연결 ${limit}번 이상 이어진 곳 ${missN}</label>` : ''}
         ${missFil && list.length ? `<button class="btn bs" onclick="openRoundMail('${escAttr(r.id)}',null,[${list.map(x => `'${escAttr(x.m.id)}'`).join(',')}])" title="전화가 안 닿는 곳 — 메일로 넘긴다">✉ 이 ${list.length}곳에 메일</button>` : ''}
         <span>오늘 기록 ${todayAtts.length}건 · 내 기록 ${mine}건</span>
@@ -657,6 +663,7 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
         : neg && !goal ? `<a href="javascript:void(0)" onclick="moveToDnc(['${escAttr(m.id)}'])" style="color:var(--re);font-weight:600">🚫 연락 안 함으로 옮기기</a>` : ''}
       <a href="javascript:void(0)" onclick="toggleContactEdit('${escAttr(m.id)}')" style="color:var(--i3)">${editOpen.has(m.id) ? '닫기' : '담당·표시·주의사항 고치기'}</a>
       ${atts.length ? '' : `<a href="javascript:void(0)" onclick="removeContactMember('${escAttr(m.id)}')" style="color:var(--i4)">명단에서 빼기</a>`}
+      <a href="javascript:void(0)" onclick="openMoveMember('${escAttr(m.id)}')" style="color:var(--i4)" title="다른 차수 명단으로 옮겨요 — 연락 기록·담당·메모도 같이 가요">다른 차수로 옮기기</a>
     </div>
     ${editOpen.has(m.id) ? editForm(m) : ''}
   </div>`;
@@ -946,6 +953,48 @@ export async function saveContactMemberEdit(mid){
   editOpen.delete(mid);
   await patchMember(m, patch);
 }
+/* 다른 차수로 옮기기 — 명단 줄의 차수만 바꾸고, 이 곳의 연락 기록도 새 차수로 같이 옮긴다 */
+export function openMoveMember(mid){
+  const m = ROUND_MEMBERS.find(x => x.id === mid);
+  const cur = m && roundById(m.round_id);
+  if(!m) return;
+  const rounds = CONTACT_ROUNDS.filter(r => r.id !== m.round_id && r.status !== 'closed')
+    .sort((a, b) => (b.event_id === cur?.event_id) - (a.event_id === cur?.event_id) || String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  if(!rounds.length){ alert('옮길 수 있는 다른 차수가 없어요.'); return; }
+  const nAtt = attemptsOf(mid).length;
+  overlay('round-move', `
+    <div style="display:flex;align-items:center;margin-bottom:4px">
+      <div style="font-size:var(--fs-15);font-weight:700">다른 차수로 옮기기</div>
+      <button class="btn bs" style="margin-left:auto" onclick="document.getElementById('round-move').remove()">닫기</button>
+    </div>
+    <div style="font-size:var(--fs-11_5);color:var(--i4);margin-bottom:12px">«${escapeHtml(memberName(m))}» · 지금 «${escapeHtml(cur?.name || '')}»${nAtt ? ` · 연락 기록 ${nAtt}건도 같이 옮겨요` : ''}</div>
+    <div style="font-size:var(--fs-12);font-weight:600;margin-bottom:6px">어느 차수로</div>
+    <select id="rm-round" style="width:100%;font-size:var(--fs-12_5);padding:6px 8px;border:1px solid var(--i6);border-radius:var(--rs);margin-bottom:12px">
+      ${rounds.map(r => `<option value="${escapeHtml(r.id)}">${escapeHtml(evLabel(r.event_id))} · ${escapeHtml(r.name)}${membersOf(r.id).some(x => String(x.org_id) === String(m.org_id)) ? ' (이미 명단에 있음)' : ''}</option>`).join('')}
+    </select>
+    <button class="btn bp" onclick="moveMemberCommit('${escAttr(mid)}')">옮기기</button>`);
+}
+export async function moveMemberCommit(mid){
+  const m = ROUND_MEMBERS.find(x => x.id === mid);
+  const rid = document.getElementById('rm-round')?.value;
+  const to = roundById(rid);
+  if(!m || !to) return;
+  if(membersOf(rid).some(x => String(x.org_id) === String(m.org_id))){ alert(`«${to.name}» 명단에 이미 있는 기업이에요.`); return; }
+  const from = m.round_id;
+  const atts = attemptsOf(mid);
+  m.round_id = rid; atts.forEach(a => { a.round_id = rid; });
+  const undo = () => { m.round_id = from; atts.forEach(a => { a.round_id = from; }); renderToday(); renderRoundNav(); };
+  const res = await postToSheet({ sheet: 'round_members', action: 'batchUpsert', dataRows: [{ id: m.id, round_id: rid }] }, '컨택 차수 옮기기');
+  if(!res.ok){ undo(); return; }
+  if(atts.length){
+    const r2 = await postToSheet({ sheet: 'contact_attempts', action: 'batchUpsert', dataRows: atts.map(a => ({ id: a.id, round_id: rid })) }, '컨택 기록 차수 옮기기');
+    if(!r2.ok) alert('명단은 옮겼는데 연락 기록 차수를 못 바꿨어요. 다시 시도해 주세요.');
+  }
+  document.getElementById('round-move')?.remove();
+  trackAction('edit', '컨택 차수 옮김', memberName(m), `«${escapeHtml(memberName(m))}» ${escapeHtml(roundById(from)?.name || '')} → ${escapeHtml(to.name)}`);
+  renderToday(); renderRoundNav();
+  contactToast(`«${escapeHtml(memberName(m))}»을(를) «${escapeHtml(to.name)}»(으)로 옮겼어요`);
+}
 export async function removeContactMember(mid){
   const m = ROUND_MEMBERS.find(x => x.id === mid);
   if(!m || attemptsOf(mid).length) return;
@@ -1027,6 +1076,7 @@ export async function bulkRemoveCommit(){
 export function setContactFil(k){ stFil = k; showLimit = 150; renderToday(); }
 export function setContactSrc(v){ srcFil = v; showLimit = 150; renderToday(); }
 export function setContactInt(v){ intFil = v; showLimit = 150; renderToday(); }
+export function setContactNotToday(on){ notTodayFil = !!on; showLimit = 150; renderToday(); }
 export function setContactMiss(on){ missFil = !!on; showLimit = 150; renderToday(); }
 /* 치던 메모는 담아만 둔다 — 다시 그리지 않는다 */
 /* TM 걸기 전에 이 기업이 어느 행사에 어떤 역할로 왔는지 — 기업DB(co.events)와 같은 값. 최근 행사부터 */
@@ -1829,7 +1879,7 @@ export async function sendCommit(){
 }
 
 Object.assign(window, {
-  fillMode, fillPickSec, openSendToRound, openAssign, assignCommit, setContactOwner, sendRoundInfo, sendCommit,
+  fillMode, fillPickSec, openSendToRound, openAssign, assignCommit, setContactOwner, sendRoundInfo, sendCommit, setContactNotToday, openMoveMember, moveMemberCommit,
   moveToDnc, restoreFromDnc, setContactInt,
   pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setEvAllView, toggleNavClosed, exportRoundList, exportEvAllCoXlsx, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactEdit, askContactPitch, closeContactPitch,
   pickContactPerson, pickContactChannel, recordContact, undoContactAttempt, setContactNext,
