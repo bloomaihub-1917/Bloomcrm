@@ -103,7 +103,17 @@ export function doLogin(){
       pendingLoginName = '';
       btn.disabled = false;
       btn.textContent = '로그인';
-      showLoginErr('이메일 또는 비밀번호가 올바르지 않아요');
+      /* 원인마다 문구를 나눈다 — 전에는 연속 실패로 잠긴 경우(too-many-requests)도
+         «비밀번호가 틀림»으로 보여, 맞는 비밀번호로 계속 다시 눌러 더 오래 잠겼다(2026-12-01) */
+      const code = err?.code || '';
+      const msg = {
+        'auth/too-many-requests':      '여러 번 틀려서 잠시 막혔어요. 10~30분 뒤 다시 해 주세요',
+        'auth/user-disabled':          '사용 중지된 계정이에요. 관리자에게 문의하세요',
+        'auth/network-request-failed': '인터넷 연결을 확인해 주세요',
+        'auth/invalid-email':          '이메일 형식이 올바르지 않아요',
+      }[code];
+      const wrongPw = !code || /invalid-(credential|login)|wrong-password|user-not-found/.test(code);
+      showLoginErr(msg || (wrongPw ? '이메일 또는 비밀번호가 올바르지 않아요' : `로그인하지 못했어요 (${code})`));
     });
 }
 
