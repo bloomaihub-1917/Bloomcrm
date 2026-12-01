@@ -39,6 +39,7 @@ import { RP, SC, LC, EC, STGS, avB, avF } from '../constants.js';
 import { ab, td, escapeHtml, escAttr, isMobile } from '../utils.js';
 import { trackAction, changed } from '../core/audit-log.js';
 import { postToSheet } from '../api.js';
+import { ensureOrgsForNames } from '../domain/orgs.js';
 import { sendMail, eventMailFrom, loadUnassigned, linkUnassignedCrm } from '../api/mail-send.js';
 import { varChipsHtml, registerVarResolver } from '../shared/mail/var-chips.js';
 import { eventVarValues } from '../shared/mail/mail-vars.js';
@@ -917,12 +918,19 @@ export function mSrch(v) {
         (c.sector || '').toLowerCase().includes(q))
     : src.slice(0, 30); // 최대 30개
 
-  if (!res.length) {
+  /* 찾는 기업이 목록에 없으면 적은 이름 그대로 새 기업으로 — 넣을 때 기업DB에도 등록한다 */
+  const raw = v.trim();
+  const exact = raw && res.some(c => nameKey(c.name) === nameKey(raw) || nameKey(c.nameEn) === nameKey(raw));
+  const addNew = raw && !exact
+    ? `<div class="drw${mSel?.isNew && mSel.name === raw ? ' pk' : ''}" onclick="pickCo(this,'${escAttr(raw)}','','','',true)">
+        <div class="drn" style="color:var(--a)">＋ «${escapeHtml(raw)}» 새 기업으로 넣기</div>
+        <div class="drm">목록에 없는 기업 — 넣으면 기업DB에도 등록돼요</div></div>` : '';
+  if (!res.length && !addNew) {
     el.style.display = 'none';
     return;
   }
   el.style.display = 'block';
-  el.innerHTML = res.map(c => {
+  el.innerHTML = addNew + res.map(c => {
     const nm = c.name || c.nameEn || '';
     const isPicked = mSel && mSel.name === nm;
     return `<div class="drw${isPicked ? ' pk' : ''}" onclick="pickCo(this,'${escAttr(nm)}','${escAttr(c.nameEn)}','${escAttr(c.sector)}','${escAttr(c.hq)}')">
@@ -936,8 +944,8 @@ export function mSrch(v) {
   }).join('');
 }
 
-export function pickCo(el, name, nameEn, sector, hq) {
-  setMSel({ name, nameEn, sector, hq });
+export function pickCo(el, name, nameEn, sector, hq, isNew = false) {
+  setMSel({ name, nameEn, sector, hq, isNew });
   document.querySelectorAll('.drw').forEach(r => r.classList.remove('pk'));
   el.classList.add('pk');
   document.getElementById('m-si').value = name;
@@ -973,6 +981,10 @@ export async function addTarget() {
       : null].filter(Boolean),
     currentStage: 1,
   };
+  if (mSel.isNew) {
+    const o = await ensureOrgsForNames([mSel.name]);
+    if (o && o.ok === false) { alert('기업DB에 새 기업을 등록하지 못했어요. 다시 시도해 주세요.'); return; }
+  }
   targets.unshift(t);
   closeModal();
   buildEvFil();
