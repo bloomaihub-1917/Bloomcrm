@@ -1736,9 +1736,10 @@ export function openSendToRound(keys, label, { from = '기업DB에서 걸러 본
   const rounds = CONTACT_ROUNDS.filter(r => r.status !== 'closed')
     .sort((a, b) => (ev ? (b.event_id === ev) - (a.event_id === ev) : 0)
       || String(b.created_at || '').localeCompare(String(a.created_at || '')));
-  if(!rounds.length){ alert('먼저 컨택 탭에서 차수를 만들어주세요.'); return; }
   const cur = roundById(curRoundId);
-  const sel = cur && cur.status !== 'closed' && (!ev || cur.event_id === ev) ? cur.id : rounds[0].id;
+  const sel = !rounds.length ? '__new__' : cur && cur.status !== 'closed' && (!ev || cur.event_id === ev) ? cur.id : rounds[0].id;
+  const evs = [...EVENT_LIST].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  const evSel = ev || cur?.event_id || rounds[0]?.event_id || evs[0]?.key || '';
   sendCos = { keys: [...new Set(keys)], label: label || '기업DB', people };
   overlay('round-send', `
     <div style="display:flex;align-items:center;margin-bottom:4px">
@@ -1750,7 +1751,18 @@ export function openSendToRound(keys, label, { from = '기업DB에서 걸러 본
     <div style="font-size:var(--fs-12);font-weight:600;margin-bottom:6px">어느 차수에</div>
     <select id="rs-round" onchange="sendRoundInfo()" style="width:100%;font-size:var(--fs-12_5);padding:6px 8px;border:1px solid var(--i6);border-radius:var(--rs);margin-bottom:4px">
       ${rounds.map(r => `<option value="${escapeHtml(r.id)}"${r.id === sel ? ' selected' : ''}>${escapeHtml(evLabel(r.event_id))} · ${escapeHtml(r.name)}</option>`).join('')}
+      <option value="__new__"${sel === '__new__' ? ' selected' : ''}>＋ 새 차수 만들기…</option>
     </select>
+    <div id="rs-new" style="display:none;border:1px solid var(--i6);border-radius:var(--rs);padding:10px 10px 1px;margin:6px 0 8px;background:var(--i7, transparent)">
+      <label style="display:flex;flex-direction:column;gap:3px;font-size:var(--fs-11);color:var(--i3);margin-bottom:9px">행사
+        <select id="rs-new-ev" style="font-size:var(--fs-12_5);padding:6px 8px;border:1px solid var(--i6);border-radius:var(--rs)">
+          ${evs.map(e => `<option value="${escapeHtml(e.key)}"${e.key === evSel ? ' selected' : ''}>${escapeHtml(e.short || e.name || e.key)}${e.date ? ` (${escapeHtml(e.date)})` : ''}</option>`).join('')}
+        </select></label>
+      ${fld('rs-new-name', '차수 이름 — 나머지(목적·마감 등)는 컨택 탭에서 고쳐요', '', { ph: '2차 TM · 주선신청 안내' })}
+      <label style="display:flex;flex-direction:column;gap:3px;font-size:var(--fs-11);color:var(--i3);margin-bottom:9px">기본 채널
+        <div class="seg" id="rs-new-ch" style="align-self:flex-start">${CHANNELS.map(c =>
+          `<button type="button" class="seg-b${c === 'TM' ? ' on' : ''}" data-ch="${c}" onclick="this.parentNode.querySelectorAll('.seg-b').forEach(b=>b.classList.remove('on'));this.classList.add('on')">${c === 'TM' ? 'TM (전화)' : c === 'DM' ? 'DM (메일)' : '문자'}</button>`).join('')}</div></label>
+    </div>
     <div id="rs-info" style="font-size:var(--fs-11);color:var(--i3);margin-bottom:8px"></div>
     ${fld('rs-src', '명단 이름 — 보고를 이 이름별로 나눠요', sendCos.label)}
     <button class="btn bp" id="rs-go" onclick="sendCommit()">넣기</button>`);
@@ -1761,9 +1773,12 @@ function sendFresh(){
   return { have, keys: sendCos.keys.filter(k => !have.has(k)) };
 }
 export function sendRoundInfo(){
+  const isNew = document.getElementById('rs-round')?.value === '__new__';
+  const nb = document.getElementById('rs-new');
+  if(nb) nb.style.display = isNew ? '' : 'none';
   const { have, keys } = sendFresh();
   const el = document.getElementById('rs-info');
-  const ev = evLabel(roundById(document.getElementById('rs-round')?.value)?.event_id);
+  const ev = isNew ? '고른 행사' : evLabel(roundById(document.getElementById('rs-round')?.value)?.event_id);
   const who = sendCos.people ? `고른 ${sendCos.people.length}명` : '이 기업들의 담당자';
   if(el) el.textContent = `지금 명단 ${have.size}곳 · 이미 들어 있는 ${sendCos.keys.length - keys.length}곳은 빼고 ${keys.length}곳을 넣어요 · ${who}는 «${ev}» 영업 DB로 켜져요`;
   const b = document.getElementById('rs-go');
@@ -1771,8 +1786,23 @@ export function sendRoundInfo(){
   if(b){ b.textContent = keys.length ? `${keys.length}곳 넣기` : '영업 DB만 켜기'; b.disabled = !keys.length && !sendCos.people; }
 }
 export async function sendCommit(){
-  const rid = document.getElementById('rs-round')?.value;
   const cos = sendFresh().keys.map(coOf).filter(Boolean);
+  let rid = document.getElementById('rs-round')?.value;
+  if(rid === '__new__'){
+    const name = (document.getElementById('rs-new-name')?.value || '').trim();
+    const evKey = document.getElementById('rs-new-ev')?.value || '';
+    if(!evKey){ alert('행사를 골라주세요.'); return; }
+    if(!name){ alert('새 차수 이름을 적어주세요.'); document.getElementById('rs-new-name')?.focus(); return; }
+    const ch = document.querySelector('#rs-new-ch .seg-b.on')?.dataset.ch || 'TM';
+    const r = { id: genId('CR-'), event_id: evKey, name, channel: ch, purpose: '', goal: '', date_from: today(), date_to: '',
+      noanswer_limit: String(DEFAULT_NOANSWER_LIMIT), retry_hours: String(DEFAULT_RETRY_HOURS), note: '',
+      status: 'open', created_at: nowStamp(), created_by: currentUser?.email || '' };
+    CONTACT_ROUNDS.push(r);
+    const res = await saveRound(r);
+    if(!res.ok){ CONTACT_ROUNDS.splice(CONTACT_ROUNDS.indexOf(r), 1); return; }
+    trackAction('add', '컨택 차수 만듦', name, `${escapeHtml(evLabel(evKey))} — 차수 «${escapeHtml(name)}» 만듦 (${escapeHtml(ch)})`);
+    rid = r.id;
+  }
   const people = sendCos.people;
   if(!cos.length){
     if(!people) return;
