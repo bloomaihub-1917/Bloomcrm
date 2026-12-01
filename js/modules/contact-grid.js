@@ -13,7 +13,8 @@
    어느 행사의 표인가는 왼쪽에서 고른 차수가 정한다(그 차수의 행사). 고른 차수
    열은 진하게 보이고, 위쪽 거르기(목표 달성·연락 전 …)도 그 차수를 기준으로 한다.
 ══════════════════════════════════════════════════════════════ */
-import { CONTACT_ROUNDS, CONTACT_ATTEMPTS } from '../state.js';
+import { CONTACT_ROUNDS, CONTACT_ATTEMPTS, ROUND_MEMBERS } from '../state.js';
+import { saveRoundMember } from '../api/exh-save.js';
 import { REACTIONS, memberState, currentRoundId, isGoal, interestOf, INTEREST } from './contact-tab.js';
 import { roundById, membersOf, attemptsOf, memberName, peopleOf, coOf, fullContacts, evLabel } from '../domain/rounds.js';
 import { loadExcelJs } from './exh-export.js';
@@ -115,12 +116,12 @@ export function renderGrid(){
       ${part && gB ? `<span class="pill p-blue" style="cursor:pointer" onclick="setGridB('')" title="거르기 풀기">${escapeHtml(gB)}만 ✕</span>` : ''}
     </div>
     ${part ? partStrip(allStats, cur.id) : ''}
-    <div class="tw"><table style="width:100%;border-collapse:collapse;min-width:${part ? 1000 : 360 + rounds.length * 150}px">
+    <div class="tw"><table style="width:100%;border-collapse:collapse;min-width:${part ? 1500 : 360 + rounds.length * 150}px">
       <thead><tr>
         <th style="${th};width:34px">No</th>
         <th style="${th}">기업</th>
         <th style="${th}">담당자</th>
-        ${part ? ['관심도', '최근 반응', '횟수', '마지막 연락', '비고 (최근 메모 · 주의사항)'].map(h => `<th style="${th}">${h}</th>`).join('') : rounds.map(r => {
+        ${part ? PART_HEAD.map(h => `<th style="${th}">${h}</th>`).join('') : rounds.map(r => {
           const s = stats[r.id];
           const on = r.id === cur.id;
           return `<th style="${th};${on ? 'background:var(--ad);color:var(--a)' : ''};cursor:pointer" onclick="pickRound('${escAttr(r.id)}')" title="${escapeHtml(r.purpose || '')}">
@@ -128,7 +129,7 @@ export function renderGrid(){
             <div style="font-weight:400;color:var(--i4);font-size:var(--fs-10_5);margin-top:2px">연락 ${s.touched}/${s.members} · 목표 ${s.goal}</div>
             <div style="font-weight:400;font-size:var(--fs-10_5);margin-top:1px">${BUCKETS.filter(b => s[b]).map(b => `${b} ${s[b]}`).join(' · ') || '<span style="color:var(--i5)">기록 없음</span>'}</div></th>`;
         }).join('')}
-        <th style="${th}">최근 연락</th>
+        ${part ? "" : `<th style="${th}">최근 연락</th>`}
       </tr></thead>
       <tbody>${list.length ? list.map((row, i) => {
         const p = primaryPeople(row)[0];
@@ -139,9 +140,9 @@ export function renderGrid(){
           <td style="${td}">${p ? `${escapeHtml(p.nameKo || p.nameEn || '')} <span style="color:var(--i4)">${escapeHtml(p.titleKo || '')}</span>
             <div style="font-size:var(--fs-10_5);color:var(--i4)">${escapeHtml(p.phone2 || p.phone1 || '')}</div>` : '<span style="color:var(--i5)">—</span>'}</td>
           ${part ? partCells(row.cells[cur.id], cur, td) : rounds.map(r => cellHtml(row.cells[r.id], r, r.id === cur.id, td)).join('')}
-          <td style="${td};white-space:nowrap;color:var(--i3)">${row.last ? `${escapeHtml(String(row.last.at).slice(5, 10))} ${escapeHtml(row.last.by_name || '')}<div style="font-size:var(--fs-10_5);color:var(--i4)">총 ${row.total}번</div>` : '<span style="color:var(--i5)">—</span>'}</td>
+          ${part ? "" : `<td style="${td};white-space:nowrap;color:var(--i3)">${row.last ? `${escapeHtml(String(row.last.at).slice(5, 10))} ${escapeHtml(row.last.by_name || '')}<div style="font-size:var(--fs-10_5);color:var(--i4)">총 ${row.total}번</div>` : '<span style="color:var(--i5)">—</span>'}</td>`}
         </tr>`;
-      }).join('') : `<tr><td colspan="${part ? 9 : 4 + rounds.length}" style="${td};text-align:center;color:var(--i4);padding:30px">${rows.length ? '해당하는 곳이 없어요' : '이 행사 차수에 명단이 아직 없어요'}</td></tr>`}</tbody>
+      }).join('') : `<tr><td colspan="${part ? 3 + PART_HEAD.length : 4 + rounds.length}" style="${td};text-align:center;color:var(--i4);padding:30px">${rows.length ? '해당하는 곳이 없어요' : '이 행사 차수에 명단이 아직 없어요'}</td></tr>`}</tbody>
     </table></div>`;
 }
 
@@ -165,23 +166,40 @@ function partStrip(allStats, curId){
     }).join('')}</tbody></table></div>`;
 }
 
-/* 파트별 — 고른 차수 한 곳의 관심도·최근 반응·횟수·마지막 연락·비고를 칸으로 펼친다 */
-const INT_CLS = { positive: 'p-green', hold: 'p-blue', low: 'p-gray', negative: 'p-red' };
+/* 파트별 — 고른 차수 한 곳의 관심도·최근 반응·횟수·최근 연락·1~3회차(날짜 | 내용)를 칸으로 펼친다
+   관심도는 상·중·하만 — 드롭다운으로 고치면 round_members.interest에 남고, 비어 있으면 기록의 마지막 관심 반응 */
+export const INT3 = ['상', '중', '하'];
+const INT_FROM = { positive: '상', hold: '중', low: '하' };
+export const interest3 = (m, atts) => INT3.includes(m.interest) ? m.interest : (INT_FROM[interestOf(atts)] || '');
+export const PART_HEAD = ['관심도', '최근 반응', '횟수', '최근 연락', '1회차 날짜', '1회차 내용', '2회차 날짜', '2회차 내용', '3회차 날짜', '3회차 내용'];
+const tmOf = (atts, r) => atts.filter(a => String(a.channel || r?.channel || 'TM').toUpperCase() !== 'DM');
 function partCells(c, r, td){
-  if(!c) return `<td colspan="5" style="${td};color:var(--i5)">—</td>`;
+  if(!c) return `<td colspan="${PART_HEAD.length}" style="${td};color:var(--i5)">—</td>`;
   const a = c.atts[0];
   const R = a && REACTIONS[a.reaction];
-  const it = interestOf(c.atts);
-  const notes = c.atts.filter(x => x.note).slice(0, 3);
+  const it = interest3(c.m, c.atts);
+  const lastTm = tmOf(c.atts, r)[0];          // 최근 연락 — TM 회차의 가장 최근 날짜만
+  const asc = c.atts.slice().reverse();       // 회차는 오래된 것부터
   const go = `onclick="openRoundMember('${escAttr(c.m.id)}')" style="${td};cursor:pointer`;
-  return `<td ${go}">${it ? `<span class="pill ${INT_CLS[it] || 'p-gray'}">${escapeHtml(INTEREST[it])}</span>` : '<span style="color:var(--i5)">—</span>'}</td>
+  const lineOf = (x) => [REACTIONS[x.reaction]?.label || '', x.note || ''].filter(Boolean).join(' — ');
+  return `<td style="${td}"><select onchange="setMemberInterest('${escAttr(c.m.id)}', this.value)" title="${c.m.interest ? '직접 고른 관심도' : '기록에서 나온 관심도 — 고르면 이 값으로 남아요'}"
+      style="font-size:var(--fs-11_5);padding:2px 4px;border:1px solid ${it ? 'var(--a)' : 'var(--i6)'};border-radius:var(--rs);color:${it ? 'var(--a)' : 'var(--i4)'};font-weight:${c.m.interest ? 700 : 400}">
+      <option value="">—</option>${INT3.map(v => `<option${v === it ? ' selected' : ''}>${v}</option>`).join('')}</select></td>
     <td ${go}">${isGoal(c.m) ? `<span class="pill p-green">✓ ${escapeHtml(r.goal || '목표')}</span>` : c.m.closed_at ? '<span class="pill p-gray">끝냄</span>'
       : a ? `<span class="pill ${R?.cls || 'p-gray'}">${escapeHtml(R?.label || a.reaction)}</span>` : `<span style="color:var(--a);font-size:var(--fs-11)">${r.channel === 'DM' ? '보낼 차례' : '걸 차례'}</span>`}</td>
     <td ${go};text-align:center">${c.atts.length || ''}</td>
-    <td ${go};white-space:nowrap;color:var(--i3)">${a ? `${escapeHtml(String(a.at).slice(5, 10))} ${escapeHtml(a.by_name || '')}` : ''}</td>
-    <td ${go};white-space:normal;min-width:260px;line-height:1.5">
-      ${notes.map((x, i) => `<div style="${i ? 'color:var(--i4);font-size:var(--fs-10_5)' : ''}">${i ? escapeHtml(String(x.at).slice(5, 10)) + ' ' : ''}${escapeHtml(x.note)}</div>`).join('')}
-      ${c.m.caution ? `<div style="color:var(--re);font-size:var(--fs-11)">⚠ ${escapeHtml(c.m.caution)}</div>` : ''}</td>`;
+    <td ${go};white-space:nowrap;color:var(--i3)">${lastTm ? escapeHtml(String(lastTm.at).slice(5, 10).replace('-', '/')) : ''}</td>
+    ${[0, 1, 2].map(i => { const x = asc[i]; return `<td ${go};white-space:nowrap;color:var(--i3)">${x ? escapeHtml(String(x.at).slice(5, 10).replace('-', '/')) : ''}</td>
+      <td ${go};white-space:normal;min-width:150px;line-height:1.45">${x ? escapeHtml(lineOf(x)) : ''}${i === 2 && asc.length > 3 ? `<div style="color:var(--i4);font-size:var(--fs-10_5)">… 외 ${asc.length - 3}번</div>` : ''}</td>`; }).join('')}`;
+}
+export async function setMemberInterest(mid, v){
+  const m = ROUND_MEMBERS.find(x => x.id === mid);
+  if(!m) return;
+  const before = m.interest || '';
+  m.interest = INT3.includes(v) ? v : '';
+  const res = await saveRoundMember({ id: m.id, interest: m.interest });
+  if(!res.ok){ m.interest = before; showSaveErrorToast('관심도를 저장하지 못했어요'); }
+  renderGrid();
 }
 function cellHtml(c, r, on, td){
   const bg = on ? ';background:var(--selb)' : '';
@@ -427,7 +445,9 @@ function reportRow(row, rounds){
   const sector = co?.sector && co.sector !== '미분류' ? co.sector : '';
   return [
     null, [...row.sources].join(' · '), co?.country || '', sector, row.name, co?.nameEn || '',
-    p ? (p.nameKo || p.nameEn || '') : '', p ? (p.titleKo || p.titleEn || '') : '', p?.phone1 || '', p?.phone2 || '', p?.email1 || '',
+    /* 담당자가 없으면 기업 대표 전화·메일로 — 담당자 칸은 «대표» */
+    p ? (p.nameKo || p.nameEn || '') : (co?.phone || co?.email ? '대표' : ''), p ? (p.titleKo || p.titleEn || '') : '',
+    p ? (p.phone1 || '') : (co?.phone || ''), p?.phone2 || '', p ? (p.email1 || '') : (co?.email || ''),
     toDate(dm[0]), toDate(dm[1]), sent.length ? 'O' : '', toDate(recv), recv ? 'O' : '',
     toDate(tm[0]), toDate(tm[1]), toDate(tm[2]), tm.length || '',
     last === '관심 상' ? 'O' : '', last === '관심 중·하' ? 'O' : '', last === '부정' ? 'O' : '',
@@ -666,4 +686,4 @@ export async function exportStaffGrid(){
   }
 }
 
-Object.assign(window, { renderGrid, setGridFil, setGridScope, setGridStaff, setGridB, toggleGridFold, toggleGridPartFold, exportContactGrid, exportStaffGrid });
+Object.assign(window, { renderGrid, setMemberInterest, setGridFil, setGridScope, setGridStaff, setGridB, toggleGridFold, toggleGridPartFold, exportContactGrid, exportStaffGrid });

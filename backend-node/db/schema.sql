@@ -1214,6 +1214,8 @@ ALTER TABLE contact_rounds ADD COLUMN IF NOT EXISTS script_url TEXT;
 -- assignee: 맡은 사람 이름, tags: 쉼표로 «특별관 후보», «소개서 상|중|하»
 ALTER TABLE round_members ADD COLUMN IF NOT EXISTS assignee TEXT;
 ALTER TABLE round_members ADD COLUMN IF NOT EXISTS tags TEXT;
+-- interest: 관심도 상|중|하 — 비면 기록의 마지막 관심 반응 (db/migrations/add-round-member-interest.js)
+ALTER TABLE round_members ADD COLUMN IF NOT EXISTS interest TEXT;
 
 -- 컨택 부재중 다시 걸 시간 (2026-10-09) — 부재중이면 몇 시간 뒤에 «다시 걸 차례». 비면 2시간
 ALTER TABLE contact_rounds ADD COLUMN IF NOT EXISTS retry_hours TEXT;
