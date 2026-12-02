@@ -85,7 +85,7 @@ const billQtyOf = (i) => {
 const billQtyNote = (i) => {
   const n = billQtyOf(i);
   return n !== null && Number(i.qty) && n !== Number(i.qty)
-    ? ` <span class="pill p-amber" style="font-size:var(--fs-9)" title="수량 ${escapeHtml(i.qty)} 중 ${n}만 청구">청구 ${n}</span>` : '';
+    ? ` <span class="pill p-amber" style="font-size:var(--fs-9)" title="수량 ${escapeHtml(i.qty)} 중 ${n}만 청구">${i.category === 'booth' ? `${escapeHtml(i.qty)}부스 중 ${n}부스 청구` : `청구 ${n}`}</span>` : '';
 };
 
 function editMark(i){

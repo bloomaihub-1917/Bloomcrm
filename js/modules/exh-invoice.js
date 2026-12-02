@@ -187,7 +187,7 @@ export function invoiceDoc(inv){
          그 몫을 수량으로 적고 이름 뒤에 «4 중 3 청구»를 붙인다 */
       const billQty = !exact && up > 0 && amount > 0 && Number.isInteger(amount / up) ? amount / up : null;
       if(billQty){
-        rows.push({ item: { ...i, name: `${i.name || ''} (${qty} 중 ${billQty} 청구)` }, qty: billQty, up, amount });
+        rows.push({ item: { ...i, name: i.category === 'booth' ? `${i.name || ''} (${qty}부스 중 ${billQty}부스 청구)` : `${i.name || ''} (${qty} 중 ${billQty} 청구)` }, qty: billQty, up, amount });
         return;
       }
       rows.push({ item: i, qty: qty > 0 ? qty : null, up: exact ? up : null, amount });
