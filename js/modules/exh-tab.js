@@ -149,6 +149,7 @@ export function setPayFil(v){ exhUi.payFil = exhUi.payFil === v && v !== 'all' ?
 
 /* 41개 함수를 ../features/exhibition/exh-calc.js로 옮겼다 — 이 파일에서도 쓰고, 옛 경로로 가져가는 곳도 있어 다시 내보낸다 */
 import { num, EXH_ROLES, activeExhibitors, reloadExhibitors, CANCELLED, money, TCELL, TPILL, liveInvoices, currencyOf, mixedCurrency, isBillable, billableItems, EXRENTAL_CHANNEL, isExrentalApp, exrentalBilled, ourBillableItems, needsReissue, billedAmount, invoiceGap, billedByCategory, isDoneRefund, isPendingRefund, paidAmount, paidBreakdown, pendingRefunds, payGroup, taxNeed, settleByCurrency, payDueDate, settleState, isOwing, isOverdue, isWaiting, refundDue, TAX_STAGES, GRAPHIC_STAGES, stageOf, stageAge, exhibitorTradeFor, fmtMoney, exhCfg, setExhCfg, daysSince, eventDeadlines } from '../features/exhibition/exh-calc.js';
+import { boothQtyInfo } from '../features/exhibition/exh-calc.js';   // 청구 부스 수 ≠ 실제 필터
 export { EXH_ROLES, activeExhibitors, reloadExhibitors, CANCELLED, money, TCELL, TPILL, liveInvoices, currencyOf, mixedCurrency, isBillable, billableItems, EXRENTAL_CHANNEL, isExrentalApp, exrentalBilled, ourBillableItems, needsReissue, billedAmount, invoiceGap, billedByCategory, isDoneRefund, isPendingRefund, paidAmount, paidBreakdown, pendingRefunds, payGroup, taxNeed, settleByCurrency, payDueDate, settleState, isOwing, isOverdue, isWaiting, refundDue, TAX_STAGES, GRAPHIC_STAGES, stageOf, stageAge, exhibitorTradeFor, fmtMoney, exhCfg, setExhCfg, daysSince, eventDeadlines } from '../features/exhibition/exh-calc.js';
 
 /* 부스 바뀐 곳 — 부스 번호를 고치면 «알린 부스»(마지막으로 보낸 메일의 «부스 번호:» 줄)와
@@ -708,12 +709,13 @@ export function setExhView(v){
   // 알 수 없다. 보기를 옮기거나 행사를 바꾸면 푼다.
   if(v !== 'booth') exhUi.boothTypeFil = '';
   if(v !== 'money') exhUi.payFil = 'all';
-  if(v !== 'list') exhUi.stepFil = null;
+  if(v !== 'list'){ exhUi.stepFil = null; exhUi.qtyDiffFil = false; }
   exhUi.exhView = v; renderExh();
 }
 export function setExhEvent2(key){
   exhUi.boothTypeFil = '';
   exhUi.payFil = 'all';
+  exhUi.qtyDiffFil = false;
   setExhEvent(key);
   buildExhEvList();
   renderExh();
@@ -778,6 +780,7 @@ export function visibleList(){
     return s.state === 'over' ||
       invoicesFor(x.id).some(i => i.status !== 'void' && String(i.amount ?? '').trim() === ''); });
   if(exhUi.exhFilter === 'inquiry')    list = list.filter(x => openInquiriesFor(x.id).length);
+  if(exhUi.qtyDiffFil) list = list.filter(x => boothQtyInfo(x).differs);   // 청구 부스 수 ≠ 실제
   if(exhUi.stepFil){
     const step = STEPS.find(s => s.key === exhUi.stepFil.key);
     if(step) list = list.filter(x => {
@@ -1390,6 +1393,8 @@ export const boothKeyOf = (booth) => {
    51줄을 눈으로 훑어야 했다. 배지를 눌러 그 타입만 남긴다. 대시보드 부스 카드의
    타입 배지도 같은 곳으로 보낸다 — 세어 둔 숫자를 눌렀는데 아무 일이 없으면
    셀 수만 있고 쓸 수는 없는 숫자가 된다. */
+/* «청구≠실제» 토글 — 청구 부스 수가 실제와 다른 기업만 */
+export function toggleQtyDiffFil(){ exhUi.qtyDiffFil = !exhUi.qtyDiffFil; renderExh(); }
 export function setBoothTypeFil(t){
   exhUi.boothTypeFil = (exhUi.boothTypeFil === t) ? '' : t;   // 같은 걸 또 누르면 해제
   exhUi.exhView = 'booth';                              // 대시보드에서 눌러도 부스 현황으로 간다
@@ -1485,7 +1490,7 @@ const FIELD_LABEL = {
   manual_sent_at:'매뉴얼 발송', manual_replied_at:'매뉴얼 회신',
   app_received:'신청서 수신', app_received_at:'신청서 수신일', app_complete:'신청서 완비',
   app_missing:'누락 항목', extra_equipment:'추가 비품',
-  booth_no:'부스 번호', booth_floor:'부스 층', booth_type:'부스 타입', booth_qty:'부스 수량',
+  booth_no:'부스 번호', booth_floor:'부스 층', booth_type:'부스 타입', booth_qty:'부스 수량', billed_booth_qty:'청구 부스 수', booth_qty_note:'청구 수 차이 사유',
   /* 도면 칸들 — 부딪힘 알림에 칸 이름을 한글로 보여주려면 여기 있어야 한다.
      없으면 «booth_design_note가 바뀌었어요»라고 뜬다. */
   booth_design_note:'도면 비고', booth_design_received_at:'도면 수령일',
@@ -1628,7 +1633,7 @@ export async function patchExh(id, patch, label){
   x.updated_at = td();
   logExhEdit(x, patch, backup);   // 어떤 계정이 무엇을 바꿨는지 항상 남긴다
   /* 부스 금액을 정하는 값이 바뀌면 단가대로 금액 줄을 맞춘다(exh-booth-price.js) */
-  if(['booth_type', 'booth_qty', 'booth_shared', 'price_tier', 'app_received_at', 'scope', 'org_id'].some(k => k in patch)){
+  if(['booth_type', 'booth_qty', 'billed_booth_qty', 'booth_shared', 'price_tier', 'app_received_at', 'scope', 'org_id'].some(k => k in patch)){
     window.syncBoothPrice?.(id);
   }
   return r;
@@ -1860,6 +1865,7 @@ window.setGraphicFil = setGraphicFil;
 window.setPayFil = setPayFil;
 window.searchExhM = searchExhM;
 window.setBoothTypeFil = setBoothTypeFil;
+window.toggleQtyDiffFil = toggleQtyDiffFil;
 window.setStepFil = setStepFil;
 window.toggleStepWarn = toggleStepWarn;
 window.toggleEquipRow = toggleEquipRow;

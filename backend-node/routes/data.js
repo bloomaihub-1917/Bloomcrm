@@ -85,7 +85,7 @@ const TABLES = {
     columns: ['id', 'event_id', 'org_id', 'company_key', 'company_name', 'status', 'note', 'updated_at',
       'manual_sent_at', 'manual_replied_at',
       'app_received', 'app_received_at', 'app_complete', 'app_missing', 'extra_equipment',
-      'booth_no', 'booth_floor', 'booth_type', 'booth_qty', 'grade', 'booth_confirmed', 'booth_confirmed_at', 'price_tier',
+      'booth_no', 'booth_floor', 'booth_type', 'booth_qty', 'billed_booth_qty', 'booth_qty_note', 'grade', 'booth_confirmed', 'booth_confirmed_at', 'price_tier',
       'booth_design_received_at', 'booth_design_checked_at', 'booth_design_result', 'booth_design_note', 'work_report_at',
       'booth_shared', 'scope', 'host_key',
       'fascia_name', 'base_recv_at', 'base_done_at', 'base_note',

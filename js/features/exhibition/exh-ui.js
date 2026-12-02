@@ -16,6 +16,7 @@ export const exhUi = {
   payFil: 'all',   // all | paid | partial | unpaid | none — 금액 현황의 기업별 세부
   baseFil: '',
   boothTypeFil: '',
+  qtyDiffFil: false,   // 청구 부스 수 ≠ 실제 부스 수인 기업만
   boothShown: { rows: [], dupBooth: new Set(), typeFil: '' },
   equipOpen: new Set(),
   equipScope: 'all',

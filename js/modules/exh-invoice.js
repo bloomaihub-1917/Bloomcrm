@@ -47,7 +47,7 @@ import {
   EXH_INVOICES, EVENT_LIST, exhEvent,
 } from '../state.js';
 import { exhNames } from './exh-tab.js';
-import { isBillable, currencyOf, ourBillableItems } from '../features/exhibition/exh-calc.js';
+import { isBillable, currencyOf, lineBillQty, ourBillableItems } from '../features/exhibition/exh-calc.js';
 import { createInvoiceRow, setInvField } from '../features/exhibition/exh-dr-actions.js';
 import {
   supported, pickFolder, delHandle, readyFolder, folderLabel, subFolder, writeFile,
@@ -185,7 +185,7 @@ export function invoiceDoc(inv){
       const exact = qty > 0 && up > 0 && Math.round(qty * up) === Math.round(amount);
       /* 청구 수량 — 부스 4개 중 3개 값만 받는 줄(정산 ✎ «청구 수량»). 금액이 단가로 나누어떨어지면
          그 몫(청구 수량)을 수량으로 적는다 */
-      const billQty = !exact && up > 0 && amount > 0 && Number.isInteger(amount / up) ? amount / up : null;
+      const billQty = !exact && up > 0 && amount > 0 ? lineBillQty(i) : null;
       if(billQty){
         rows.push({ item: i, qty: billQty, up, amount });   // 인보이스는 청구하는 수만
         return;

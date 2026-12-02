@@ -54,7 +54,7 @@ const F = {
   // 전시 진행 (exhibitors)
   company_key: '기업', org_id: '기업', manual_sent_at: '매뉴얼 보낸 날', manual_replied_at: '매뉴얼 회신',
   app_received: '신청서 받음', app_received_at: '신청서 받은 날', app_complete: '신청서 다 받음', app_missing: '신청서 빠진 것',
-  extra_equipment: '추가 비품', booth_qty: '부스 수', booth_confirmed: '부스 확정', booth_confirmed_at: '부스 확정일',
+  extra_equipment: '추가 비품', booth_qty: '부스 수', billed_booth_qty: '청구 부스 수', booth_qty_note: '청구 수 차이 사유', booth_confirmed: '부스 확정', booth_confirmed_at: '부스 확정일',
   booth_design_received_at: '도면 받은 날', booth_design_checked_at: '도면 검토일', booth_design_result: '도면 검토 결과',
   booth_design_note: '도면 메모', work_report_at: '작업 신고서 받은 날', booth_shared: '부스 함께 씀', scope: '참가 범위',
   fascia_name: '간판명', base_recv_at: '기본 시공 자료 받은 날', base_done_at: '기본 시공 완료', base_note: '기본 시공 메모',

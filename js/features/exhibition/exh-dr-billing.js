@@ -8,7 +8,7 @@
 import { boothTypes, isBoothGiven, progressBar, refreshExhViews } from '../../modules/exh-tab.js';
 import { catalogFor, catalogItem, codeLabel, codeList, exhEvent, invoicesFor, isVoided, itemsFor, openAppFor, paymentsFor, taxInvoicesFor } from '../../state.js';
 import { escAttr, escapeHtml, td } from '../../utils.js';
-import { CANCELLED, billedAmount, currencyOf, daysSince, eventDeadlines, fmtMoney, invoiceGap, isBillable, isPendingRefund, mixedCurrency, money, needsReissue, paidBreakdown, refundDue, settleState, taxNeed } from './exh-calc.js';
+import { CANCELLED, billedAmount, boothQtyInfo, lineBillQty, currencyOf, daysSince, eventDeadlines, fmtMoney, invoiceGap, isBillable, isPendingRefund, mixedCurrency, money, needsReissue, paidBreakdown, refundDue, settleState, taxNeed } from './exh-calc.js';
 import { exhDrUi } from './exh-drawer-ui.js';
 import { sct, switchExhDT, taxStageBar } from '../../modules/exh-drawer.js';
 import { ackExhAlert, ackedNote, appMark, appSeqLabel, gapAckToken, reissueAckToken, voidExhItem } from './exh-dr-progress.js';
@@ -76,12 +76,7 @@ function groupSameItems(list){
 
 /* 정산에서 고쳤다는 표 — 이 줄은 신청서가 아니라 여기서 바뀌었다 */
 /* 청구 수량 — 부스는 4개 쓰는데 3개 값만 받는 경우. 수량은 그대로 두고 금액만 «청구 수량 × 단가»로 */
-const billQtyOf = (i) => {
-  const up = Number(i.unit_price), amt = Number(i.amount);
-  if(!up || !String(i.amount ?? '').trim()) return null;
-  const n = amt / up;
-  return Number.isInteger(n) ? n : null;
-};
+const billQtyOf = lineBillQty;   // 역산은 exh-calc.js 한 곳에서
 const billQtyNote = (i) => {
   const n = billQtyOf(i);
   return n !== null && Number(i.qty) && n !== Number(i.qty)
@@ -433,6 +428,11 @@ function dBilling(x){
   })()}
 
   ${sct('금액 항목', `
+    ${(() => { const b = boothQtyInfo(x); return b.differs || b.source === 'field' ? `<div style="font-size:var(--fs-11_5);margin-bottom:8px">
+      부스 <b>청구 ${b.billed}</b> / 실제 ${b.actual ?? '—'}${b.source === 'line' ? ' <span style="color:var(--i5)">(줄 금액 기준)</span>' : ''}${
+      x.booth_qty_note ? ` <span style="color:var(--i4)">— ${escapeHtml(x.booth_qty_note)}</span>` : ''}${
+      b.source === 'field' && b.lineSum !== null && b.lineSum !== b.billed ? ` <span class="pill p-red" title="부스 금액 줄은 ${b.lineSum}부스분이에요 — 진행 탭 «청구 부스 수»를 다시 저장하면 맞춰져요">줄 금액 ${b.lineSum}부스분</span>` : ''}
+      <span style="display:block;font-size:var(--fs-10_5);color:var(--i4)">고치는 곳: 진행 탭 › 부스 배정 › 청구 부스 수</span></div>` : ''; })()}
     <div style="display:flex;flex-direction:column;gap:1px;margin-bottom:8px">
       ${allItems.length ? itemCats().map(({ code: k, label: l }) => {
         // 분류별로 묶어서 소계를 붙인다 — 부스와 비품이 섞여 있으면 어느 쪽이
@@ -461,7 +461,7 @@ function dBilling(x){
             title="${escapeHtml(i.name || '')}">${escapeHtml(i.name || '')}${appMark(i)}${editMark(i)}</span>
           <span class="bl-qty">${escapeHtml(String(billQtyShown(i) ?? ''))}${
             i.unit_price ? `<span class="bl-up">${billQtyShown(i) ? ' × ' : ''}${money(i.unit_price)}</span>` : ''}${billQtyNote(i)}${
-            open && Number(i.unit_price) ? `<span style="display:block;font-size:var(--fs-10_5);color:var(--i4);margin-top:2px">청구 수량
+            open && Number(i.unit_price) && i.category !== 'booth' ? `<span style="display:block;font-size:var(--fs-10_5);color:var(--i4);margin-top:2px">청구 수량
               <input type="number" min="0" step="1" value="${escapeHtml(String(billQtyOf(i) ?? ''))}" style="width:46px;font-size:var(--fs-11);padding:1px 3px"
                 onchange="setItemFieldDirect('${escAttr(i.id)}','amount',String(Math.max(0, Math.round(+this.value || 0)) * ${Number(i.unit_price)}))"
                 title="수량(${escapeHtml(i.qty || '')})은 그대로 두고 이만큼만 청구해요 — 금액 = 청구 수량 × 단가"></span>` : ''}</span>

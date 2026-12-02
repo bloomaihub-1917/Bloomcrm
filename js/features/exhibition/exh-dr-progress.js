@@ -9,7 +9,7 @@ import { trackAction } from '../../core/audit-log.js';
 import { BASE_KINDS, applyBoothItems, baseDoneCheck, baseKind, baseRecvAt, baseRecvItems, bookMissing, bookName, boothItemsPending, boothTypeOptions, fasciaName, hostOptions, introOver, isBookOnly, isBoothExc, isBoothGiven, isSharedBooth, patchExh, refreshExhViews } from '../../modules/exh-tab.js';
 import { EXH_APPS, EXH_ITEMS, appsFor, currentUser, exhEvent, getExhibitorById, getOrgById, invoicesFor, isVoided, itemsFor, liveItemsFor, openAppFor } from '../../state.js';
 import { escAttr, escapeHtml, td } from '../../utils.js';
-import { CANCELLED, currencyOf, fmtMoney, invoiceGap, isBillable, money, needsReissue } from './exh-calc.js';
+import { CANCELLED, boothQtyInfo, currencyOf, fmtMoney, invoiceGap, isBillable, money, needsReissue } from './exh-calc.js';
 import { exhDrUi } from './exh-drawer-ui.js';
 import { builderBlock, dateRow, deleteExhApp, flagRow, grades, localId, saveExhApp, sct, syncTag, textRow } from '../../modules/exh-drawer.js';
 import { boothDesignBlock, catalogDatalist, catalogPickMissing, itemListId, pickCatalogItem } from './exh-dr-booth.js';
@@ -695,10 +695,21 @@ function dProgress(x){
         <select class="fi" style="font-size:var(--fs-12)" onchange="setExhField('${escAttr(x.id)}','booth_type',this.value,'부스 타입')">
           ${boothTypeOptions(x.booth_type)}
         </select></div>
-      <div class="fg"><label class="fl">수량</label>
+      <div class="fg"><label class="fl">실제 부스 수량</label>
         <input class="fi" style="font-size:var(--fs-12)" value="${escapeHtml(x.booth_qty || '')}"
           onchange="setExhField('${escAttr(x.id)}','booth_qty',this.value,'부스 수량')"></div>
     </div>
+    ${(() => { const b = boothQtyInfo(x); return `<div class="fgr">
+      <div class="fg"><label class="fl">청구 부스 수</label>
+        <input class="fi" type="number" min="0" step="1" style="font-size:var(--fs-12)" value="${escapeHtml(x.billed_booth_qty || '')}"
+          placeholder="${b.actual ?? ''}" onchange="setBilledBoothQty('${escAttr(x.id)}',this.value)"
+          title="비우면 실제 부스 수와 같아요 — 금액·인보이스는 청구 부스 수 × 단가로 계산돼요">
+        ${b.source === 'line' ? `<div style="font-size:var(--fs-10_5);color:var(--am);margin-top:3px">칸은 비어 있고, 정산 줄 금액 기준 ${b.billed}부스 청구로 보고 있어요 — 여기에 적으면 정본이 돼요</div>` : ''}
+        ${b.source === 'field' && b.lineSum !== null && b.lineSum !== b.billed ? `<div style="font-size:var(--fs-10_5);color:var(--re);margin-top:3px">부스 금액 줄은 ${b.lineSum}부스분이에요 — 다시 저장하면 맞춰져요</div>` : ''}</div>
+      <div class="fg"><label class="fl">청구 수 차이 사유</label>
+        <input class="fi" style="font-size:var(--fs-12)" value="${escapeHtml(x.booth_qty_note || '')}" placeholder="협력·후원·특별 조건 등"
+          onchange="setExhField('${escAttr(x.id)}','booth_qty_note',this.value,'청구 수 차이 사유')"></div>
+    </div>`; })()}
     ${window.boothPriceBlock?.(x) || ''}
     <div class="fg"><label class="fl">스폰서 등급</label>
       <select class="fi" style="font-size:var(--fs-12)" onchange="setExhField('${escAttr(x.id)}','grade',this.value,'등급')">

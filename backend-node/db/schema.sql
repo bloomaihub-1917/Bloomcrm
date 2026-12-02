@@ -624,6 +624,12 @@ ALTER TABLE exhibitors ADD COLUMN IF NOT EXISTS booth_design_note        TEXT;  
 -- 전에 골라 독촉하려고 낸 날짜를 적는다(빈 칸 = 아직).
 ALTER TABLE exhibitors ADD COLUMN IF NOT EXISTS work_report_at TEXT;
 
+/* ── 청구 부스 수 ──
+   실제 참가 부스 수(booth_qty)와 청구하는 부스 수가 다른 기업이 있다(6부스 참가·4부스 청구).
+   billed_booth_qty가 비면 «실제와 같음». booth_qty_note는 차이 사유. */
+ALTER TABLE exhibitors ADD COLUMN IF NOT EXISTS billed_booth_qty TEXT;
+ALTER TABLE exhibitors ADD COLUMN IF NOT EXISTS booth_qty_note   TEXT;
+
 /* ── 공동 부스 ──
    한 부스를 두 기관이 나눠 쓰는 일이 있다(2026 KIC 부스 39 — 서울대학교병원과
    분당서울대학교병원). 기업은 둘이지만 부스는 하나다. 그런데 각각 booth_qty=1로

@@ -18,8 +18,8 @@ import { CODE_LISTS, EXH_ITEMS, getExhibitorById, getOrgById, itemsFor, nextItem
 import { countryName, escapeHtml, escAttr } from '../../utils.js';
 import { saveExhItem, deleteExhItem } from '../../api/exh-save.js';
 import { trackAction } from '../../core/audit-log.js';
-import { activeExhibitors, exhCfg, liveInvoices } from './exh-calc.js';
-import { isBookOnly, isNoBooth, isSharedBooth, refreshExhViews } from '../../modules/exh-tab.js';
+import { activeExhibitors, boothQtyInfo, exhCfg, liveInvoices } from './exh-calc.js';
+import { isBookOnly, isNoBooth, isSharedBooth, patchExh, refreshExhViews } from '../../modules/exh-tab.js';
 
 export const PRICE_ORIGIN = 'booth_price';
 export const TIERS = [['early', '조기'], ['pre', '사전'], ['regular', '일반']];
@@ -94,12 +94,14 @@ export function boothPriceFor(x){
   const row = x.booth_type ? boothRow(x) : null;
   const unit = row ? Number(parse(row.prices)[tier]?.[cur.toLowerCase()]) || 0 : 0;
   const qty = boothQtyOf(x);
+  /* 금액은 청구 부스 수 × 단가 — 칸(billed_booth_qty)이 비면 실제 수와 같다. 줄의 수량은 실제 수 그대로 */
+  const billedQty = qty && boothQtyInfo(x).fieldValue !== null ? boothQtyInfo(x).fieldValue : qty;
   const manual = itemsFor(x.id).filter(isManualBooth);
   let state = 'ok';
   if(!x.booth_type || qty === 0) state = 'none';
   else if(manual.length) state = 'manual';
   else if(!unit) state = 'noprice';
-  return { tier, auto, why, cur, unit, qty, amount: unit * qty, label: row ? (row.label || row.code) : (x.booth_type || ''), state };
+  return { tier, auto, why, cur, unit, qty, billedQty, amount: unit * billedQty, label: row ? (row.label || row.code) : (x.booth_type || ''), state };
 }
 
 /* 금액 줄 맞추기. 반환: 'set' | 'removed' | 'same' | 'manual' | 'noprice' | 'none' */
@@ -145,7 +147,7 @@ export async function syncBoothPrice(exhId, { quiet = false } = {}){
   if(!cur && r.id && r.id !== rec.id) rec.id = r.id;
   if(!quiet){
     trackAction('edit', '부스 금액 자동', x.company_name || '',
-      `부스 금액을 <b>${escapeHtml(name)}</b> ${p.cur} ${p.unit.toLocaleString()} × ${p.qty} = ${p.amount.toLocaleString()}로 맞췄어요`,
+      `부스 금액을 <b>${escapeHtml(name)}</b> ${p.cur} ${p.unit.toLocaleString()} × ${p.billedQty}${p.billedQty !== p.qty ? `(청구, 실제 ${p.qty})` : ''} = ${p.amount.toLocaleString()}로 맞췄어요`,
       { kind: 'exhibitor', id: exhId, tab: 'billing' });
     refreshExhViews();
   }
@@ -181,7 +183,7 @@ export function boothPriceBlock(x){
   const t = tierDates(x.event_id);
   const opt = (v, l) => `<option value="${v}"${(x.price_tier || '') === v ? ' selected' : ''}>${l}</option>`;
   const autoL = `자동 (${tierLabel(tierOf({ ...x, price_tier: '' }).tier)})`;
-  const note = p.state === 'ok' ? `부스 금액 ${p.cur} ${p.unit.toLocaleString()} × ${p.qty} = <b>${p.amount.toLocaleString()}</b> — 금액 탭에 자동으로 들어가요`
+  const note = p.state === 'ok' ? `부스 금액 ${p.cur} ${p.unit.toLocaleString()} × ${p.billedQty}${p.billedQty !== p.qty ? `(청구 부스 수, 실제 ${p.qty})` : ''} = <b>${p.amount.toLocaleString()}</b> — 금액 탭에 자동으로 들어가요`
     : p.state === 'manual' ? '직접 넣은 부스 금액 줄이 있어 자동으로 넣지 않아요 — 단가대로 하려면 그 줄을 지우세요'
     : p.state === 'noprice' ? `«${escapeHtml(p.label)}» ${tierLabel(p.tier)} ${p.cur} 단가가 비어 있어요 — 행사 › 부스에서 적으세요`
     : '부스 타입을 고르면 단가대로 금액이 들어가요';
@@ -195,4 +197,26 @@ export function boothPriceBlock(x){
       <div style="font-size:var(--fs-11);color:${p.state === 'ok' ? 'var(--i3)' : 'var(--am)'};margin-top:4px">${note}</div></div>`;
 }
 
-Object.assign(window, { syncBoothPrice, applyBoothPricesToEvent, boothPriceBlock });
+/* 청구 부스 수 저장 — 칸을 고치면 단가대로 넣는 금액 줄이 따라간다(patchExh → syncBoothPrice).
+   직접 넣은 부스 금액 줄이 있으면 자동 줄이 없으니, 그 줄(들)의 금액을 청구 수 × 단가로 맞춘다
+   (줄마다 수량 한도까지 앞에서부터 채우고 남는 몫은 마지막 줄에). 빈 값이면 줄 금액은 그대로 둔다. */
+export async function setBilledBoothQty(exhId, raw){
+  const x = getExhibitorById(exhId);
+  if(!x) return;
+  const t = String(raw ?? '').trim();
+  const v = t === '' ? '' : String(Math.max(0, Math.round(Number(t.replace(/[^0-9.]/g, '')) || 0)));
+  if(v === String(x.billed_booth_qty ?? '')) return;
+  await patchExh(exhId, { billed_booth_qty: v }, '청구 부스 수');
+  if(v === '') return;
+  const lines = itemsFor(exhId).filter(i => isManualBooth(i) && Number(i.unit_price) > 0);
+  if(!lines.length || boothPriceFor(getExhibitorById(exhId)).state !== 'manual') return;
+  let left = Number(v);
+  for(let k = 0; k < lines.length; k++){
+    const i = lines[k], cap = Number(i.qty) || 0;
+    const take = k === lines.length - 1 ? left : Math.min(cap, left);
+    left -= take;
+    await window.setItemFieldDirect?.(i.id, 'amount', String(take * Number(i.unit_price)));
+  }
+}
+
+Object.assign(window, { syncBoothPrice, applyBoothPricesToEvent, boothPriceBlock, setBilledBoothQty });

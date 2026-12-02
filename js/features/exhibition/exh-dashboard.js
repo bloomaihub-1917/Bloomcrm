@@ -10,7 +10,7 @@ import { exhMailSteps } from '../../modules/exh-mail.js';
 import { isStale, isUnread, mailCardHtml } from '../../shared/mail/mail-mark.js';
 import { auditLog, exhEvent, invoicesFor, logsFor, openInquiriesFor, taxInvoicesFor } from '../../state.js';
 import { escAttr, escapeHtml, leftPill, td } from '../../utils.js';
-import { CANCELLED, GRAPHIC_STAGES, TAX_STAGES, billableItems, billedAmount, billedByCategory, currencyOf, daysSince, eventDeadlines, fmtMoney, money, num, paidAmount, settleByCurrency, settleState, stageAge, stageOf, taxNeed } from './exh-calc.js';
+import { CANCELLED, GRAPHIC_STAGES, boothQtyInfo, TAX_STAGES, billableItems, billedAmount, billedByCategory, currencyOf, daysSince, eventDeadlines, fmtMoney, money, num, paidAmount, settleByCurrency, settleState, stageAge, stageOf, taxNeed } from './exh-calc.js';
 import { exhUi } from './exh-ui.js';
 import { DUE_STEPS, DUE_TAB, STEPS, applyCell, bookOnlyTip, boothAlertHtml, boothTypes, cancelledExhibitors, cellState, dueInfo, exhContacts, exhFollowOf, exhNames, gradeCls, isBookOnly, isReturning, onsiteAddCard, prevOrgKeys, progressBar, progressOf, rawCellState, renderExhSummary, setBoothTypeFil, setStepFil, shortCell, toggleStepWarn } from '../../modules/exh-tab.js';
 import { openExhCfg } from './exh-settings-modal.js';
@@ -624,6 +624,9 @@ function renderChecklistTable(list, all){
     ${renderExhSummary(all)}
     <div style="display:flex;gap:6px;margin:12px 0;align-items:center;flex-wrap:wrap">
       ${stats.map(s => stepPill(s.step, s)).join('')}
+      ${(() => { const n = all.filter(x => boothQtyInfo(x).differs).length;
+        return n || exhUi.qtyDiffFil ? `<button class="pill ${exhUi.qtyDiffFil ? 'p-amber' : 'p-gray'}" style="border:0;cursor:pointer;font:inherit"
+          title="청구 부스 수가 실제 부스 수와 다른 기업만 보기" onclick="toggleQtyDiffFil()">청구≠실제 ${n}곳${exhUi.qtyDiffFil ? ' ✕' : ''}</button>` : ''; })()}
       ${list.length ? `<span style="margin-left:auto;flex:0 0 auto">
         <button class="btn bs" id="exh-list-export-btn" onclick="exportChecklist()"
           title="지금 보이는 ${list.length}곳의 진행현황을 엑셀로 받습니다">엑셀 다운로드</button>
@@ -653,11 +656,12 @@ function renderChecklistTable(list, all){
               ${backBadge(x)}
               ${x.grade && x.grade !== 'Exhibitor' ? `<span class="pill ${gradeCls(x.grade)}">${escapeHtml(x.grade)}</span>` : ''}
             </div>
-            ${x.booth_no || x.booth_type || x.booth_qty ? `<div style="font-size:var(--fs-10);color:var(--i4)">${
+            ${x.booth_no || x.booth_type || x.booth_qty || boothQtyInfo(x).differs ? `<div style="font-size:var(--fs-10);color:var(--i4)">${
               x.booth_no ? `부스 ${escapeHtml(x.booth_no)}` : '부스 미배정'}${
               x.booth_floor ? ` · ${escapeHtml(x.booth_floor)}층` : ''}${
               x.booth_type ? ` · ${escapeHtml(x.booth_type)}` : ''}${
-              x.booth_qty ? ` · <b style="color:var(--i2)">${escapeHtml(x.booth_qty)}부스</b>` : ''}</div>` : ''}</td>
+              x.booth_qty ? ` · <b style="color:var(--i2)">${escapeHtml(x.booth_qty)}부스</b>` : ''}${(() => { const b = boothQtyInfo(x); return b.differs
+                ? ` <span class="pill p-amber" style="font-size:var(--fs-9)" title="${escapeHtml(x.booth_qty_note || '청구 부스 수가 실제와 달라요')}">청구 ${b.billed} / 실제 ${b.actual}</span>` : ''; })()}</div>` : ''}</td>
         ${(() => {
           const all = exhContacts(x);
           const p = all[0];

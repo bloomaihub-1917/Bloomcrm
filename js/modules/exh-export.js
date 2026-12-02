@@ -40,7 +40,7 @@ import {
 } from '../state.js';
 import { exhNames, exhContact, isBoothGiven, boothViewRows, parseBooth, isSharedBooth, boothDesignState, SELF_BUILD_TYPE, hostOf, boothTypeText, STEPS, cellState, progressOf, visibleList } from './exh-tab.js';
 import { activeExhibitors } from '../features/exhibition/exh-calc.js';
-import { isBillable, billedAmount, paidAmount, currencyOf, settleState, settleByCurrency } from '../features/exhibition/exh-calc.js';
+import { boothQtyInfo, isBillable, billedAmount, paidAmount, currencyOf, settleState, settleByCurrency } from '../features/exhibition/exh-calc.js';
 import { openInquiriesFor } from '../state.js';
 import { showSaveErrorToast } from '../api.js';
 import { trackAction } from '../core/audit-log.js';
@@ -644,22 +644,12 @@ const STATE_MARK = {
 const stepLabel = (s) => String(s.label || '').replace(/<br>/g, ' ');
 
 /* 부스 수량 — 실제 들어오는 부스 수. 적어 둔 부스 수(booth_qty)가 먼저, 없으면 부스 항목 수량 합 */
-function boothQtyOf(x){
-  const q = Number(String(x.booth_qty ?? '').replace(/[^0-9.]/g, ''));
-  if(q) return q;
-  const sum = liveItemsFor(x.id).filter(i => i.category === 'booth').reduce((a, i) => a + (Number(i.qty) || 0), 0);
-  return sum || null;
-}
+function boothQtyOf(x){ return boothQtyInfo(x).actual; }
 
 /* 비고 — 부스를 실제 수보다 적게 청구하면(정산 «청구 수량») «청구 4부스 (실제 6부스)» */
 function billQtyNote(x){
-  let real = 0, billed = 0, diff = false;
-  liveItemsFor(x.id).filter(i => i.category === 'booth' && isBillable(i)).forEach(i => {
-    const q = Number(i.qty) || 0, up = Number(i.unit_price), amt = Number(i.amount);
-    const n = up && String(i.amount ?? '').trim() && Number.isInteger(amt / up) ? amt / up : q;
-    real += q; billed += n; if(n !== q) diff = true;
-  });
-  return diff ? `청구 ${billed}부스 (실제 ${real}부스)` : '';
+  const b = boothQtyInfo(x);
+  return b.differs ? `청구 ${b.billed}부스 (실제 ${b.actual}부스)${x.booth_qty_note ? ' — ' + x.booth_qty_note : ''}` : '';
 }
 
 function drawChecklistSheet(wb, exhs, meta){

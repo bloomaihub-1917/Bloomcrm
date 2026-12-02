@@ -94,6 +94,43 @@ export function mixedCurrency(exhId){
 export const isBillable = (i) => i.billable !== 'no';
 export function billableItems(exhId){ return liveItemsFor(exhId).filter(isBillable); }
 
+/* ── 부스 수: 실제 / 청구 ──
+   실제 부스 수 = exhibitors.booth_qty(없으면 부스 항목 수량 합).
+   청구 부스 수 = exhibitors.billed_booth_qty(정본). 칸이 비어 있으면 정산 줄 금액에서 읽은 값을
+   보여 주기만 한다(저장 안 함) — 옛 정산 «청구 수량»이 칸 없이 줄 금액에만 남아 있어서다.
+   정산 줄·인보이스·엑셀·기업리스트가 모두 이 함수들만 쓴다(역산을 곳곳에서 따로 하지 않는다). */
+const qtyNum = (v) => { const n = Number(String(v ?? '').replace(/[^0-9.]/g, '')); return n > 0 ? n : 0; };
+
+/* 정산 줄 하나의 청구 수량 — 금액 ÷ 단가가 정수일 때만(아니면 null) */
+export function lineBillQty(i){
+  const up = Number(i.unit_price), amt = Number(i.amount);
+  if(!up || !String(i.amount ?? '').trim()) return null;
+  const n = amt / up;
+  return Number.isInteger(n) ? n : null;
+}
+
+/* { actual, billed, source: 'field'|'line'|'same', differs, fieldValue, lineSum }
+   actual·billed는 모르면 null. billed가 0이면 0(청구 안 함). */
+export function boothQtyInfo(x){
+  const items = billableItems(x.id).filter(i => i.category === 'booth');
+  const itemQty = items.reduce((a, i) => a + (Number(i.qty) || 0), 0);
+  const actual = qtyNum(x.booth_qty) || itemQty || null;
+  const lineSum = items.length ? items.reduce((a, i) => { const q = Number(i.qty) || 0; const n = lineBillQty(i); return a + (n ?? q); }, 0) : null;
+  const raw = String(x.billed_booth_qty ?? '').trim();
+  const fieldValue = raw !== '' && !isNaN(Number(raw)) ? Number(raw) : null;
+  let billed, source;
+  if(fieldValue !== null){ billed = fieldValue; source = 'field'; }
+  else if(lineSum !== null && actual !== null && lineSum !== actual){ billed = lineSum; source = 'line'; }
+  else { billed = actual; source = 'same'; }
+  return { actual, billed, source, differs: actual !== null && billed !== null && billed !== actual, fieldValue, lineSum };
+}
+
+/* 한 줄 표기 — «청구 4 / 실제 6» (같으면 빈 문자열) */
+export function boothQtyLabel(x){
+  const b = boothQtyInfo(x);
+  return b.differs ? `청구 ${b.billed} / 실제 ${b.actual}` : '';
+}
+
 /* ── 인보이스 발행 뒤에 온 변경 ──
    신청이 바뀌면 청구액도 바뀌는데, 인보이스는 이미 나가 있다. 이걸 놓치면
    받을 돈과 청구한 돈이 갈린 채로 행사가 끝난다. 마지막 유효 인보이스보다
