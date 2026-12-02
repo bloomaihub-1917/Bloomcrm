@@ -36,7 +36,8 @@ import { ensureOrgsForNames, orgIdForName } from '../domain/orgs.js';
 import { aiContactPitch } from '../api/ai.js';
 
 /* ── 반응 — 채널마다 누를 수 있는 것이 다르다. next: 다음 연락까지 며칠(0=곧바로),
-   close: 이 반응이면 끝낸다. 값은 여기 한 곳에만 둔다. ── */
+   close: 이 반응이면 끝낸다. more: 카드에 크게 두지 않고 «⋯» 메뉴에 둔다(드문 반응).
+   값은 여기 한 곳에만 둔다. ── */
 export const REACTIONS = {
   /* TM은 관심 상·중·하로 남긴다(이벤트코리아 TM 계획) — 보고도 관심 상 / 관심 중·하로 묶는다(contact-grid.js BUCKET) */
   positive: { label: '관심 상',  cls: 'p-green', next: 2 },
@@ -44,17 +45,21 @@ export const REACTIONS = {
   low:      { label: '관심 하',  cls: 'p-gray',  next: 14 },
   negative: { label: '부정',     cls: 'p-red',   close: true },
   noanswer: { label: '부재중',   cls: 'p-gray',  next: 0, miss: true, retry: true },
-  wrongnum: { label: '번호 오류', cls: 'p-red',   next: 0, miss: true },
+  wrongnum: { label: '번호 오류', cls: 'p-red',   next: 0, miss: true, more: true },
   sent:     { label: '보냄',     cls: 'p-blue',  next: 3 },
   bounce:   { label: '반송',     cls: 'p-red',   next: 0, miss: true },
   reply:    { label: '회신',     cls: 'p-green', next: 2 },
 };
+/* 배열 순서 = 카드 단추 순서 = 단축키 1·2·3… 순서(more 반응은 빼고 센다).
+   하루 100건 중 가장 많은 부재중을 1로 둔다(12-02) */
 const CH_REACTIONS = {
-  TM:   ['positive', 'hold', 'low', 'negative', 'noanswer', 'wrongnum'],
+  TM:   ['noanswer', 'positive', 'hold', 'low', 'negative', 'wrongnum'],
   DM:   ['sent', 'reply', 'bounce', 'negative'],
   문자: ['sent', 'reply', 'negative'],
 };
 const CHANNELS = Object.keys(CH_REACTIONS);
+const mainReactions = (ch) => CH_REACTIONS[ch].filter(k => !REACTIONS[k].more);   // 카드에 크게 — 단축키 1~5
+const moreReactions = (ch) => CH_REACTIONS[ch].filter(k => REACTIONS[k].more);    // «⋯» 메뉴로
 const STATES = {
   todo:  { label: (v) => `${v} 차례`,     cls: 'p-blue' },
   again: { label: (v) => `다시 ${v} 차례`, cls: 'p-amber' },
@@ -386,6 +391,7 @@ export function renderToday(){
         ${missN ? `<label style="display:flex;align-items:center;gap:3px;cursor:pointer;color:${missFil ? 'var(--am)' : 'var(--i3)'}"><input type="checkbox" ${missFil ? 'checked' : ''} onchange="setContactMiss(this.checked)" style="margin:0">미연결 ${limit}번 이상 이어진 곳 ${missN}</label>` : ''}
         ${missFil && list.length ? `<button class="btn bs" onclick="openRoundMail('${escAttr(r.id)}',null,[${list.map(x => `'${escAttr(x.m.id)}'`).join(',')}])" title="전화가 안 닿는 곳 — 메일로 넘긴다">✉ 이 ${list.length}곳에 메일</button>` : ''}
         <span>오늘 기록 ${todayAtts.length}건 · 내 기록 ${mine}건</span>
+        <span title="입력칸 밖에서 숫자 키를 누르면 파란 테두리 카드에 그 반응을 남겨요 — 카드를 누르면 그 카드로 바뀌어요">단축키 1~${mainReactions(r.channel || 'TM').length} = 테두리 카드</span>
         <span style="margin-left:auto" title="팀원이 남긴 기록을 30초마다 받아 와요">${lastSync ? `${escapeHtml(lastSync)} 받아 옴` : ''}
           <a href="javascript:void(0)" onclick="syncContactNow()" style="color:var(--a);margin-left:4px">지금 받기</a></span>
       </div>
@@ -400,6 +406,7 @@ export function renderToday(){
             + list.slice(0, showLimit).map(x => card(r, x)).join('')
             + (list.length > showLimit ? `<button class="btn" style="align-self:center" onclick="contactShowMore()">${list.length - showLimit}곳 더 보기</button>` : '')}
     </div>`;
+  markCur();
 }
 
 /* ══════════════════════════════════════════
@@ -646,29 +653,42 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
         : `<a href="javascript:void(0)" onclick="openPersonForm('${escAttr(m.id)}','new')" style="font-size:var(--fs-11);color:var(--a);display:inline-block;margin-top:3px">+ 담당자 추가</a>`}
     </div>
     ${m.closed_at || goal ? '' : `<div class="ct-acts" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:6px">
-      <select onchange="pickContactChannel('${escAttr(m.id)}',this.value)" style="font-size:var(--fs-11);padding:3px 4px;border:1px solid var(--i6);border-radius:var(--rs)">
-        ${CHANNELS.map(c => `<option${c === ch ? ' selected' : ''}>${c}</option>`).join('')}</select>
-      ${CH_REACTIONS[ch].map(k => `<button class="btn bs ct-r${k === 'negative' ? ' ct-neg' : ''}" onclick="recordContact('${escAttr(m.id)}','${k}')">${REACTIONS[k].label}</button>`).join('')}
+      ${ch !== (r.channel || 'TM') ? `<span class="pill p-amber" title="«⋯»에서 채널을 바꿨어요">${escapeHtml(ch)}</span>` : ''}
+      ${mainReactions(ch).map((k, i) => `<button class="btn ct-r${k === 'negative' ? ' ct-neg' : ''}" data-sc="${i + 1}" onclick="recordContact('${escAttr(m.id)}','${k}')" title="단축키 ${i + 1} — 입력칸 밖에서 눌러요">${REACTIONS[k].label}<span class="ct-key">${i + 1}</span></button>`).join('')}
       <textarea id="ca-memo-${escAttr(m.id)}" rows="3" oninput="contactMemo('${escAttr(m.id)}',this.value)" placeholder="메모 — 통화 내용·관심 분야·다음에 할 말. 반응 단추를 누르면 함께 남아요" style="order:-1;flex:1 1 100%;width:100%;min-height:58px;resize:vertical;font-family:inherit;font-size:var(--fs-12);line-height:1.5;padding:6px 8px;margin-bottom:2px;border:1px solid var(--i6);border-radius:var(--rs)">${escapeHtml(memoDraft[m.id] || '')}</textarea>
       ${ch === 'TM' ? `<button class="btn bs ct-call" onclick="markCalling('${escAttr(m.id)}')" title="다른 사람이 같은 곳에 걸지 않게 «거는 중»으로 보여 줘요 — 반응을 남기면 풀려요"
         style="${calling && calling.me ? 'background:var(--ad);border-color:var(--a);color:var(--a)' : ''}">${calling && calling.me ? '📞 거는 중 · 풀기' : '📞 거는 중'}</button>` : ''}
-      ${people.some(p => /@/.test(String(p.email1 || '') + String(p.email2 || ''))) || /@/.test(String(co?.email || '')) ? `<button class="btn bs" onclick="openRoundMail('${escAttr(r.id)}','${escAttr(m.id)}')" title="이 기업에만 메일 한 통 — 보낸 것은 DM 기록으로 남아요">✉ 이 기업에 메일</button>` : ''}
     </div>`}
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;font-size:var(--fs-11);color:var(--i4)">
       ${m.closed_at || goal ? '' : `<span>다음 연락 <input type="date" value="${escapeHtml(m.next_at || '')}" onchange="setContactNext('${escAttr(m.id)}',this.value)" style="font-size:var(--fs-11);border:1px solid var(--i6);border-radius:var(--rd-4);padding:1px 3px"></span>`}
-      ${exh ? `<span style="color:var(--g)" title="취소하려면 전시 화면에서 참가기업을 지우거나 취소로 바꿔요">전시 참가기업으로 등록돼 있어요</span>`
-        : `<a href="javascript:void(0)" onclick="toggleContactGoal('${escAttr(m.id)}')" style="color:${m.goal_at ? 'var(--i4)' : 'var(--g)'}">${m.goal_at ? '목표 달성 취소' : goalIsExh(r) ? '✓ 전시 참가기업으로 등록' : `✓ ${escapeHtml(r.goal || '목표')} 달성`}</a>`}
-      ${goal ? '' : m.closed_at
-        ? `<a href="javascript:void(0)" onclick="reopenContactMember('${escAttr(m.id)}')" style="color:var(--a)">다시 열기</a>`
-        : `<a href="javascript:void(0)" onclick="closeContactMember('${escAttr(m.id)}')" style="color:var(--i3)">끝내기</a>`}
-      ${dnc ? `<a href="javascript:void(0)" onclick="restoreFromDnc('${escAttr(m.id)}')" style="color:var(--a)">연락 안 함 풀기</a>`
-        : neg && !goal ? `<a href="javascript:void(0)" onclick="moveToDnc(['${escAttr(m.id)}'])" style="color:var(--re);font-weight:600">🚫 연락 안 함으로 옮기기</a>` : ''}
-      <a href="javascript:void(0)" onclick="toggleContactEdit('${escAttr(m.id)}')" style="color:var(--i3)">${editOpen.has(m.id) ? '닫기' : '담당·표시·주의사항 고치기'}</a>
-      ${atts.length ? '' : `<a href="javascript:void(0)" onclick="removeContactMember('${escAttr(m.id)}')" style="color:var(--i4)">명단에서 빼기</a>`}
-      <a href="javascript:void(0)" onclick="openMoveMember('${escAttr(m.id)}')" style="color:var(--i4)" title="다른 차수 명단으로 옮겨요 — 연락 기록·담당·메모도 같이 가요">다른 차수로 옮기기</a>
+      ${exh ? `<span style="color:var(--g)" title="취소하려면 전시 화면에서 참가기업을 지우거나 취소로 바꿔요">전시 참가기업으로 등록돼 있어요</span>` : ''}
+      ${m.goal_at ? `<span style="color:var(--g)">목표 달성함</span>` : m.closed_at ? `<span>끝냄 — 다시 열려면 «⋯»</span>` : ''}
+      ${moreMenu(r, m, { ch, goal, exh, dnc, neg, atts, people, co })}
     </div>
     ${editOpen.has(m.id) ? editForm(m) : ''}
   </div>`;
+}
+
+/* «⋯» 메뉴 — 한 건마다 누르는 것은 반응 단추 2~3개뿐이라, 드물게 쓰는 것은 여기로 모은다(12-02).
+   드문 반응(more)·채널 바꾸기·메일·목표·끝내기·연락 안 함·고치기·빼기·옮기기 */
+function moreMenu(r, m, { ch, goal, exh, dnc, neg, atts, people, co }){
+  const id = escAttr(m.id);
+  const open = !m.closed_at && !goal;
+  const hasMail = people.some(p => /@/.test(String(p.email1 || '') + String(p.email2 || ''))) || /@/.test(String(co?.email || ''));
+  const item = (on, label, extra = '') => `<button type="button" class="ct-more-i" onclick="${on}" ${extra}>${label}</button>`;
+  return `<details class="ct-more"><summary title="번호 오류·채널·메일·목표·끝내기·연락 안 함·고치기·빼기·옮기기">⋯</summary><div class="ct-more-menu">
+    ${open ? moreReactions(ch).map(k => item(`recordContact('${id}','${k}')`, `${escapeHtml(REACTIONS[k].label)} 기록`, k === 'wrongnum' ? 'style="color:var(--re)"' : '')).join('') : ''}
+    ${open ? `<label class="ct-more-i">채널 <select onchange="pickContactChannel('${id}',this.value)">
+      ${CHANNELS.map(c => `<option${c === ch ? ' selected' : ''}>${c}</option>`).join('')}</select></label>` : ''}
+    ${open && hasMail ? item(`openRoundMail('${escAttr(r.id)}','${id}')`, '✉ 이 기업에 메일', 'title="이 기업에만 메일 한 통 — 보낸 것은 DM 기록으로 남아요"') : ''}
+    ${exh ? '' : item(`toggleContactGoal('${id}')`, m.goal_at ? '목표 달성 취소' : goalIsExh(r) ? '✓ 전시 참가기업으로 등록' : `✓ ${escapeHtml(r.goal || '목표')} 달성`, m.goal_at ? '' : 'style="color:var(--g)"')}
+    ${goal ? '' : m.closed_at ? item(`reopenContactMember('${id}')`, '다시 열기') : item(`closeContactMember('${id}')`, '끝내기')}
+    ${dnc ? item(`restoreFromDnc('${id}')`, '연락 안 함 풀기')
+      : neg && !goal ? item(`moveToDnc(['${id}'])`, '🚫 연락 안 함으로 옮기기', 'style="color:var(--re);font-weight:600"') : ''}
+    ${item(`toggleContactEdit('${id}')`, editOpen.has(m.id) ? '담당·표시·주의사항 닫기' : '담당·표시·주의사항 고치기')}
+    ${atts.length ? '' : item(`removeContactMember('${id}')`, '명단에서 빼기')}
+    ${item(`openMoveMember('${id}')`, '다른 차수로 옮기기', 'title="다른 차수 명단으로 옮겨요 — 연락 기록·담당·메모도 같이 가요"')}
+  </div></details>`;
 }
 
 function hist(m, atts){
@@ -1153,6 +1173,42 @@ function contactToast(html, undo){
   document.body.appendChild(el);
   setTimeout(() => { if(el.isConnected) el.remove(); }, 6000);
 }
+
+/* ══════════════════════════════════════════
+   단축키 1~5 — 반응 단추(mainReactions 순서). 누르는 곳은 «지금 카드»:
+   마지막으로 누른 카드, 없거나 목록에서 빠졌으면 맨 위 카드(테두리로 보인다).
+   입력칸(메모·날짜·고르기)에 손이 가 있거나 창이 떠 있으면 동작하지 않는다 — 치던 글자로 기록되지 않게.
+══════════════════════════════════════════ */
+let activeMid = null;
+const cardOf = (mid) => (mid ? document.getElementById('rm-' + mid) : null);
+function curCard(){
+  const a = cardOf(activeMid);
+  if(a && a.querySelector('.ct-acts')) return a;
+  return [...document.querySelectorAll('#v-today [id^="rm-"]')].find(el => el.querySelector('.ct-acts')) || null;
+}
+function markCur(){
+  document.querySelectorAll('#v-today .ct-cur').forEach(el => el.classList.remove('ct-cur'));
+  curCard()?.classList.add('ct-cur');
+}
+const OVERLAYS = ['round-ed', 'round-fill', 'round-import', 'round-assign', 'round-move', 'round-remove', 'round-send', 'round-mail', 'co-peek'];
+const shortcutsOn = () => curApp === 'crm' && crmV === 'today' && !evAll && !!document.getElementById('v-today')?.offsetParent
+  && !OVERLAYS.some(id => document.getElementById(id));
+document.addEventListener('mousedown', (e) => {
+  const c = e.target.closest?.('#v-today [id^="rm-"]');
+  if(c){ activeMid = c.id.slice(3); markCur(); }
+  // 열어 둔 «⋯» 메뉴는 밖을 누르면 닫는다
+  document.querySelectorAll('details.ct-more[open]').forEach(d => { if(!d.contains(e.target)) d.removeAttribute('open'); });
+});
+document.addEventListener('keydown', (e) => {
+  if(e.ctrlKey || e.metaKey || e.altKey || e.repeat || !/^[1-9]$/.test(e.key)) return;
+  const a = document.activeElement;
+  if(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return;
+  if(!shortcutsOn()) return;
+  const btn = curCard()?.querySelector(`.ct-acts [data-sc="${e.key}"]`);
+  if(!btn) return;
+  e.preventDefault();
+  btn.click();
+});
 
 /* ══════════════════════════════════════════
    팀원 기록 받아 오기 — 여럿이 같은 명단을 동시에 돌린다.

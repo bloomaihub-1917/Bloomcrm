@@ -132,6 +132,20 @@ tr.row-sel{background:var(--ad)}
 .kcs{display:flex;flex-direction:column;gap:6px;flex:1;min-height:0;overflow-y:auto;padding-bottom:4px}
 /* 컨택 반응 단추 — «부정»은 옆 단추와 떼어 둔다(잘못 누르면 그 기업이 끝난다) */
 .ct-acts .ct-neg{margin-left:8px}
+/* 결과 단추 5개는 크게, 숫자는 단축키(contact-tab.js mainReactions) */
+.ct-acts .ct-r{min-height:34px;padding:6px 14px;font-size:var(--fs-13);font-weight:600}
+.ct-r .ct-key{font-size:var(--fs-10);font-weight:600;color:var(--i4);border:1px solid var(--i6);border-radius:var(--rd-4);padding:0 4px;margin-left:2px}
+/* 단축키가 가는 카드 */
+.ct-cur{box-shadow:0 0 0 2px var(--a)}
+/* «⋯» 메뉴 — 드물게 쓰는 일 */
+.ct-more{position:relative;margin-left:auto}
+.ct-more>summary{list-style:none;cursor:pointer;font-size:var(--fs-15);font-weight:700;color:var(--i3);padding:0 10px;border:1px solid var(--i6);border-radius:var(--rs);line-height:1.4}
+.ct-more>summary::-webkit-details-marker{display:none}
+.ct-more[open]>summary{background:var(--ad);color:var(--a);border-color:var(--a)}
+.ct-more-menu{position:absolute;right:0;bottom:calc(100% + 4px);z-index:20;min-width:220px;display:flex;flex-direction:column;gap:1px;padding:5px;background:var(--W);border:1px solid var(--i6);border-radius:var(--r);box-shadow:var(--shl)}
+.ct-more-i{display:flex;align-items:center;gap:6px;text-align:left;background:none;border:0;border-radius:var(--rs);padding:6px 9px;font-size:var(--fs-12);color:var(--i2);cursor:pointer}
+.ct-more-i:hover{background:var(--i8)}
+.ct-more-i select{font-size:var(--fs-11);padding:2px 4px;border:1px solid var(--i6);border-radius:var(--rs)}
 .kcard{background:var(--W);border:1px solid var(--i6);border-radius:var(--rl);padding:10px 10px 9px;cursor:pointer;box-shadow:var(--sh);transition:all .15s}
 .kcard:hover{border-color:var(--a);box-shadow:0 4px 14px rgba(59,91,219,.12);transform:translateY(-1px)}
 .kct2{display:flex;align-items:flex-start;gap:7px;margin-bottom:6px}
