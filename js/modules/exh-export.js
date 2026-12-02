@@ -643,10 +643,18 @@ const STATE_MARK = {
 /* 표 머리글의 <br>은 화면에서 두 줄로 세우려고 넣은 것이라 엑셀에서는 걷는다 */
 const stepLabel = (s) => String(s.label || '').replace(/<br>/g, ' ');
 
+/* 부스 수량 — 실제 들어오는 부스 수. 적어 둔 부스 수(booth_qty)가 먼저, 없으면 부스 항목 수량 합 */
+function boothQtyOf(x){
+  const q = Number(String(x.booth_qty ?? '').replace(/[^0-9.]/g, ''));
+  if(q) return q;
+  const sum = liveItemsFor(x.id).filter(i => i.category === 'booth').reduce((a, i) => a + (Number(i.qty) || 0), 0);
+  return sum || null;
+}
+
 function drawChecklistSheet(wb, exhs, meta){
   const ws = wb.addWorksheet('참가기업 진행현황', { views: [{ state: 'frozen', xSplit: 4, ySplit: 2 }] });
 
-  const INFO = ['신청순', '부스', '기업명(국문)', '기업명(영문)', '부스 타입', '담당자', '이메일', '전화', '진행률'];
+  const INFO = ['신청순', '부스', '기업명(국문)', '기업명(영문)', '부스 타입', '부스 수량', '담당자', '이메일', '전화', '진행률'];
   const TAIL = ['열린 문의', '청구액', '입금액', '잔액', '통화'];
   const cStep0 = INFO.length + 1;
   const cStep1 = INFO.length + STEPS.length;
@@ -654,7 +662,7 @@ function drawChecklistSheet(wb, exhs, meta){
   const last   = cStep1 + TAIL.length;
 
   ws.columns = [
-    { width: 7 }, { width: 9 }, { width: 26 }, { width: 26 }, { width: 16 },
+    { width: 7 }, { width: 9 }, { width: 26 }, { width: 26 }, { width: 16 }, { width: 8 },
     { width: 12 }, { width: 24 }, { width: 15 }, { width: 8 },
     ...STEPS.map(() => ({ width: 13 })),
     { width: 9 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 7 },
@@ -685,11 +693,11 @@ function drawChecklistSheet(wb, exhs, meta){
     const st = settleState(x);
 
     const vals = [
-      num(x.apply_order) || null, x.booth_no || '', n.ko || '', n.en || '', x.booth_type || '',
+      num(x.apply_order) || null, x.booth_no || '', n.ko || '', n.en || '', x.booth_type || '', boothQtyOf(x),
       pc.name || '', pc.email || '', pc.phone || '', progressOf(x) / 100,
     ];
     vals.forEach((v, i) => { r.getCell(i + 1).value = v; });
-    r.getCell(9).numFmt = '0%';
+    r.getCell(INFO.indexOf('진행률') + 1).numFmt = '0%';
 
     STEPS.forEach((s, i) => {
       const c = cellState(x, s);
