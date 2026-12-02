@@ -664,7 +664,7 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
     </div>
     ${m.closed_at || goal ? '' : `<div class="ct-acts" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:6px">
       ${ch !== (r.channel || 'TM') ? `<span class="pill p-amber" title="«⋯»에서 채널을 바꿨어요">${escapeHtml(ch)}</span>` : ''}
-      ${pendingReact[m.id] ? nextChips(m, pendingReact[m.id]) : mainReactions(ch).map((k, i) => `<button class="btn ct-r${k === 'negative' ? ' ct-neg' : ''}" data-sc="${i + 1}" onclick="recordContact('${escAttr(m.id)}','${k}')" title="단축키 ${i + 1} — 입력칸 밖에서 눌러요">${REACTIONS[k].label}<span class="ct-key">${i + 1}</span></button>`).join('')}
+      ${pendingReact[m.id] ? nextChips(m, pendingReact[m.id]) : mainReactions(ch).map((k, i) => `<button class="btn ct-r${k === 'negative' ? ' ct-neg' : ''}" data-sc="${i + 1}" data-k="${k}" onclick="recordContact('${escAttr(m.id)}','${k}')" title="단축키 ${i + 1} — 입력칸 밖에서 눌러요">${REACTIONS[k].label}<span class="ct-key">${i + 1}</span></button>`).join('')}
       <textarea id="ca-memo-${escAttr(m.id)}" class="ct-memo" rows="8" oninput="contactMemo('${escAttr(m.id)}',this.value)" placeholder="메모 — 통화 내용·관심 분야·다음에 할 말. 반응 단추를 누르면 함께 남아요 · Esc로 나오면 단축키 1~5">${escapeHtml(memoDraft[m.id] || '')}</textarea>
       ${ch === 'TM' ? `<button class="btn bs ct-call" onclick="markCalling('${escAttr(m.id)}')" title="다른 사람이 같은 곳에 걸지 않게 «거는 중»으로 보여 줘요 — 반응을 남기면 풀려요"
         style="${calling && calling.me ? 'background:var(--ad);border-color:var(--a);color:var(--a)' : ''}">${calling && calling.me ? '📞 거는 중 · 풀기' : '📞 거는 중'}</button>` : ''}
@@ -1347,9 +1347,15 @@ document.addEventListener('keydown', (e) => {
   const a = document.activeElement;
   if(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return;
   if(!shortcutsOn()) return;
-  const btn = curCard()?.querySelector(`.ct-acts [data-sc="${e.key}"]`);
+  const card = curCard();
+  const btn = card?.querySelector(`.ct-acts [data-sc="${e.key}"]`);
   if(!btn) return;
   e.preventDefault();
+  /* 끝내는 반응(부정)을 키로 누르면 한 번 묻는다 — 고르지 않았으면 맨 위 카드가 대상이라
+     잘못 눌러 엉뚱한 곳을 끝낼 수 있었다(12-02 리뷰). 마우스로 누를 때는 그대로 */
+  const R = REACTIONS[btn.dataset.k];
+  const name = card.querySelector('a')?.textContent.trim() || '';
+  if(R?.close && !confirm(`«${name}»을(를) ${R.label}(으)로 기록하고 끝낼까요?`)) return;
   btn.click();
 });
 
