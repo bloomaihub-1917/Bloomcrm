@@ -133,7 +133,8 @@ function evPeople(evKey){
       });
     }
     const m = map.get(key);
-    const via = viaOfMatched(p.matched);
+    /* 전시참가기업은 앱에서·링크·전시 담당자 등록 어디로 넣었든 전시 화면에서 관리하는 사람이라 «전시에서» 하나로 친다(2026-12-02) */
+    const via = p.role === '전시참가기업' ? 'exh' : viaOfMatched(p.matched);
     if(via) m.vias.add(via);
     m.recs++;
     m.partIds.push(p.id);
