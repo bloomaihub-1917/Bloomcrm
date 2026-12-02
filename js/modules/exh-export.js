@@ -651,11 +651,22 @@ function boothQtyOf(x){
   return sum || null;
 }
 
+/* 비고 — 부스를 실제 수보다 적게 청구하면(정산 «청구 수량») «청구 4부스 (실제 6부스)» */
+function billQtyNote(x){
+  let real = 0, billed = 0, diff = false;
+  liveItemsFor(x.id).filter(i => i.category === 'booth' && isBillable(i)).forEach(i => {
+    const q = Number(i.qty) || 0, up = Number(i.unit_price), amt = Number(i.amount);
+    const n = up && String(i.amount ?? '').trim() && Number.isInteger(amt / up) ? amt / up : q;
+    real += q; billed += n; if(n !== q) diff = true;
+  });
+  return diff ? `청구 ${billed}부스 (실제 ${real}부스)` : '';
+}
+
 function drawChecklistSheet(wb, exhs, meta){
   const ws = wb.addWorksheet('참가기업 진행현황', { views: [{ state: 'frozen', xSplit: 4, ySplit: 2 }] });
 
   const INFO = ['신청순', '부스', '기업명(국문)', '기업명(영문)', '부스 타입', '부스 수량', '담당자', '이메일', '전화', '진행률'];
-  const TAIL = ['열린 문의', '청구액', '입금액', '잔액', '통화'];
+  const TAIL = ['열린 문의', '청구액', '입금액', '잔액', '통화', '비고'];
   const cStep0 = INFO.length + 1;
   const cStep1 = INFO.length + STEPS.length;
   const cTail0 = cStep1 + 1;
@@ -665,7 +676,7 @@ function drawChecklistSheet(wb, exhs, meta){
     { width: 7 }, { width: 9 }, { width: 26 }, { width: 26 }, { width: 16 }, { width: 8 },
     { width: 12 }, { width: 24 }, { width: 15 }, { width: 8 },
     ...STEPS.map(() => ({ width: 13 })),
-    { width: 9 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 7 },
+    { width: 9 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 7 }, { width: 22 },
   ];
 
   /* 1행 — 묶음 머리글. 단계가 열한 개라 어디부터가 진행 단계인지 눈으로 잡아 준다 */
@@ -726,6 +737,7 @@ function drawChecklistSheet(wb, exhs, meta){
       : { formula: `${colLetter(cTail0 + 1)}${rn}-${colLetter(cTail0 + 2)}${rn}` };
     if(st.state === 'settled') r.getCell(cTail0 + 3).note = '완납 처리' + (x.settled_note ? ' — ' + x.settled_note : '');
     r.getCell(cTail0 + 4).value = st.cur || currencyOf(x.id);
+    r.getCell(cTail0 + 5).value = billQtyNote(x);
     [cTail0 + 1, cTail0 + 2, cTail0 + 3].forEach(c => {
       r.getCell(c).numFmt = '#,##0';
       r.getCell(c).alignment = { horizontal: 'right', vertical: 'middle' };
