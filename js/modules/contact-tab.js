@@ -904,8 +904,12 @@ export async function recordContact(mid, reaction, nextAt){
   const res2 = await saveRoundMember({ id: m.id, ...patch });
   busy--;
   if(!res2.ok){ Object.assign(m, prev); renderToday(); renderRoundNav(); }
-  // 카드가 순서 뒤로 가거나 «기다림»으로 빠져 눈앞에서 사라진다 — 무엇을 남겼는지 아래에 알린다
-  contactToast(`<b>${escapeHtml(memberName(m))}</b> — ${escapeHtml(ch)} ${escapeHtml(R.label)}${a.contact_name ? ` (${escapeHtml(a.contact_name)})` : ''} 기록함${!R.close && patch.next_at ? ` · 다음 연락 ${escapeHtml(patch.next_at.slice(5))}` : ''}`,
+  /* 카드가 순서 뒤로 가거나 «기다림»으로 빠져 눈앞에서 사라진다 — 무엇을 남겼는지 아래에 알린다.
+     저장은 요청 두 번(기록 → 명단 줄)이다. 두 번째가 실패하면 기록은 남고 다음 연락일·끝냄만 빠지므로 그렇다고 알린다(12-02 리뷰) */
+  const tail = !res2.ok
+    ? ` · <b style="color:#FFB4B4">${R.close ? '끝냄 표시' : '다음 연락일'}은 저장 못 함 — 카드에서 다시 정해 주세요</b>`
+    : !R.close && patch.next_at ? ` · 다음 연락 ${escapeHtml(patch.next_at.slice(5))}` : '';
+  contactToast(`<b>${escapeHtml(memberName(m))}</b> — ${escapeHtml(ch)} ${escapeHtml(R.label)}${a.contact_name ? ` (${escapeHtml(a.contact_name)})` : ''} 기록함${tail}`,
     `undoContactAttempt('${escAttr(a.id)}',true)`, a.id);
   trackAction('log', '컨택 기록', memberName(m),
     `<b>${escapeHtml(memberName(m))}</b> · ${escapeHtml(r.name)} · ${escapeHtml(ch)} <b>${escapeHtml(R.label)}</b>${
