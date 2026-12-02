@@ -23,6 +23,7 @@ import {
   nextContactId, exhibitorsForEvent, EXHIBITORS, EXH_LOGS,
 } from '../state.js';
 import { ensureLogs, logsLoaded } from '../api/lazy-logs.js';
+import { anyOverlayOpen } from '../overlay-nav.js';
 import { batchCreateExhibitors } from '../api/exh-save.js';
 import { reloadExhibitors } from '../features/exhibition/exh-calc.js';
 import { normalizeCompanyKey } from '../domain/org-names.js';
@@ -1309,9 +1310,12 @@ function markCur(){
   document.querySelectorAll('#v-today .ct-cur').forEach(el => el.classList.remove('ct-cur'));
   curCard()?.classList.add('ct-cur');
 }
+/* 컨택 창(차수·명단·메일·기업 정보)은 이름으로, 그 밖의 드로어(연락처 상세 등)·전역 모달·덮개 창은
+   overlay-nav.js anyOverlayOpen으로 막는다 — 기업명 → 기업 정보 → 담당자를 누르면 연락처 서랍이 떠 있는데
+   숫자 키가 서랍 뒤 카드에 기록됐다(12-02 리뷰) */
 const OVERLAYS = ['round-ed', 'round-fill', 'round-import', 'round-assign', 'round-move', 'round-remove', 'round-send', 'round-mail', 'co-peek'];
 const shortcutsOn = () => curApp === 'crm' && crmV === 'today' && !evAll && !!document.getElementById('v-today')?.offsetParent
-  && !OVERLAYS.some(id => document.getElementById(id));
+  && !OVERLAYS.some(id => document.getElementById(id)) && !anyOverlayOpen();
 document.addEventListener('mousedown', (e) => {
   const c = e.target.closest?.('#v-today [id^="rm-"]');
   if(c){ activeMid = c.id.slice(3); markCur(); }

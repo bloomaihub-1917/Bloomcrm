@@ -69,6 +69,15 @@ function openOnes(){
   return [...reg, ...gen].sort((a, b) => a.n - b.n);
 }
 
+/* 지금 떠 있는 창이 하나라도 있나 — 위 목록 + 드로어(.dr.on, 목록에 없는 연사 드로어 포함) +
+   body에 붙은 «화면을 다 덮는 고정 창»을 지금 DOM에서 훑는다(열린 순번을 몰라도 된다).
+   컨택 단축키가 창 뒤의 카드에 기록하지 않게 쓴다(modules/contact-tab.js, 12-02) */
+export function anyOverlayOpen(){
+  return OVERLAYS.some(o => { try { return o.isOpen(); } catch(e){ return false; } })
+    || !!document.querySelector('.dr.on')
+    || [...document.body.children].some(isCoverPopup);
+}
+
 /* 오버레이가 열렸을 때 — 히스토리 항목을 하나만 유지한다(중첩돼도 하나면 충분,
    닫을 때마다 다시 밀어 넣기 때문). */
 function arm(closeName){
