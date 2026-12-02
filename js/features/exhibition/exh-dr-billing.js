@@ -75,6 +75,19 @@ function groupSameItems(list){
 }
 
 /* 정산에서 고쳤다는 표 — 이 줄은 신청서가 아니라 여기서 바뀌었다 */
+/* 청구 수량 — 부스는 4개 쓰는데 3개 값만 받는 경우. 수량은 그대로 두고 금액만 «청구 수량 × 단가»로 */
+const billQtyOf = (i) => {
+  const up = Number(i.unit_price), amt = Number(i.amount);
+  if(!up || !String(i.amount ?? '').trim()) return null;
+  const n = amt / up;
+  return Number.isInteger(n) ? n : null;
+};
+const billQtyNote = (i) => {
+  const n = billQtyOf(i);
+  return n !== null && Number(i.qty) && n !== Number(i.qty)
+    ? ` <span class="pill p-amber" style="font-size:var(--fs-9)" title="수량 ${escapeHtml(i.qty)} 중 ${n}만 청구">청구 ${n}</span>` : '';
+};
+
 function editMark(i){
   if(!String(i.edited_at || '').trim()) return '';
   return ` <span class="pill p-amber" style="font-size:var(--fs-9)" title="${escapeHtml(
@@ -445,7 +458,11 @@ function dBilling(x){
             isVoided(i) ? 'color:var(--i5);text-decoration:line-through' : isBillable(i) ? '' : 'color:var(--i5)'}"
             title="${escapeHtml(i.name || '')}">${escapeHtml(i.name || '')}${appMark(i)}${editMark(i)}</span>
           <span class="bl-qty">${escapeHtml(i.qty || '')}${
-            i.unit_price ? `<span class="bl-up">${i.qty ? ' × ' : ''}${money(i.unit_price)}</span>` : ''}</span>
+            i.unit_price ? `<span class="bl-up">${i.qty ? ' × ' : ''}${money(i.unit_price)}</span>` : ''}${billQtyNote(i)}${
+            open && Number(i.unit_price) ? `<span style="display:block;font-size:var(--fs-10_5);color:var(--i4);margin-top:2px">청구 수량
+              <input type="number" min="0" step="1" value="${escapeHtml(String(billQtyOf(i) ?? ''))}" style="width:46px;font-size:var(--fs-11);padding:1px 3px"
+                onchange="setItemFieldDirect('${escAttr(i.id)}','amount',String(Math.max(0, Math.round(+this.value || 0)) * ${Number(i.unit_price)}))"
+                title="수량(${escapeHtml(i.qty || '')})은 그대로 두고 이만큼만 청구해요 — 금액 = 청구 수량 × 단가"></span>` : ''}</span>
           ${open
             ? `<input class="fi bl-amt-in" value="${escapeHtml(i.amount || '')}" placeholder="금액"
                  onchange="setItemFieldDirect('${escAttr(i.id)}','amount',this.value)">`
