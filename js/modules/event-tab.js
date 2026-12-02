@@ -34,7 +34,7 @@ import { domainOfSector, domainName, findSectorByName } from '../domain/sectors.
 /* changed는 이 파일의 지역 변수 이름과 겹친다 — 별칭으로 들여온다 */
 import { trackAction, changed as changeMeta } from '../core/audit-log.js';
 import { sanitizeForCsv } from './audit-tab.js';
-import { pendingFor, fetchPending, onPendingChange, acceptPending, dropPending } from './register-links.js';
+import { pendingFor, linksFor, fetchPending, onPendingChange, acceptPending, dropPending } from './register-links.js';
 import { ntPartHtml, ntRowsHtml } from '../features/nametag/nt-desk.js';
 import { retroHtml } from './event-retro.js';
 import { prepHtml } from './event-prep.js';   // 행사 준비 D-n — 기본 단계 + 회고에서 넘어온 것 + 이 행사만   // 행사 회고 — 기록 숫자 + 잘된 것·막힌 것·다음엔 미리 할 것
@@ -86,6 +86,16 @@ const VIA = [
   ['speaker', '연사에서'], ['exh', '전시에서'], ['mdb', '마스터DB 초청'], ['onsite', '현장 등록'], ['etc', '기록 없음'],
 ];
 const VIA_LABEL = Object.fromEntries(VIA);
+/* 신청서별 길 — 등록 링크·엑셀은 «어느 신청서로» 들어왔는지가 중요하다(전시 신청 / 바이어 사전등록 / 공연 신청 …).
+   키는 'form:역할', 이름은 그 역할 링크의 제목. 전시참가기업은 앱·전시 담당자 등록으로 넣었어도 전시 신청으로 친다(2026-12-02) */
+const FORM_DEFAULT = { '전시참가기업': '전시 신청', '바이어': '바이어 사전등록', '공연팀': '공연 신청' };
+function viaLabel(k, evKey = evdbEvent){
+  if(!String(k).startsWith('form:')) return VIA_LABEL[k] || k;
+  const role = k.slice(5);
+  const l = linksFor(evKey).find(x => x.role === role && x.title);
+  return '📝 ' + (l ? l.title : FORM_DEFAULT[role] || `${role} 신청`);
+}
+const FORM_VIAS = new Set(['link', 'excel', 'manual']);
 /* «✅ 역할 고침»은 이미 이 행사에 있는 사람에게 역할 줄을 더한 것이라 들어온 길이 아니다 — ''를 돌려 세지 않는다 */
 function viaOfMatched(m){
   m = String(m || '');
@@ -134,7 +144,8 @@ function evPeople(evKey){
     }
     const m = map.get(key);
     /* 전시참가기업은 앱에서·링크·전시 담당자 등록 어디로 넣었든 전시 화면에서 관리하는 사람이라 «전시에서» 하나로 친다(2026-12-02) */
-    const via = p.role === '전시참가기업' ? 'exh' : viaOfMatched(p.matched);
+    let via = viaOfMatched(p.matched);
+    if(p.role && (p.role === '전시참가기업' || FORM_VIAS.has(via))) via = 'form:' + p.role;
     if(via) m.vias.add(via);
     m.recs++;
     m.partIds.push(p.id);
@@ -156,7 +167,7 @@ function evPeople(evKey){
       country: d.country || '', email: d.email || '', sector: '',
       phone: d.phone || '', dept: '', partIds: [], confirmedAt: '',
       via: s.via, submittedAt: s.created_at, regAt: s.created_at || '',
-      vias: new Set([s.via === 'excel' ? 'excel' : s.via === 'manual' ? 'manual' : 'link']),
+      vias: new Set([s.role ? 'form:' + s.role : s.via === 'excel' ? 'excel' : s.via === 'manual' ? 'manual' : 'link']),
     });
   });
 
@@ -604,15 +615,15 @@ function statChips(evKey){
 function viaChips(evKey){
   const all = evPeople(evKey), cnt = {};
   all.forEach(r => r.vias?.forEach(v => { cnt[v] = (cnt[v] || 0) + 1; }));
-  const keys = VIA.map(v => v[0]).filter(k => cnt[k]);
+  const keys = [...Object.keys(cnt).filter(k => k.startsWith('form:')).sort(), ...VIA.map(v => v[0]).filter(k => cnt[k])];
   if(!keys.length) return '';
   return `<div class="seg" style="flex-wrap:wrap" title="참가자를 넣은 길 — 등록 링크·직접 입력·엑셀은 등록 화면에서 받은 신청">
     <button class="seg-b${!evdbViaFil ? ' on' : ''}" onclick="setEvDbVia('')">들어온 길 전체</button>
-    ${keys.map(k => `<button class="seg-b${evdbViaFil === k ? ' on' : ''}" onclick="setEvDbVia('${k}')">${VIA_LABEL[k]} ${cnt[k]}명</button>`).join('')}
+    ${keys.map(k => `<button class="seg-b${evdbViaFil === k ? ' on' : ''}" onclick="setEvDbVia('${escAttr(k)}')">${escapeHtml(viaLabel(k))} ${cnt[k]}명</button>`).join('')}
   </div>`;
 }
 const regBadge = (r) => r.onsite ? '<span class="pill p-amber">현장</span>' : '<span class="pill p-gray">사전</span>';
-const viaTags = (r) => [...(r.vias || [])].map(v => VIA_LABEL[v]).join(' · ');
+const viaTags = (r) => [...(r.vias || [])].map(v => viaLabel(v)).join(' · ');
 
 function peopleHtml(ev){
   const shown = filteredRows();

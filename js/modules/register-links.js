@@ -38,6 +38,8 @@ let decidedOpen = false;
 const pending = new Map();   // evKey → 신청 줄 배열
 const listeners = new Set();
 export const pendingFor = (evKey) => pending.get(evKey) || [];
+const linkMap = new Map();   // evKey → 등록 링크 목록(제목·역할) — 행사 DB «들어온 길»이 신청서 제목으로 쓴다
+export const linksFor = (evKey) => linkMap.get(evKey) || [];
 export const onPendingChange = (fn) => listeners.add(fn);
 const changed = (evKey) => listeners.forEach(fn => { try { fn(evKey); } catch(e){ console.warn(e); } });
 const loading = new Map();
@@ -46,7 +48,7 @@ export function fetchPending(evKey, force){
   const job = loadRegisterLinks(evKey).then(r => {
     loading.delete(evKey);
     if(!r.ok) return null;   // 못 받아 왔으면 null — 부른 쪽이 알린다
-    pending.set(evKey, r.submissions || []); changed(evKey);
+    pending.set(evKey, r.submissions || []); linkMap.set(evKey, r.links || []); changed(evKey);
     if(evKey === openEv){ links = r.links || []; subs = pendingFor(evKey); }
     return pendingFor(evKey);
   });
