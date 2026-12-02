@@ -653,10 +653,11 @@ function renderChecklistTable(list, all){
               ${backBadge(x)}
               ${x.grade && x.grade !== 'Exhibitor' ? `<span class="pill ${gradeCls(x.grade)}">${escapeHtml(x.grade)}</span>` : ''}
             </div>
-            ${x.booth_no ? `<div style="font-size:var(--fs-10);color:var(--i4)">부스 ${escapeHtml(x.booth_no)}${
+            ${x.booth_no || x.booth_type || x.booth_qty ? `<div style="font-size:var(--fs-10);color:var(--i4)">${
+              x.booth_no ? `부스 ${escapeHtml(x.booth_no)}` : '부스 미배정'}${
               x.booth_floor ? ` · ${escapeHtml(x.booth_floor)}층` : ''}${
               x.booth_type ? ` · ${escapeHtml(x.booth_type)}` : ''}${
-              x.booth_qty && x.booth_qty !== '1' ? ` ×${escapeHtml(x.booth_qty)}` : ''}</div>` : ''}</td>
+              x.booth_qty ? ` · <b style="color:var(--i2)">${escapeHtml(x.booth_qty)}부스</b>` : ''}</div>` : ''}</td>
         ${(() => {
           const all = exhContacts(x);
           const p = all[0];
