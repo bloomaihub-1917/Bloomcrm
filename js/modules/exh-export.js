@@ -644,7 +644,12 @@ const STATE_MARK = {
 const stepLabel = (s) => String(s.label || '').replace(/<br>/g, ' ');
 
 /* 부스 수량 — 실제 들어오는 부스 수. 적어 둔 부스 수(booth_qty)가 먼저, 없으면 부스 항목 수량 합 */
-function boothQtyOf(x){ return boothQtyInfo(x).actual; }
+function boothQtyOf(x){
+  const q = Number(String(x.booth_qty ?? '').replace(/[^0-9.]/g, ''));
+  if(q) return q;
+  const sum = liveItemsFor(x.id).filter(i => i.category === 'booth').reduce((a, i) => a + (Number(i.qty) || 0), 0);
+  return sum || null;
+}
 
 /* 비고 — 부스를 실제 수보다 적게 청구하면(정산 «청구 수량») «청구 4부스 (실제 6부스)» */
 function billQtyNote(x){

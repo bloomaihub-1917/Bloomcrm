@@ -705,6 +705,7 @@ function dProgress(x){
           placeholder="${b.actual ?? ''}" onchange="setBilledBoothQty('${escAttr(x.id)}',this.value)"
           title="비우면 실제 부스 수와 같아요 — 금액·인보이스는 청구 부스 수 × 단가로 계산돼요">
         ${b.source === 'line' ? `<div style="font-size:var(--fs-10_5);color:var(--am);margin-top:3px">칸은 비어 있고, 정산 줄 금액 기준 ${b.billed}부스 청구로 보고 있어요 — 여기에 적으면 정본이 돼요</div>` : ''}
+        ${b.actual !== null && b.billed !== null && b.billed > b.actual ? `<div style="font-size:var(--fs-10_5);color:var(--am);margin-top:3px">청구 부스 수가 실제(${b.actual})보다 커요 — 맞는지 확인하세요</div>` : ''}
         ${b.source === 'field' && b.lineSum !== null && b.lineSum !== b.billed ? `<div style="font-size:var(--fs-10_5);color:var(--re);margin-top:3px">부스 금액 줄은 ${b.lineSum}부스분이에요 — 다시 저장하면 맞춰져요</div>` : ''}</div>
       <div class="fg"><label class="fl">청구 수 차이 사유</label>
         <input class="fi" style="font-size:var(--fs-12)" value="${escapeHtml(x.booth_qty_note || '')}" placeholder="협력·후원·특별 조건 등"

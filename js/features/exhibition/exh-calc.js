@@ -110,17 +110,22 @@ export function lineBillQty(i){
 }
 
 /* { actual, billed, source: 'field'|'line'|'same', differs, fieldValue, lineSum }
+   'line'은 칸이 비었고 정산 줄 금액이 줄 수량보다 실제로 깎인 곳만 — 수량 불일치(booth_qty 2, 줄 수량 1)는 차이가 아니다
    actual·billed는 모르면 null. billed가 0이면 0(청구 안 함). */
 export function boothQtyInfo(x){
   const items = billableItems(x.id).filter(i => i.category === 'booth');
   const itemQty = items.reduce((a, i) => a + (Number(i.qty) || 0), 0);
   const actual = qtyNum(x.booth_qty) || itemQty || null;
-  const lineSum = items.length ? items.reduce((a, i) => { const q = Number(i.qty) || 0; const n = lineBillQty(i); return a + (n ?? q); }, 0) : null;
+  /* 줄 금액에서 읽은 청구 수 — 단가가 있는 줄만 센다(단가 0·빈 줄은 청구 수를 말해 주지 못한다).
+     cut = 줄 금액이 줄 수량보다 실제로 깎인 줄이 있는가. 수량보다 큰 금액·같은 금액은 «깎임»이 아니다 */
+  const priced = items.filter(i => Number(i.unit_price) > 0);
+  const lineSum = priced.length ? priced.reduce((a, i) => a + (lineBillQty(i) ?? (Number(i.qty) || 0)), 0) : null;
+  const cut = priced.some(i => { const n = lineBillQty(i); return n !== null && Number(i.qty) > 0 && n < Number(i.qty); });
   const raw = String(x.billed_booth_qty ?? '').trim();
   const fieldValue = raw !== '' && !isNaN(Number(raw)) ? Number(raw) : null;
   let billed, source;
   if(fieldValue !== null){ billed = fieldValue; source = 'field'; }
-  else if(lineSum !== null && actual !== null && lineSum !== actual){ billed = lineSum; source = 'line'; }
+  else if(cut && lineSum !== null && actual !== null && lineSum !== actual){ billed = lineSum; source = 'line'; }
   else { billed = actual; source = 'same'; }
   return { actual, billed, source, differs: actual !== null && billed !== null && billed !== actual, fieldValue, lineSum };
 }

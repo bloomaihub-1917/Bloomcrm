@@ -204,18 +204,44 @@ export async function setBilledBoothQty(exhId, raw){
   const x = getExhibitorById(exhId);
   if(!x) return;
   const t = String(raw ?? '').trim();
-  const v = t === '' ? '' : String(Math.max(0, Math.round(Number(t.replace(/[^0-9.]/g, '')) || 0)));
+  /* 빈 값 또는 0 이상의 정수만 — 'abc'·'-1'·'2.5'를 조용히 바꿔 저장하지 않는다 */
+  if(t !== '' && !/^\d+$/.test(t)){
+    alert('청구 부스 수는 0 이상의 정수로 적어 주세요.');
+    refreshExhViews();   // 입력칸을 저장된 값으로 되돌린다
+    return;
+  }
+  const v = t === '' ? '' : String(Number(t));
   if(v === String(x.billed_booth_qty ?? '')) return;
   await patchExh(exhId, { billed_booth_qty: v }, '청구 부스 수');
   if(v === '') return;
   const lines = itemsFor(exhId).filter(i => isManualBooth(i) && Number(i.unit_price) > 0);
   if(!lines.length || boothPriceFor(getExhibitorById(exhId)).state !== 'manual') return;
+
+  /* 줄마다 수량 한도까지 앞에서부터 채우고, 남는 몫은 마지막 줄에(그 줄 금액이 수량×단가를 넘을 수 있다 —
+     줄·인보이스는 금액÷단가를 청구 수로 읽으니 그대로 맞는다). 한 번에 저장하고 하나라도 실패하면 모두 되돌린다.
+     신청서 변경 표시(이전 금액·접수 회차)는 남기지 않는다 — 청구 부스 수 기록 하나만 남긴다. */
   let left = Number(v);
-  for(let k = 0; k < lines.length; k++){
-    const i = lines[k], cap = Number(i.qty) || 0;
-    const take = k === lines.length - 1 ? left : Math.min(cap, left);
+  const plan = lines.map((i, k) => {
+    const take = k === lines.length - 1 ? left : Math.min(Number(i.qty) || 0, left);
     left -= take;
-    await window.setItemFieldDirect?.(i.id, 'amount', String(take * Number(i.unit_price)));
+    return { i, amount: String(take * Number(i.unit_price)) };
+  }).filter(p => String(p.i.amount ?? '') !== p.amount);
+  const done = [];
+  for(const { i, amount } of plan){
+    const prev = i.amount;
+    i.amount = amount;
+    if((await saveExhItem(i)).ok){ done.push({ i, prev }); continue; }
+    i.amount = prev;
+    for(const d of done){ d.i.amount = d.prev; await saveExhItem(d.i); }
+    alert('부스 금액 줄 저장에 실패해 모두 되돌렸어요. 다시 시도해 주세요.');
+    refreshExhViews();
+    return;
+  }
+  if(done.length){
+    trackAction('edit', '청구 부스 수', x.company_name || '',
+      `<b>${escapeHtml(x.company_name || '')}</b> 청구 부스 수 ${escapeHtml(v)} — 부스 금액 줄 ${done.length}개를 청구 수 × 단가로 맞췄어요`,
+      { kind: 'exhibitor', id: exhId, tab: 'billing' });
+    refreshExhViews();
   }
 }
 
