@@ -183,6 +183,13 @@ export function invoiceDoc(inv){
          기준이다. 단가를 금액÷수량으로 꾸며 넣으면 나누어떨어지지 않는 줄에서
          합계가 청구액과 어긋난다. */
       const exact = qty > 0 && up > 0 && Math.round(qty * up) === Math.round(amount);
+      /* 청구 수량 — 부스 4개 중 3개 값만 받는 줄(정산 ✎ «청구 수량»). 금액이 단가로 나누어떨어지면
+         그 몫을 수량으로 적고 이름 뒤에 «4 중 3 청구»를 붙인다 */
+      const billQty = !exact && up > 0 && amount > 0 && Number.isInteger(amount / up) ? amount / up : null;
+      if(billQty){
+        rows.push({ item: { ...i, name: `${i.name || ''} (${qty} 중 ${billQty} 청구)` }, qty: billQty, up, amount });
+        return;
+      }
       rows.push({ item: i, qty: qty > 0 ? qty : null, up: exact ? up : null, amount });
     });
   });
