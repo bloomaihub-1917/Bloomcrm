@@ -184,10 +184,10 @@ export function invoiceDoc(inv){
          합계가 청구액과 어긋난다. */
       const exact = qty > 0 && up > 0 && Math.round(qty * up) === Math.round(amount);
       /* 청구 수량 — 부스 4개 중 3개 값만 받는 줄(정산 ✎ «청구 수량»). 금액이 단가로 나누어떨어지면
-         그 몫을 수량으로 적고 이름 뒤에 «4 중 3 청구»를 붙인다 */
+         그 몫(청구 수량)을 수량으로 적는다 */
       const billQty = !exact && up > 0 && amount > 0 && Number.isInteger(amount / up) ? amount / up : null;
       if(billQty){
-        rows.push({ item: { ...i, name: i.category === 'booth' ? `${i.name || ''} (${qty}부스 중 ${billQty}부스 청구)` : `${i.name || ''} (${qty} 중 ${billQty} 청구)` }, qty: billQty, up, amount });
+        rows.push({ item: i, qty: billQty, up, amount });   // 인보이스는 청구하는 수만
         return;
       }
       rows.push({ item: i, qty: qty > 0 ? qty : null, up: exact ? up : null, amount });

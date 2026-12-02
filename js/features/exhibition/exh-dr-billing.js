@@ -85,8 +85,10 @@ const billQtyOf = (i) => {
 const billQtyNote = (i) => {
   const n = billQtyOf(i);
   return n !== null && Number(i.qty) && n !== Number(i.qty)
-    ? ` <span class="pill p-amber" style="font-size:var(--fs-9)" title="수량 ${escapeHtml(i.qty)} 중 ${n}만 청구">${i.category === 'booth' ? `${escapeHtml(i.qty)}부스 중 ${n}부스 청구` : `청구 ${n}`}</span>` : '';
+    ? ` <span class="pill p-amber" style="font-size:var(--fs-9)" title="실제 ${escapeHtml(i.qty)} 중 ${n}만 청구">실제 ${escapeHtml(i.qty)}${i.category === 'booth' ? '부스' : ''}</span>` : '';
 };
+// 정산 줄의 수량 — 청구 수량이 따로 있으면 그것(청구하는 수), 없으면 수량
+const billQtyShown = (i) => { const n = billQtyOf(i); return n !== null && Number(i.qty) && n !== Number(i.qty) ? n : (i.qty || ''); };
 
 function editMark(i){
   if(!String(i.edited_at || '').trim()) return '';
@@ -457,8 +459,8 @@ function dBilling(x){
           <span class="bl-nm" style="${
             isVoided(i) ? 'color:var(--i5);text-decoration:line-through' : isBillable(i) ? '' : 'color:var(--i5)'}"
             title="${escapeHtml(i.name || '')}">${escapeHtml(i.name || '')}${appMark(i)}${editMark(i)}</span>
-          <span class="bl-qty">${escapeHtml(i.qty || '')}${
-            i.unit_price ? `<span class="bl-up">${i.qty ? ' × ' : ''}${money(i.unit_price)}</span>` : ''}${billQtyNote(i)}${
+          <span class="bl-qty">${escapeHtml(String(billQtyShown(i) ?? ''))}${
+            i.unit_price ? `<span class="bl-up">${billQtyShown(i) ? ' × ' : ''}${money(i.unit_price)}</span>` : ''}${billQtyNote(i)}${
             open && Number(i.unit_price) ? `<span style="display:block;font-size:var(--fs-10_5);color:var(--i4);margin-top:2px">청구 수량
               <input type="number" min="0" step="1" value="${escapeHtml(String(billQtyOf(i) ?? ''))}" style="width:46px;font-size:var(--fs-11);padding:1px 3px"
                 onchange="setItemFieldDirect('${escAttr(i.id)}','amount',String(Math.max(0, Math.round(+this.value || 0)) * ${Number(i.unit_price)}))"
