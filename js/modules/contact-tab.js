@@ -170,7 +170,7 @@ export function setContactOwner(v){
 }
 
 /* 15개 함수를 ../domain/rounds.js로 옮겼다 — 이 파일에서도 쓰고, 옛 경로로 가져가는 곳도 있어 다시 내보낸다 */
-import { roundById, membersOf, attemptsOf, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf, eventsOfPerson } from '../domain/rounds.js';
+import { roundById, membersOf, attemptsOf, newestFirst, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf, eventsOfPerson } from '../domain/rounds.js';
 export { roundById, membersOf, attemptsOf, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf } from '../domain/rounds.js';
 
 /* ── 목표 = 전시 참가기업 등록 (contact_rounds.goal_exh) ──
@@ -718,8 +718,7 @@ function moreMenu(r, m, { ch, goal, exh, dnc, neg, atts, people, co }){
 }
 
 function hist(m, atts){
-  const others = CONTACT_ATTEMPTS.filter(a => a.org_id === m.org_id && a.member_id !== m.id)
-    .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+  const others = newestFirst(CONTACT_ATTEMPTS.filter(a => a.org_id === m.org_id && a.member_id !== m.id));
   const line = (a, showRound) => {
     const rr = showRound ? roundById(a.round_id) : null;
     const mineLast = a === atts[0] && a.by_email === currentUser?.email;
@@ -1202,8 +1201,7 @@ function coSummary(r, m, co, people){
     + (left ? `<div class="ct-sum-k">퇴사 ${left}명</div>` : '');
   const ourBody = kv('우리 담당', escapeHtml(m.assignee || '없음')) + kv('주의사항', m.caution ? `<span style="color:var(--re)">${escapeHtml(m.caution)}</span>` : '')
     + kv('통화 가능 시간', escapeHtml(m.call_hours || ''));
-  const notes = CONTACT_ATTEMPTS.filter(a => a.org_id === m.org_id && String(a.note || '').trim())
-    .sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 5);
+  const notes = newestFirst(CONTACT_ATTEMPTS.filter(a => a.org_id === m.org_id && String(a.note || '').trim())).slice(0, 5);
   const noteBody = notes.map(a => { const rr = roundById(a.round_id);
     return `<div class="ct-sum-note"><span class="ct-sum-k">${escapeHtml(String(a.at || '').slice(0, 10))} · ${escapeHtml([rr ? evLabel(rr.event_id) : '', rr?.name || ''].filter(Boolean).join(' '))} · ${escapeHtml(REACTIONS[a.reaction]?.label || a.reaction || '')}${a.by_name ? ` · ${escapeHtml(a.by_name)}` : ''}</span> ${escapeHtml(a.note)}</div>`; }).join('');
   /* 전시 참가(모든 행사) · 주고받은 메일 수 — 메일 본문은 기업DB·전시 화면에서 */

@@ -11,8 +11,13 @@ import { td } from '../utils.js';
 ══════════════════════════════════════════ */
 export const roundById = (id) => CONTACT_ROUNDS.find(r => r.id === id) || null;
 export const membersOf = (rid) => ROUND_MEMBERS.filter(m => m.round_id === rid);
-export const attemptsOf = (mid) => CONTACT_ATTEMPTS.filter(a => a.member_id === mid)
-  .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+/* 연락 기록을 최근 것부터 — at은 분까지라 같은 분에 여럿 누르면 순서가 뒤섞여 «마지막 기록»이 틀렸다(12-02 리뷰).
+   같은 at이면 화면에서 만든 id(genId, CA-<ms>_)의 시각, 그것도 없으면 목록에 나중에 들어온 것을 최근으로 본다
+   (뒤집은 뒤 안정 정렬) */
+const idMs = (a) => +(/^CA-(\d{13})_/.exec(String(a.id || ''))?.[1] || 0);
+export const newestFirst = (list) => list.slice().reverse()
+  .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')) || idMs(b) - idMs(a));
+export const attemptsOf = (mid) => newestFirst(CONTACT_ATTEMPTS.filter(a => a.member_id === mid));
 export const evOf = (key) => EVENT_LIST.find(e => e.key === key) || null;
 export const evLabel = (key) => { const e = evOf(key); return e ? (e.short || e.name || e.key) : (key || '행사 없음'); };
 export const today = () => td();
