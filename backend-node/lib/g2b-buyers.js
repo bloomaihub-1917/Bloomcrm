@@ -5,7 +5,7 @@
      ② 우리가 용역을 따내려는 상대: 그 기관의 행사대행 공고가 우리 제안서 행사다
    그래서 한 번 올리면
      1) 사업·계약 담당자 → Master DB (contactUpserter — 같은 사람 찾기·16자리 id·기업DB 연결)
-     2) 같은 사람 → 고른 행사의 «바이어» 참가
+     2) (없앰 2026-12-02) 행사 참가자로 넣지 않는다 — 신청한 사람이 아니라 우리가 컨택해 끌어올 타겟이다
      3) (없앰 2026-11-30) 협의 보드(crm_targets) 카드는 만들지 않는다 — 바이어는 컨택 차수로만
      4) 차수를 고르면 그 차수 명단(round_members)에 기관을 넣고, 담당자를 그 행사 영업 DB(sales_targets)로 켠다
    를 한 번에 한다. 이미 있는 참가·차수 명단 줄은 건드리지 않는다.
@@ -77,16 +77,8 @@ async function importG2bBuyers(client, { rows, eventId, roundId = '', role = '�
     }
   }
 
-  // 2) 행사 바이어
-  let partNew = 0, partHad = 0;
-  const base = Date.now() * 1000;
-  for (const p of people.values()) {
-    const ex = await client.query('SELECT 1 FROM participations WHERE event_id=$1 AND contact_id=$2 AND role=$3', [ev.id, p.id, role]);
-    if (ex.rowCount) { partHad++; p.part = '있음'; continue; }
-    await client.query('INSERT INTO participations (id, event_id, contact_id, role, note) VALUES ($1,$2,$3,$4,$5)',
-      ['P-' + (base + partNew), ev.id, p.id, role, `나라장터 발주기관 ${p.kinds.join('·')} 담당`]);
-    partNew++; p.part = '새로';
-  }
+  // 2) 행사 참가(participations)에는 넣지 않는다(2026-12-02) — 컨택으로 들어오게 할 타겟이라 영업 DB(4)로만 둔다
+  const partNew = 0, partHad = 0;
 
   // 3) 기관 목록 — 협의 보드(crm_targets)에는 넣지 않는다(2026-11-30). 바이어는 컨택 차수(4)로만 다룬다.
   //    전에는 기관마다 «미접촉» 카드를 만들어, 차수에 못 들어간 기관까지 169곳이 협의 보드에 쌓였다.

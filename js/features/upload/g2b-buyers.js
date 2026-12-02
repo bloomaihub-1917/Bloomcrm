@@ -1,7 +1,7 @@
 /* ══════════════════════════════════════════════════════════════
    features/upload/g2b-buyers.js — 데이터 업로드 › 나라장터 발주기관 → 바이어
    나라장터 행사대행 공고 엑셀(«검증 공고» 시트)을 올리면
-     담당자 → Master DB(기업DB 연결) · 고른 행사의 바이어 · 고른 컨택 차수 명단(협의 보드에는 넣지 않음)
+     담당자 → Master DB(기업DB 연결) · 고른 컨택 차수 명단·영업 DB(행사 참가자·협의 보드에는 넣지 않음 — 컨택으로 끌어올 타겟)
    을 서버(backend-node/lib/g2b-buyers.js)가 한 번에 한다. 먼저 시험 실행 결과를 보여 주고 «저장»으로 넣는다.
    window에 거는 것은 맨 아래, 이 파일을 읽는 것은 app.js.
 ═══════════════════════════════════════════════════════════════ */
@@ -105,7 +105,6 @@ function report(r, applied){
     <div class="stat-grid">
       ${stat(r.deals, `공고 · 기관 ${r.orgCount}곳`)}
       ${stat(c.created, `새 연락처 · 붙임 ${c.attached}`)}
-      ${stat(r.participations.created, `${ev} 바이어 추가`)}
       ${r.round ? stat(r.round.added, `차수 «${h(r.round.name)}» 명단에 넣을 기관${r.round.existed ? ` · 이미 ${r.round.existed}` : ''}`) : ''}
       ${r.round ? stat(r.round.salesOn, '영업 DB로 켤 담당자') : ''}
       ${stat(r.orgsCreated.length, '기업DB 새 기업')}
