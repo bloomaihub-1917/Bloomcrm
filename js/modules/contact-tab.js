@@ -67,6 +67,7 @@ const moreReactions = (ch) => CH_REACTIONS[ch].filter(k => REACTIONS[k].more);  
    «오늘 오후»는 날짜만 남으므로 오늘 = 곧바로 «다시 걸 차례» */
 const NEXT_CHIPS = [['오늘 오후', 0], ['내일', 1], ['3일 뒤', 3], ['다음 주 월', 'mon']];
 const chipDate = (v) => (v === 'mon' ? addDays(((8 - new Date().getDay()) % 7) || 7) : addDays(v));
+const dayLabel = (d) => (String(d).slice(0, 4) === today().slice(0, 4) ? String(d).slice(5) : String(d));   // 올해면 MM-DD, 아니면 연도까지
 const pendingReact = {};           // 줄마다 날짜 칩을 띄운 반응 — 칩을 고르면 기록한다
 const STATES = {
   todo:  { label: (v) => `${v} 차례`,     cls: 'p-blue' },
@@ -688,7 +689,7 @@ function nextChips(m, k){
   if(!chips.some(c => c.def)) chips.push({ label: R.next % 7 === 0 ? `${R.next / 7}주 뒤` : `${R.next}일 뒤`, date: addDays(R.next), def: true });
   chips.sort((a, b) => a.date.localeCompare(b.date));
   return `<div class="ct-next"><b>${escapeHtml(R.label)}</b> · 다음 연락
-    ${chips.map(c => `<button type="button" class="btn bs${c.def ? ' bp' : ''}"${c.def ? ' data-def="1"' : ''} onclick="recordContact('${id}','${k}','${c.date}')" title="${c.date}${c.def ? ' — 기본 · Enter' : ''}">${escapeHtml(c.label)} <span class="ct-next-d">${c.date.slice(5).replace('-', '/')}</span></button>`).join('')}
+    ${chips.map(c => `<button type="button" class="btn bs${c.def ? ' bp' : ''}"${c.def ? ' data-def="1"' : ''} onclick="recordContact('${id}','${k}','${c.date}')" title="${c.date}${c.def ? ' — 기본 · Enter' : ''}">${escapeHtml(c.label)} <span class="ct-next-d">${dayLabel(c.date).replace(/-/g, '/')}</span></button>`).join('')}
     <label class="btn bs" title="다른 날을 고르면 바로 기록해요">날짜… <input type="date" min="${today()}" onchange="if(this.value)recordContact('${id}','${k}',this.value)"></label>
     <button type="button" class="btn bs" data-cancel="1" onclick="cancelContactNext('${id}')" title="Esc">취소</button>
   </div>`;
@@ -867,6 +868,12 @@ export async function recordContact(mid, reaction, nextAt){
     pendingReact[mid] = reaction; activeMid = mid; renderToday();
     return;
   }
+  /* «날짜…» 칸은 손으로 지난 날을 칠 수 있다(min은 고르기만 막는다) — 오늘 이전은 받지 않는다(12-02 리뷰) */
+  if(nextAt && (!/^\d{4}-\d{2}-\d{2}$/.test(nextAt) || nextAt < today())){
+    renderToday();
+    contactToast(`다음 연락일은 오늘(${escapeHtml(today())})부터 고를 수 있어요 — ${escapeHtml(nextAt)}은(는) 저장하지 않았어요`);
+    return;
+  }
   delete pendingReact[mid];
   const ch = pickedChannel[mid] || r.channel || 'TM';
   const people = peopleOf(m);
@@ -908,7 +915,7 @@ export async function recordContact(mid, reaction, nextAt){
      저장은 요청 두 번(기록 → 명단 줄)이다. 두 번째가 실패하면 기록은 남고 다음 연락일·끝냄만 빠지므로 그렇다고 알린다(12-02 리뷰) */
   const tail = !res2.ok
     ? ` · <b style="color:#FFB4B4">${R.close ? '끝냄 표시' : '다음 연락일'}은 저장 못 함 — 카드에서 다시 정해 주세요</b>`
-    : !R.close && patch.next_at ? ` · 다음 연락 ${escapeHtml(patch.next_at.slice(5))}` : '';
+    : !R.close && patch.next_at ? ` · 다음 연락 ${escapeHtml(dayLabel(patch.next_at))}` : '';
   contactToast(`<b>${escapeHtml(memberName(m))}</b> — ${escapeHtml(ch)} ${escapeHtml(R.label)}${a.contact_name ? ` (${escapeHtml(a.contact_name)})` : ''} 기록함${tail}`,
     `undoContactAttempt('${escAttr(a.id)}',true)`, a.id);
   trackAction('log', '컨택 기록', memberName(m),
