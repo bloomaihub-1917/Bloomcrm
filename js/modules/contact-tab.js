@@ -20,8 +20,9 @@
 import {
   EVENT_LIST, CO_DB, contacts, participations, currentUser, hasLeft, isWalkInOnly, crmV, curApp,
   CONTACT_ROUNDS, ROUND_MEMBERS, CONTACT_ATTEMPTS, COMPANY_SECTORS,
-  nextContactId, exhibitorsForEvent,
+  nextContactId, exhibitorsForEvent, EXHIBITORS, EXH_LOGS,
 } from '../state.js';
+import { ensureLogs, logsLoaded } from '../api/lazy-logs.js';
 import { batchCreateExhibitors } from '../api/exh-save.js';
 import { reloadExhibitors } from '../features/exhibition/exh-calc.js';
 import { normalizeCompanyKey } from '../domain/org-names.js';
@@ -617,7 +618,7 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
   const stripe = neg ? 'var(--re)' : { todo: 'var(--i6)', again: 'var(--am)', wait: 'var(--a)', done: 'var(--g)' }[st];
   return `<div id="rm-${escAttr(m.id)}" style="border:1px solid ${calling && !calling.me ? 'var(--am)' : calling ? 'var(--a)' : 'var(--i6)'};border-left:5px solid ${stripe};border-radius:var(--r);background:${neg ? 'var(--rb)' : st === 'done' ? 'var(--i8)' : 'var(--W)'};padding:9px 12px">
     <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
-      <a href="javascript:void(0)" onclick="openContactCo('${escAttr(m.org_id)}')" style="font-size:var(--fs-13);font-weight:700;color:var(--i1)">${escapeHtml(memberName(m))}</a>
+      <a href="javascript:void(0)" onclick="${String(m.org_id).startsWith('name:') ? '' : `openCoPeekOrg('${escAttr(m.org_id)}')`}" title="기업 정보를 옆에 띄워요 — 컨택 탭을 떠나지 않아요" style="font-size:var(--fs-13);font-weight:700;color:var(--i1)">${escapeHtml(memberName(m))}</a>
       ${atts.length ? `<span class="pill p-blue" style="font-weight:700" title="마지막 ${escapeHtml(String(last.at || '').slice(5, 16))} ${escapeHtml(last.by_name || '')}">✓ 연락함 ${atts.length}번</span>` : `<span class="pill p-gray">연락 전</span>`}
       ${int ? `<span class="pill ${REACTIONS[int].cls}" style="${int === 'negative' ? 'font-weight:700' : ''}" title="마지막 관심 반응">${INTEREST[int]}</span>` : ''}
       ${dnc ? `<span class="pill p-red" style="font-weight:700">🚫 연락 안 함</span>` : dncElse ? `<span class="pill p-red" style="font-weight:700" title="같은 행사의 다른 차수에서 연락 안 함으로 옮긴 곳">🚫 다른 차수에서 연락 안 함</span>` : ''}
@@ -632,6 +633,8 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
       </span>
     </div>
     ${histLine(co)}
+    ${co ? `<a href="javascript:void(0)" onclick="toggleContactCoSum('${escAttr(m.id)}')" class="ct-sum-tg">${coSumOpen.has(m.id) ? '▴ 기업 요약 접기' : '▾ 기업 요약 — 업종·품목·참가 이력·지난 대화'}</a>` : ''}
+    ${co && coSumOpen.has(m.id) ? coSummary(r, m, co, people) : ''}
     ${pitchBox(m)}
     ${calling && !calling.me ? `<div style="font-size:var(--fs-11_5);color:var(--am);background:var(--ab);border-radius:var(--rd-4);padding:3px 7px;margin-top:5px;font-weight:600">📞 ${escapeHtml(calling.by)} 님이 거는 중 · ${calling.mins ? `${calling.mins}분 전부터` : '방금'}</div>` : ''}
     ${recentOther ? `<div style="font-size:var(--fs-11);color:var(--a);margin-top:4px">${escapeHtml(recentOther.by_name || '')} 님이 ${escapeHtml(String(recentOther.at).slice(11, 16))}에 기록했어요</div>` : ''}
@@ -1170,6 +1173,63 @@ export async function askContactPitch(mid){
   renderToday();
 }
 export function closeContactPitch(mid){ delete aiPitch[mid]; renderToday(); }
+
+/* ══════════════════════════════════════════
+   기업 요약 — 통화 전에 이 기업을 한 화면에서 파악한다(12-02). 읽기만 한다.
+   기업 정보 정본은 기업DB(co-db.js) — 고치기는 기업명 → «기업DB에서 열기»에서.
+   지난 대화 요지는 모든 차수·행사의 메모를 최근 순으로 그대로 모은 것(AI로 보내지 않는다).
+══════════════════════════════════════════ */
+const coSumOpen = new Set();
+export function toggleContactCoSum(mid){ coSumOpen.has(mid) ? coSumOpen.delete(mid) : coSumOpen.add(mid); renderToday(); }
+let mailAsked = false;             // 메일 기록 받기는 한 번만 청한다(api/lazy-logs.js)
+function coSummary(r, m, co, people){
+  const blk = (title, body, wide) => `<div${wide ? ' class="ct-sum-wide"' : ''}><div class="ct-sum-h">${title}</div>${body}</div>`;
+  const kv = (k, v) => v ? `<div><span class="ct-sum-k">${k}</span> ${v}</div>` : '';
+  const web = co.website || '';
+  const intro = String(co.intro || '').split(/\r?\n/).map(x => x.trim()).find(Boolean) || '';
+  const coBody = kv('섹터', (co.sectors || []).map(x => `<span class="pill p-teal">${escapeHtml(x)}</span>`).join(' '))
+    + kv('업종', escapeHtml(co.kind || '')) + kv('품목', escapeHtml(co.products || ''))
+    + kv('웹', web ? `<a href="${escAttr(/^https?:/i.test(web) ? web : 'https://' + web)}" target="_blank" rel="noopener" style="color:var(--a)">${escapeHtml(web)}</a>` : '')
+    + kv('소개', escapeHtml(intro.length > 140 ? intro.slice(0, 140) + '…' : intro))
+    + kv('기업 메모', escapeHtml(co.notes || ''));
+  const evs = (co.events || []).slice().sort((a, b) => String(b.date || b.year || '').localeCompare(String(a.date || a.year || '')));
+  const evBody = evs.map(e => `<div><b>${escapeHtml(e.short || e.name || evLabel(e.key))}</b>${(e.roles || []).length ? ` · ${escapeHtml(e.roles.join('·'))}` : ''}${
+    (e.people || []).length ? ` <span class="ct-sum-k">— ${escapeHtml(e.people.join(', '))}</span>` : ''}</div>`).join('');
+  const all = fullContacts(co), left = all.length - all.filter(c => !hasLeft(c)).length;
+  const pBody = people.map(p => `<div><b>${escapeHtml(p.nameKo || p.nameEn || '')}</b> <span class="ct-sum-k">${escapeHtml([p.deptKo, p.titleKo].filter(Boolean).join(' '))}</span>${
+    eventsOfPerson(p.id).slice(0, 3).map(e => ` <span class="pill ${e.key === r.event_id ? 'p-blue' : 'p-gray'}">${escapeHtml(e.label)}</span>`).join('')}</div>`).join('')
+    + (left ? `<div class="ct-sum-k">퇴사 ${left}명</div>` : '');
+  const ourBody = kv('우리 담당', escapeHtml(m.assignee || '없음')) + kv('주의사항', m.caution ? `<span style="color:var(--re)">${escapeHtml(m.caution)}</span>` : '')
+    + kv('통화 가능 시간', escapeHtml(m.call_hours || ''));
+  const notes = CONTACT_ATTEMPTS.filter(a => a.org_id === m.org_id && String(a.note || '').trim())
+    .sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 5);
+  const noteBody = notes.map(a => { const rr = roundById(a.round_id);
+    return `<div class="ct-sum-note"><span class="ct-sum-k">${escapeHtml(String(a.at || '').slice(0, 10))} · ${escapeHtml([rr ? evLabel(rr.event_id) : '', rr?.name || ''].filter(Boolean).join(' '))} · ${escapeHtml(REACTIONS[a.reaction]?.label || a.reaction || '')}${a.by_name ? ` · ${escapeHtml(a.by_name)}` : ''}</span> ${escapeHtml(a.note)}</div>`; }).join('');
+  /* 전시 참가(모든 행사) · 주고받은 메일 수 — 메일 본문은 기업DB·전시 화면에서 */
+  const key = normalizeCompanyKey(co.nameKo || co.nameEn || '');
+  const exs = EXHIBITORS.filter(x => (x.org_id && x.org_id === m.org_id) || (key && (x.company_key === key || normalizeCompanyKey(x.company_name || '') === key)));
+  let mail;
+  if(logsLoaded('mail')){
+    const ids = new Set(exs.map(x => x.id));
+    const n = EXH_LOGS.filter(l => ids.has(l.exhibitor_id) && (l.direction === 'in' || l.direction === 'out')).length;
+    mail = `메일 ${n}통`;
+  } else if(!mailAsked){
+    mailAsked = true;
+    ensureLogs('mail').then(ok => { if(ok) renderToday(); });
+    mail = '메일 기록 불러오는 중…';
+  } else mail = '메일 기록을 아직 못 불러왔어요';
+  const dm = CONTACT_ATTEMPTS.filter(a => a.org_id === m.org_id && a.channel === 'DM').length;
+  const exBody = exs.map(x => `<div><b>${escapeHtml(evLabel(x.event_id))}</b> · ${escapeHtml(x.status || '')}${x.booth_no ? ` · 부스 ${escapeHtml(x.booth_no)}` : ''}</div>`).join('')
+    + `<div class="ct-sum-k">${escapeHtml(mail)}${exs.length ? '(전시)' : ''} · 컨택 DM ${dm}건</div>`;
+  return `<div class="ct-sum">
+    ${blk('기업', coBody || '<span class="ct-sum-k">기업DB에 적힌 것이 없어요</span>')}
+    ${blk('우리 담당 · 주의', ourBody)}
+    ${blk(`참가 이력 ${evs.length}`, evBody || '<span class="ct-sum-k">없음</span>')}
+    ${blk(`소속 연락처 ${people.length}`, pBody || '<span class="ct-sum-k">없음</span>')}
+    ${blk(`지난 대화 요지 — 모든 차수의 메모 최근 ${notes.length}줄`, noteBody || '<span class="ct-sum-k">남긴 메모가 없어요</span>', true)}
+    ${blk(`전시 참가 ${exs.length} · 메일`, exBody, true)}
+  </div>`;
+}
 
 function histLine(co){
   const evs = (co?.events || []).slice().sort((a, b) => String(b.date || b.year).localeCompare(String(a.date || a.year)));
@@ -2028,7 +2088,7 @@ Object.assign(window, {
   pickContactPerson, pickContactChannel, recordContact, undoContactAttempt, setContactNext,
   toggleContactGoal, closeContactMember, reopenContactMember, saveContactMemberEdit, removeContactMember,
   openContactCo, openRoundMember, openPersonForm, savePersonForm,
-  setContactSrc, setContactMiss, cancelContactNext, contactMemo, contactToastMemo, saveContactToastMemo, markCalling, syncContactNow, openRoundEditor, saveRoundEditor, toggleRoundClosed, removeRound,
+  setContactSrc, setContactMiss, cancelContactNext, toggleContactCoSum, contactMemo, contactToastMemo, saveContactToastMemo, markCalling, syncContactNow, openRoundEditor, saveRoundEditor, toggleRoundClosed, removeRound,
   openFillRound, fillAddNew, fillPickEv, fillToggleRole, fillToggle, fillAll, fillCommit, fillSearch, fillAddOne,
   removeOrCloseMembers, openBulkRemove, bulkRemoveFilter, bulkRemoveAll, bulkRemoveCount, bulkRemoveCommit,
 });
