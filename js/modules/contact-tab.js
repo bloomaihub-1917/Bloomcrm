@@ -1259,6 +1259,14 @@ export function markCalling(mid, fromTel){
 /* 아래 알림 — 6초 뒤 사라진다. 되돌리기를 누르면 방금 기록을 지운다.
    aid를 주면 «메모 더 쓰기» — 카드가 목록에서 빠진 뒤에도 방금 기록의 메모를 그 자리에서 고친다 */
 function contactToast(html, undo, aid){
+  /* «메모 더 쓰기» 칸에 저장 안 한 글이 있으면 새 알림이 덮기 전에 같은 길(contactAttemptMemo)로 저장한다 —
+     다음 곳을 기록하면 쓰던 글이 조용히 사라졌다(12-02 리뷰). 실패하면 저장 함수가 빨간 알림을 띄운다 */
+  const ta = document.getElementById('ct-toast-memo');
+  const pa = ta && CONTACT_ATTEMPTS.find(x => x.id === ta.dataset.aid);
+  if(pa && ta.value.trim() !== String(pa.note || '').trim()){
+    window.contactAttemptMemo(pa.id, ta.value);
+    html += ` · <span style="opacity:.8">앞 기록(${escapeHtml(memberNameOfAttempt(pa))})에 쓰던 메모는 저장함</span>`;
+  }
   document.getElementById('contact-toast')?.remove();
   const el = document.createElement('div');
   el.id = 'contact-toast';
@@ -1277,7 +1285,7 @@ export function contactToastMemo(aid){
   const id = escAttr(aid);
   el.innerHTML = `<div style="display:flex;flex-direction:column;gap:6px">
     <span>${escapeHtml(memberNameOfAttempt(a))} — ${escapeHtml(REACTIONS[a.reaction]?.label || a.reaction || '')} 기록의 메모</span>
-    <textarea id="ct-toast-memo" class="ct-toast-memo" rows="6" placeholder="통화 내용·관심 분야·다음에 할 말">${escapeHtml(a.note || '')}</textarea>
+    <textarea id="ct-toast-memo" data-aid="${id}" class="ct-toast-memo" rows="6" placeholder="통화 내용·관심 분야·다음에 할 말">${escapeHtml(a.note || '')}</textarea>
     <div style="display:flex;gap:8px;align-items:center">
       <button class="btn bs bp" onclick="saveContactToastMemo('${id}')">메모 저장</button>
       <button class="btn bs" onclick="document.getElementById('contact-toast')?.remove()">닫기</button>
