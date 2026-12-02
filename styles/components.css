@@ -135,6 +135,15 @@ tr.row-sel{background:var(--ad)}
 /* 결과 단추 5개는 크게, 숫자는 단축키(contact-tab.js mainReactions) */
 .ct-acts .ct-r{min-height:34px;padding:6px 14px;font-size:var(--fs-13);font-weight:600}
 .ct-r .ct-key{font-size:var(--fs-10);font-weight:600;color:var(--i4);border:1px solid var(--i6);border-radius:var(--rd-4);padding:0 4px;margin-left:2px}
+/* 컨택 메모 — 전체 폭, 반응 단추 위. 지금 카드(·쓰는 중)는 8줄에서 시작해 쓰는 만큼 늘어난다.
+   다른 카드는 3줄로 줄여 목록을 훑기 쉽게 */
+.ct-memo{order:-1;flex:1 1 100%;width:100%;box-sizing:border-box;field-sizing:content;resize:vertical;
+  min-height:calc(1.5em * 3 + 14px);max-height:calc(1.5em * 20 + 14px);font-family:inherit;font-size:var(--fs-13);line-height:1.5;
+  padding:6px 8px;margin-bottom:2px;border:1px solid var(--i6);border-radius:var(--rs)}
+.ct-cur .ct-memo,.ct-memo:focus{min-height:calc(1.5em * 8 + 14px)}
+/* 기록 알림의 «메모 더 쓰기» */
+.ct-toast-memo{width:min(560px,calc(100vw - 64px));box-sizing:border-box;field-sizing:content;min-height:calc(1.5em * 6 + 14px);max-height:50vh;
+  font-family:inherit;font-size:var(--fs-13);line-height:1.5;padding:6px 8px;border:0;border-radius:var(--rs);resize:vertical}
 /* 단축키가 가는 카드 */
 .ct-cur{box-shadow:0 0 0 2px var(--a)}
 /* «⋯» 메뉴 — 드물게 쓰는 일 */

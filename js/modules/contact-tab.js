@@ -655,7 +655,7 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
     ${m.closed_at || goal ? '' : `<div class="ct-acts" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:6px">
       ${ch !== (r.channel || 'TM') ? `<span class="pill p-amber" title="«⋯»에서 채널을 바꿨어요">${escapeHtml(ch)}</span>` : ''}
       ${mainReactions(ch).map((k, i) => `<button class="btn ct-r${k === 'negative' ? ' ct-neg' : ''}" data-sc="${i + 1}" onclick="recordContact('${escAttr(m.id)}','${k}')" title="단축키 ${i + 1} — 입력칸 밖에서 눌러요">${REACTIONS[k].label}<span class="ct-key">${i + 1}</span></button>`).join('')}
-      <textarea id="ca-memo-${escAttr(m.id)}" rows="3" oninput="contactMemo('${escAttr(m.id)}',this.value)" placeholder="메모 — 통화 내용·관심 분야·다음에 할 말. 반응 단추를 누르면 함께 남아요" style="order:-1;flex:1 1 100%;width:100%;min-height:58px;resize:vertical;font-family:inherit;font-size:var(--fs-12);line-height:1.5;padding:6px 8px;margin-bottom:2px;border:1px solid var(--i6);border-radius:var(--rs)">${escapeHtml(memoDraft[m.id] || '')}</textarea>
+      <textarea id="ca-memo-${escAttr(m.id)}" class="ct-memo" rows="8" oninput="contactMemo('${escAttr(m.id)}',this.value)" placeholder="메모 — 통화 내용·관심 분야·다음에 할 말. 반응 단추를 누르면 함께 남아요 · Esc로 나오면 단축키 1~5">${escapeHtml(memoDraft[m.id] || '')}</textarea>
       ${ch === 'TM' ? `<button class="btn bs ct-call" onclick="markCalling('${escAttr(m.id)}')" title="다른 사람이 같은 곳에 걸지 않게 «거는 중»으로 보여 줘요 — 반응을 남기면 풀려요"
         style="${calling && calling.me ? 'background:var(--ad);border-color:var(--a);color:var(--a)' : ''}">${calling && calling.me ? '📞 거는 중 · 풀기' : '📞 거는 중'}</button>` : ''}
     </div>`}
@@ -873,7 +873,7 @@ export async function recordContact(mid, reaction){
   if(!res2.ok){ Object.assign(m, prev); renderToday(); renderRoundNav(); }
   // 카드가 순서 뒤로 가거나 «기다림»으로 빠져 눈앞에서 사라진다 — 무엇을 남겼는지 아래에 알린다
   contactToast(`<b>${escapeHtml(memberName(m))}</b> — ${escapeHtml(ch)} ${escapeHtml(R.label)}${a.contact_name ? ` (${escapeHtml(a.contact_name)})` : ''} 기록함`,
-    `undoContactAttempt('${escAttr(a.id)}',true)`);
+    `undoContactAttempt('${escAttr(a.id)}',true)`, a.id);
   trackAction('log', '컨택 기록', memberName(m),
     `<b>${escapeHtml(memberName(m))}</b> · ${escapeHtml(r.name)} · ${escapeHtml(ch)} <b>${escapeHtml(R.label)}</b>${
       a.contact_name ? ` (${escapeHtml(a.contact_name)})` : ''}${note ? ` — ${escapeHtml(note)}` : ''}`,
@@ -1163,15 +1163,44 @@ export function markCalling(mid, fromTel){
   return true;
 }
 
-/* 아래 알림 — 6초 뒤 사라진다. 되돌리기를 누르면 방금 기록을 지운다 */
-function contactToast(html, undo){
+/* 아래 알림 — 6초 뒤 사라진다. 되돌리기를 누르면 방금 기록을 지운다.
+   aid를 주면 «메모 더 쓰기» — 카드가 목록에서 빠진 뒤에도 방금 기록의 메모를 그 자리에서 고친다 */
+function contactToast(html, undo, aid){
   document.getElementById('contact-toast')?.remove();
   const el = document.createElement('div');
   el.id = 'contact-toast';
-  el.style.cssText = 'position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:1100;background:var(--i1);color:var(--on);border-radius:var(--r);padding:9px 14px;font-size:var(--fs-12);display:flex;gap:12px;align-items:center;box-shadow:var(--shl);max-width:calc(100vw - 32px)';
-  el.innerHTML = `<span>${html}</span>${undo ? `<a href="javascript:void(0)" onclick="${undo}" style="color:#9DB4FF;font-weight:700;white-space:nowrap">되돌리기</a>` : ''}`;
+  el.style.cssText = 'position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:1100;background:var(--i1);color:var(--on);border-radius:var(--r);padding:9px 14px;font-size:var(--fs-12);display:flex;gap:12px;align-items:center;flex-wrap:wrap;box-shadow:var(--shl);max-width:calc(100vw - 32px)';
+  el.innerHTML = `<span>${html}</span>${aid ? `<a href="javascript:void(0)" onclick="contactToastMemo('${escAttr(aid)}')" style="color:#9DB4FF;font-weight:700;white-space:nowrap">메모 더 쓰기</a>` : ''}${undo ? `<a href="javascript:void(0)" onclick="${undo}" style="color:#9DB4FF;font-weight:700;white-space:nowrap">되돌리기</a>` : ''}`;
   document.body.appendChild(el);
-  setTimeout(() => { if(el.isConnected) el.remove(); }, 6000);
+  el._t = setTimeout(() => { if(el.isConnected) el.remove(); }, 6000);
+}
+/* «메모 더 쓰기» — 알림을 메모 칸으로 펼친다(닫을 때까지 안 사라짐).
+   저장은 연락처 상세의 기록 메모 고치기(contact-mails.js contactAttemptMemo)와 같은 길 — contact_attempts.note */
+export function contactToastMemo(aid){
+  const el = document.getElementById('contact-toast');
+  const a = CONTACT_ATTEMPTS.find(x => x.id === aid);
+  if(!el || !a) return;
+  clearTimeout(el._t);
+  const id = escAttr(aid);
+  el.innerHTML = `<div style="display:flex;flex-direction:column;gap:6px">
+    <span>${escapeHtml(memberNameOfAttempt(a))} — ${escapeHtml(REACTIONS[a.reaction]?.label || a.reaction || '')} 기록의 메모</span>
+    <textarea id="ct-toast-memo" class="ct-toast-memo" rows="6" placeholder="통화 내용·관심 분야·다음에 할 말">${escapeHtml(a.note || '')}</textarea>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button class="btn bs bp" onclick="saveContactToastMemo('${id}')">메모 저장</button>
+      <button class="btn bs" onclick="document.getElementById('contact-toast')?.remove()">닫기</button>
+      <span id="cm-msg-${id}" style="font-size:var(--fs-11)"></span></div></div>`;
+  const ta = document.getElementById('ct-toast-memo');
+  ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+const memberNameOfAttempt = (a) => { const m = ROUND_MEMBERS.find(x => x.id === a.member_id); return m ? memberName(m) : ''; };
+export async function saveContactToastMemo(aid){
+  const v = document.getElementById('ct-toast-memo')?.value ?? '';
+  await window.contactAttemptMemo(aid, v);   // 실패하면 그쪽이 «저장 못 함»을 cm-msg-에 띄우고 값을 되돌린다
+  const a = CONTACT_ATTEMPTS.find(x => x.id === aid);
+  if(a && a.note === String(v).trim()){
+    renderToday();
+    setTimeout(() => document.getElementById('contact-toast')?.remove(), 900);
+  }
 }
 
 /* ══════════════════════════════════════════
@@ -1200,6 +1229,8 @@ document.addEventListener('mousedown', (e) => {
   document.querySelectorAll('details.ct-more[open]').forEach(d => { if(!d.contains(e.target)) d.removeAttribute('open'); });
 });
 document.addEventListener('keydown', (e) => {
+  // 메모를 쓰다 Esc — 칸에서 나와 바로 숫자 키로 기록한다
+  if(e.key === 'Escape' && document.activeElement?.classList?.contains('ct-memo')){ document.activeElement.blur(); return; }
   if(e.ctrlKey || e.metaKey || e.altKey || e.repeat || !/^[1-9]$/.test(e.key)) return;
   const a = document.activeElement;
   if(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return;
@@ -1959,7 +1990,7 @@ Object.assign(window, {
   pickContactPerson, pickContactChannel, recordContact, undoContactAttempt, setContactNext,
   toggleContactGoal, closeContactMember, reopenContactMember, saveContactMemberEdit, removeContactMember,
   openContactCo, openRoundMember, openPersonForm, savePersonForm,
-  setContactSrc, setContactMiss, contactMemo, markCalling, syncContactNow, openRoundEditor, saveRoundEditor, toggleRoundClosed, removeRound,
+  setContactSrc, setContactMiss, contactMemo, contactToastMemo, saveContactToastMemo, markCalling, syncContactNow, openRoundEditor, saveRoundEditor, toggleRoundClosed, removeRound,
   openFillRound, fillAddNew, fillPickEv, fillToggleRole, fillToggle, fillAll, fillCommit, fillSearch, fillAddOne,
   removeOrCloseMembers, openBulkRemove, bulkRemoveFilter, bulkRemoveAll, bulkRemoveCount, bulkRemoveCommit,
 });
