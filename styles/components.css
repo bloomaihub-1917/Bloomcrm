@@ -144,6 +144,11 @@ tr.row-sel{background:var(--ad)}
 /* 기록 알림의 «메모 더 쓰기» */
 .ct-toast-memo{width:min(560px,calc(100vw - 64px));box-sizing:border-box;field-sizing:content;min-height:calc(1.5em * 6 + 14px);max-height:50vh;
   font-family:inherit;font-size:var(--fs-13);line-height:1.5;padding:6px 8px;border:0;border-radius:var(--rs);resize:vertical}
+/* 반응 뒤 다음 연락일 칩(contact-tab.js nextChips) — 결과 단추 자리에 뜬다 */
+.ct-next{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:var(--fs-12);color:var(--i2)}
+.ct-next .btn{min-height:32px}
+.ct-next-d{font-size:var(--fs-10);opacity:.75}
+.ct-next input[type=date]{font-size:var(--fs-11);border:0;background:none;padding:0}
 /* 단축키가 가는 카드 */
 .ct-cur{box-shadow:0 0 0 2px var(--a)}
 /* «⋯» 메뉴 — 드물게 쓰는 일 */

@@ -37,16 +37,17 @@ import { aiContactPitch } from '../api/ai.js';
 
 /* ── 반응 — 채널마다 누를 수 있는 것이 다르다. next: 다음 연락까지 며칠(0=곧바로),
    close: 이 반응이면 끝낸다. more: 카드에 크게 두지 않고 «⋯» 메뉴에 둔다(드문 반응).
+   pickNext: 누르면 그 자리에 다음 연락일 칩을 띄우고(기본 = next일 뒤), 칩을 고르면 반응과 함께 저장한다.
    값은 여기 한 곳에만 둔다. ── */
 export const REACTIONS = {
   /* TM은 관심 상·중·하로 남긴다(이벤트코리아 TM 계획) — 보고도 관심 상 / 관심 중·하로 묶는다(contact-grid.js BUCKET) */
-  positive: { label: '관심 상',  cls: 'p-green', next: 2 },
-  hold:     { label: '관심 중',  cls: 'p-amber', next: 3 },
-  low:      { label: '관심 하',  cls: 'p-gray',  next: 14 },
+  positive: { label: '관심 상',  cls: 'p-green', next: 2, pickNext: true },
+  hold:     { label: '관심 중',  cls: 'p-amber', next: 3, pickNext: true },
+  low:      { label: '관심 하',  cls: 'p-gray',  next: 14, pickNext: true },
   negative: { label: '부정',     cls: 'p-red',   close: true },
   noanswer: { label: '부재중',   cls: 'p-gray',  next: 0, miss: true, retry: true },
   wrongnum: { label: '번호 오류', cls: 'p-red',   next: 0, miss: true, more: true },
-  sent:     { label: '보냄',     cls: 'p-blue',  next: 3 },
+  sent:     { label: '보냄',     cls: 'p-blue',  next: 3, pickNext: true },
   bounce:   { label: '반송',     cls: 'p-red',   next: 0, miss: true },
   reply:    { label: '회신',     cls: 'p-green', next: 2 },
 };
@@ -60,6 +61,11 @@ const CH_REACTIONS = {
 const CHANNELS = Object.keys(CH_REACTIONS);
 const mainReactions = (ch) => CH_REACTIONS[ch].filter(k => !REACTIONS[k].more);   // 카드에 크게 — 단축키 1~5
 const moreReactions = (ch) => CH_REACTIONS[ch].filter(k => REACTIONS[k].more);    // «⋯» 메뉴로
+/* 다음 연락일 칩 — 날짜만(next_at은 YYYY-MM-DD). 반응의 기본 일수(REACTIONS.next)가 여기 없으면 그 칩을 더한다.
+   «오늘 오후»는 날짜만 남으므로 오늘 = 곧바로 «다시 걸 차례» */
+const NEXT_CHIPS = [['오늘 오후', 0], ['내일', 1], ['3일 뒤', 3], ['다음 주 월', 'mon']];
+const chipDate = (v) => (v === 'mon' ? addDays(((8 - new Date().getDay()) % 7) || 7) : addDays(v));
+const pendingReact = {};           // 줄마다 날짜 칩을 띄운 반응 — 칩을 고르면 기록한다
 const STATES = {
   todo:  { label: (v) => `${v} 차례`,     cls: 'p-blue' },
   again: { label: (v) => `다시 ${v} 차례`, cls: 'p-amber' },
@@ -654,7 +660,7 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
     </div>
     ${m.closed_at || goal ? '' : `<div class="ct-acts" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:6px">
       ${ch !== (r.channel || 'TM') ? `<span class="pill p-amber" title="«⋯»에서 채널을 바꿨어요">${escapeHtml(ch)}</span>` : ''}
-      ${mainReactions(ch).map((k, i) => `<button class="btn ct-r${k === 'negative' ? ' ct-neg' : ''}" data-sc="${i + 1}" onclick="recordContact('${escAttr(m.id)}','${k}')" title="단축키 ${i + 1} — 입력칸 밖에서 눌러요">${REACTIONS[k].label}<span class="ct-key">${i + 1}</span></button>`).join('')}
+      ${pendingReact[m.id] ? nextChips(m, pendingReact[m.id]) : mainReactions(ch).map((k, i) => `<button class="btn ct-r${k === 'negative' ? ' ct-neg' : ''}" data-sc="${i + 1}" onclick="recordContact('${escAttr(m.id)}','${k}')" title="단축키 ${i + 1} — 입력칸 밖에서 눌러요">${REACTIONS[k].label}<span class="ct-key">${i + 1}</span></button>`).join('')}
       <textarea id="ca-memo-${escAttr(m.id)}" class="ct-memo" rows="8" oninput="contactMemo('${escAttr(m.id)}',this.value)" placeholder="메모 — 통화 내용·관심 분야·다음에 할 말. 반응 단추를 누르면 함께 남아요 · Esc로 나오면 단축키 1~5">${escapeHtml(memoDraft[m.id] || '')}</textarea>
       ${ch === 'TM' ? `<button class="btn bs ct-call" onclick="markCalling('${escAttr(m.id)}')" title="다른 사람이 같은 곳에 걸지 않게 «거는 중»으로 보여 줘요 — 반응을 남기면 풀려요"
         style="${calling && calling.me ? 'background:var(--ad);border-color:var(--a);color:var(--a)' : ''}">${calling && calling.me ? '📞 거는 중 · 풀기' : '📞 거는 중'}</button>` : ''}
@@ -668,6 +674,22 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
     ${editOpen.has(m.id) ? editForm(m) : ''}
   </div>`;
 }
+
+/* 반응을 누른 뒤 다음 연락일 칩 — 하나를 고르면 반응과 다음 연락일을 같이 저장한다.
+   Enter = 기본(굵은 칩), Esc = 취소 */
+function nextChips(m, k){
+  const R = REACTIONS[k];
+  const id = escAttr(m.id);
+  const chips = NEXT_CHIPS.map(([label, v]) => ({ label, date: chipDate(v), def: v === R.next }));
+  if(!chips.some(c => c.def)) chips.push({ label: R.next % 7 === 0 ? `${R.next / 7}주 뒤` : `${R.next}일 뒤`, date: addDays(R.next), def: true });
+  chips.sort((a, b) => a.date.localeCompare(b.date));
+  return `<div class="ct-next"><b>${escapeHtml(R.label)}</b> · 다음 연락
+    ${chips.map(c => `<button type="button" class="btn bs${c.def ? ' bp' : ''}"${c.def ? ' data-def="1"' : ''} onclick="recordContact('${id}','${k}','${c.date}')" title="${c.date}${c.def ? ' — 기본 · Enter' : ''}">${escapeHtml(c.label)} <span class="ct-next-d">${c.date.slice(5).replace('-', '/')}</span></button>`).join('')}
+    <label class="btn bs" title="다른 날을 고르면 바로 기록해요">날짜… <input type="date" min="${today()}" onchange="if(this.value)recordContact('${id}','${k}',this.value)"></label>
+    <button type="button" class="btn bs" data-cancel="1" onclick="cancelContactNext('${id}')" title="Esc">취소</button>
+  </div>`;
+}
+export function cancelContactNext(mid){ delete pendingReact[mid]; renderToday(); }
 
 /* «⋯» 메뉴 — 한 건마다 누르는 것은 반응 단추 2~3개뿐이라, 드물게 쓰는 것은 여기로 모은다(12-02).
    드문 반응(more)·채널 바꾸기·메일·목표·끝내기·연락 안 함·고치기·빼기·옮기기 */
@@ -830,11 +852,19 @@ async function patchMember(m, patch){
   return true;
 }
 
-export async function recordContact(mid, reaction){
+/* nextAt — 다음 연락일 칩에서 고른 날(YYYY-MM-DD). pickNext 반응을 nextAt 없이 누르면 칩부터 띄운다 */
+export async function recordContact(mid, reaction, nextAt){
   const m = ROUND_MEMBERS.find(x => x.id === mid);
   const r = m && roundById(m.round_id);
   const R = REACTIONS[reaction];
   if(!m || !r || !R) return;
+  if(R.pickNext && !R.close && nextAt === undefined){
+    const memoEl0 = document.getElementById('ca-memo-' + mid);
+    if(memoEl0) memoDraft[mid] = memoEl0.value;   // 칩을 그리며 다시 그려도 치던 메모가 남게
+    pendingReact[mid] = reaction; activeMid = mid; renderToday();
+    return;
+  }
+  delete pendingReact[mid];
   const ch = pickedChannel[mid] || r.channel || 'TM';
   const people = peopleOf(m);
   const pid = pickedPersonId(m, people);
@@ -853,7 +883,7 @@ export async function recordContact(mid, reaction){
   // 반응을 남기면 «거는 중»도 풀린다
   const patch = { calling_by: '', calling_at: '', ...(R.close
     ? { closed_at: today(), closed_reason: R.label, next_at: '' }
-    : { next_at: R.next ? addDays(R.next) : '' }) };
+    : { next_at: nextAt !== undefined ? nextAt : R.next ? addDays(R.next) : '' }) };
   prev.calling_by = m.calling_by || ''; prev.calling_at = m.calling_at || '';
   delete memoDraft[mid];
   busy++;
@@ -872,7 +902,7 @@ export async function recordContact(mid, reaction){
   busy--;
   if(!res2.ok){ Object.assign(m, prev); renderToday(); renderRoundNav(); }
   // 카드가 순서 뒤로 가거나 «기다림»으로 빠져 눈앞에서 사라진다 — 무엇을 남겼는지 아래에 알린다
-  contactToast(`<b>${escapeHtml(memberName(m))}</b> — ${escapeHtml(ch)} ${escapeHtml(R.label)}${a.contact_name ? ` (${escapeHtml(a.contact_name)})` : ''} 기록함`,
+  contactToast(`<b>${escapeHtml(memberName(m))}</b> — ${escapeHtml(ch)} ${escapeHtml(R.label)}${a.contact_name ? ` (${escapeHtml(a.contact_name)})` : ''} 기록함${!R.close && patch.next_at ? ` · 다음 연락 ${escapeHtml(patch.next_at.slice(5))}` : ''}`,
     `undoContactAttempt('${escAttr(a.id)}',true)`, a.id);
   trackAction('log', '컨택 기록', memberName(m),
     `<b>${escapeHtml(memberName(m))}</b> · ${escapeHtml(r.name)} · ${escapeHtml(ch)} <b>${escapeHtml(R.label)}</b>${
@@ -1231,6 +1261,14 @@ document.addEventListener('mousedown', (e) => {
 document.addEventListener('keydown', (e) => {
   // 메모를 쓰다 Esc — 칸에서 나와 바로 숫자 키로 기록한다
   if(e.key === 'Escape' && document.activeElement?.classList?.contains('ct-memo')){ document.activeElement.blur(); return; }
+  // 다음 연락일 칩이 떠 있으면 Enter = 기본 칩, Esc = 취소
+  if((e.key === 'Enter' || e.key === 'Escape') && !e.ctrlKey && !e.metaKey && !e.altKey){
+    const a0 = document.activeElement;
+    if(a0 && /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(a0.tagName)) return;
+    const b = shortcutsOn() && curCard()?.querySelector(e.key === 'Enter' ? '.ct-next [data-def]' : '.ct-next [data-cancel]');
+    if(b){ e.preventDefault(); b.click(); }
+    return;
+  }
   if(e.ctrlKey || e.metaKey || e.altKey || e.repeat || !/^[1-9]$/.test(e.key)) return;
   const a = document.activeElement;
   if(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return;
@@ -1990,7 +2028,7 @@ Object.assign(window, {
   pickContactPerson, pickContactChannel, recordContact, undoContactAttempt, setContactNext,
   toggleContactGoal, closeContactMember, reopenContactMember, saveContactMemberEdit, removeContactMember,
   openContactCo, openRoundMember, openPersonForm, savePersonForm,
-  setContactSrc, setContactMiss, contactMemo, contactToastMemo, saveContactToastMemo, markCalling, syncContactNow, openRoundEditor, saveRoundEditor, toggleRoundClosed, removeRound,
+  setContactSrc, setContactMiss, cancelContactNext, contactMemo, contactToastMemo, saveContactToastMemo, markCalling, syncContactNow, openRoundEditor, saveRoundEditor, toggleRoundClosed, removeRound,
   openFillRound, fillAddNew, fillPickEv, fillToggleRole, fillToggle, fillAll, fillCommit, fillSearch, fillAddOne,
   removeOrCloseMembers, openBulkRemove, bulkRemoveFilter, bulkRemoveAll, bulkRemoveCount, bulkRemoveCommit,
 });
