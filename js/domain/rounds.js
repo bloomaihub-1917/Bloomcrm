@@ -124,8 +124,6 @@ export function roundCategory(r){
   const m = BUYER_RE.exec(String(r.name || ''));
   return m ? canonicalSector(m[1]) : null;
 }
-/* 카드에 분류 칩을 둘 차수 — 분류가 있거나, 갈래를 안 나눈 바이어 차수(«[바이어] - 컨택» → 갈래 고르기) */
-export const canReclassify = (r) => !!r && (!!roundCategory(r) || isBuyerRound(r));
 const isOpen = (r) => !['끝남', 'closed'].includes(String(r?.status || ''));
 /* 그 행사에서 이 분류를 맡은 열린 차수 — 둘 이상이면(예: «대행사»와 «[바이어] - 대행사») 같은 쪽(바이어/셀러) 차수,
    그다음 sector 칸이 채워진 차수, 그다음 명단이 많은 차수 */

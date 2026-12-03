@@ -173,7 +173,7 @@ export function setContactOwner(v){
 
 /* 15개 함수를 ../domain/rounds.js로 옮겼다 — 이 파일에서도 쓰고, 옛 경로로 가져가는 곳도 있어 다시 내보낸다 */
 import { roundById, membersOf, attemptsOf, newestFirst, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf, eventsOfPerson,
-  roundCategory, canReclassify, replaceSector, reclassifyChoices, isBuyerRound } from '../domain/rounds.js';
+  roundCategory, replaceSector, reclassifyChoices, isBuyerRound } from '../domain/rounds.js';
 export { roundById, membersOf, attemptsOf, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf } from '../domain/rounds.js';
 
 /* ── 목표 = 전시 참가기업 등록 (contact_rounds.goal_exh) ──
@@ -626,7 +626,7 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
   return `<div id="rm-${escAttr(m.id)}" class="ct-card${neg ? ' ct-card-neg' : st === 'done' ? ' ct-card-done' : ''}" style="--ct-bd:${bd};--ct-stripe:${stripe}">
     <div class="ct-h">
       <a href="javascript:void(0)" class="ct-name" onclick="${String(m.org_id).startsWith('name:') ? '' : `openCoPeekOrg('${escAttr(m.org_id)}')`}" title="기업 정보를 옆에 띄워요 — 컨택 탭을 떠나지 않아요">${escapeHtml(memberName(m))}</a>
-      ${canReclassify(r) ? catChip(r, m) : ''}
+      ${catChip(r, m)}
       ${int ? `<span class="pill ${REACTIONS[int].cls}" title="마지막 관심 반응">${INTEREST[int]}</span>` : ''}
       ${dnc ? `<span class="pill p-red">🚫 연락 안 함</span>` : dncElse ? `<span class="pill p-red" title="같은 행사의 다른 차수에서 연락 안 함으로 옮긴 곳">🚫 다른 차수에서 연락 안 함</span>` : ''}
       ${tagsOf(m).filter(t => t !== DNC).map(t => `<span class="pill ${t === '특별관 후보' ? 'p-green' : t === '소개서 하' ? 'p-amber' : 'p-gray'}">${t === '특별관 후보' ? '🌱 ' : ''}${escapeHtml(t)}</span>`).join('')}
@@ -719,10 +719,13 @@ export function cancelContactNext(mid){ delete pendingReact[mid]; renderToday();
    명단출처(m.source)는 분류가 아니라 명단을 채운 날 적은 이름이라 옆에 «출처 …»로만 보인다.
    목록은 칩을 열 때 채운다 — 카드마다 미리 만들면 차수 수 × 명단 수만큼 돈다.
 ══════════════════════════════════════════ */
+/* 모든 카드에 둔다. 분류가 없는 차수는 두 가지 — «[바이어] - 컨택»처럼 갈래를 안 나눈 바이어 차수(«갈래 고르기», 주황),
+   코엑스·킨텍스 등록업체·전시 주최자·자문위원 회의 같은 목록형 차수(«분류 없음», 회색 — 열면 «목록형 차수예요» 안내) */
 function catChip(r, m){
   const cat = roundCategory(r);
+  const kind = cat ? '' : isBuyerRound(r) ? 'ct-cat-none' : 'ct-cat-list';
   return `<details class="ct-more ct-cat" ontoggle="openContactCat(this,'${escAttr(m.id)}')">
-    <summary class="${cat ? '' : 'ct-cat-none'}" title="분류 — 누르면 다른 분류로 바꾸고 그 분류 차수로 옮겨요(기업DB 섹터도 같이)">🏷 ${escapeHtml(cat || '갈래 고르기')} ▾</summary>
+    <summary class="${kind}" title="분류 — 누르면 다른 분류로 바꾸고 그 분류 차수로 옮겨요(기업DB 섹터도 같이)">🏷 ${escapeHtml(cat || (kind === 'ct-cat-none' ? '갈래 고르기' : '분류 없음'))} ▾</summary>
     <div class="ct-more-menu ct-cat-menu"></div></details>`;
 }
 const orgSectorList = (orgId) => String(getOrgById(orgId)?.sectors || '').split('|').map(x => x.trim()).filter(Boolean);
@@ -752,6 +755,7 @@ export function openContactCat(det, mid){
   const also = rounds.filter(x => x.dup);
   det.querySelector('.ct-cat-menu').innerHTML = `
     <div class="ct-cat-h">분류 바꾸기</div>
+    ${!roundCategory(r) && !isBuyerRound(r) ? `<div class="ct-cat-k">«${escapeHtml(r.name)}»은 분류가 없는 목록형 차수예요 — 분류를 고르고 옮기면 이 차수 명단에서 빠져 그 분류 차수로 가요(되돌리기로 돌릴 수 있어요)</div>` : ''}
     ${also.length ? `<div class="ct-cat-warn">⚠ 이미 다른 분류 차수에도 있음 — ${also.map(x => escapeHtml(x.r.name)).join(' · ')}</div>` : ''}
     <div class="ct-cat-k">기업DB 섹터: ${secs.length ? escapeHtml(secs.join(' · ')) : '없음'}</div>
     <input type="search" class="ct-cat-q" placeholder="분류 검색" oninput="filterContactCat(this)">
