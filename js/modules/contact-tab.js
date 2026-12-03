@@ -735,8 +735,11 @@ export function openContactCat(det, mid){
     return head + row(x);
   }).join('');
   const secs = orgSectorList(m.org_id);
+  /* 같은 행사의 다른 분류 차수에도 이미 있는 기업 — 옮기면 한 행사에 같은 기업이 두 분류로 남는다 */
+  const also = rounds.filter(x => x.dup);
   det.querySelector('.ct-cat-menu').innerHTML = `
     <div class="ct-cat-h">분류 바꾸기</div>
+    ${also.length ? `<div class="ct-cat-warn">⚠ 이미 다른 분류 차수에도 있음 — ${also.map(x => escapeHtml(x.r.name)).join(' · ')}</div>` : ''}
     <div class="ct-cat-k">기업DB 섹터: ${secs.length ? escapeHtml(secs.join(' · ')) : '없음'}</div>
     <input type="search" class="ct-cat-q" placeholder="분류 검색" oninput="filterContactCat(this)">
     <div class="ct-cat-list">${list}
@@ -790,7 +793,11 @@ export async function reclassifyContactCommit(mid){
   const res = await reclassifyRoundMember({ member_id: mid, to_round_id: to ? to.id : undefined,
     sector_to: to ? undefined : toCat, assignee: hand ? to.owner : undefined });
   busy--;
-  if(!res.ok){ put(prev.round_id, prev.assignee, before); renderToday(); renderRoundNav(); return; }
+  if(!res.ok){
+    put(prev.round_id, prev.assignee, before); renderToday(); renderRoundNav();
+    contactToast(`분류를 못 바꿨어요 — ${escapeHtml(res.error || '저장 실패')} · 아무것도 바뀌지 않았어요`);
+    return;
+  }
   /* 서버가 계산한 값이 정본 — 그 사이 남이 섹터를 고쳤으면 그 위에 갈아끼운 값이 온다 */
   const saved = res.org ? res.org.sectors : after;
   if(res.org) applySectorsLocal(m.org_id, saved);
@@ -820,11 +827,11 @@ export async function undoContactReclassify(mid){
   renderToday(); renderRoundNav();
   busy++;
   const res = await reclassifyRoundMember({ member_id: mid, to_round_id: u.prev.round_id, assignee: u.prev.assignee,
-    org_sectors: u.before ?? '', expect_sectors: u.before === null ? undefined : u.after });
+    org_sectors: u.before ?? '', expect_sectors: u.before === null ? '' : u.after });
   busy--;
   if(!res.ok){
     put(now, u.after); renderToday(); renderRoundNav();
-    if(res.conflict) alert('그 사이 다른 사람이 이 기업의 섹터를 고쳐서 되돌리지 않았어요. 새로고침한 뒤 확인해 주세요.');
+    contactToast(`되돌리지 못했어요 — ${escapeHtml(res.error || '저장 실패')}`);
     return;
   }
   trackAction('edit', '컨택 분류 되돌림', memberName(m), `«${escapeHtml(memberName(m))}» 분류 바꾸기를 되돌림 — ${escapeHtml(roundById(u.prev.round_id)?.name || '')}`);

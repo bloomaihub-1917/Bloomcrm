@@ -654,6 +654,10 @@ async function mergeContacts(req, res, { keep, drop, set }) {
 async function reclassifyMember(req, res, body) {
   const { member_id: mid, to_round_id: toId, sector_to: sectorTo, assignee, org_sectors: orgSectors, expect_sectors: expectSectors } = body;
   if (!mid) return res.status(400).json({ ok: false, error: '명단 줄을 골라 주세요' });
+  /* 섹터를 통째로 정하는 것(되돌리기)은 «내가 본 값»과 같이 와야 한다 — 없으면 그 사이 남이 고친 섹터를 덮는다 */
+  if (orgSectors !== undefined && expectSectors === undefined) {
+    return res.status(400).json({ ok: false, error: '섹터를 되돌리려면 지금 값(expect_sectors)을 같이 보내야 해요' });
+  }
   let client;
   try { client = await pool.connect(); }
   catch (e) { return res.status(503).json({ ok: false, error: '데이터베이스에 연결하지 못했어요' }); }
@@ -665,6 +669,9 @@ async function reclassifyMember(req, res, body) {
     const from = (await client.query('SELECT * FROM contact_rounds WHERE id = $1', [m.round_id])).rows[0];
     if (!from) return await fail(404, '지금 차수를 찾지 못했어요');
     const names = (await client.query('SELECT name FROM sectors')).rows.map((x) => x.name);
+    /* 기업 줄을 먼저 잠근다 — 같은 기업의 두 줄을 동시에 같은 차수로 옮기면 둘 다 중복 검사를 통과해
+       한 차수에 같은 기업이 두 줄 생겼다. 잠그면 뒤에 온 쪽은 앞쪽이 끝난 뒤 중복 검사를 한다 */
+    const o = (await client.query('SELECT id, sectors FROM orgs WHERE id = $1 FOR UPDATE', [m.org_id])).rows[0];
     let to = null;
     if (toId && toId !== m.round_id) {
       to = (await client.query('SELECT * FROM contact_rounds WHERE id = $1', [toId])).rows[0];
@@ -681,7 +688,6 @@ async function reclassifyMember(req, res, body) {
 
     /* ① 기업 섹터 — 이름만 있는 줄(name:…)이나 기업DB에 없는 기업은 건너뛴다 */
     let org = null, beatN = 0, enrolled = 0;
-    const o = (await client.query('SELECT id, sectors FROM orgs WHERE id = $1 FOR UPDATE', [m.org_id])).rows[0];
     if (o) {
       const cur = o.sectors || '';
       if (expectSectors !== undefined && cur.trim() !== String(expectSectors || '').trim()) {
@@ -705,8 +711,9 @@ async function reclassifyMember(req, res, body) {
       await client.query('UPDATE round_members SET round_id = $2, assignee = $3 WHERE id = $1', [m.id, to.id, asg]);
       movedAtts = (await client.query('UPDATE contact_attempts SET round_id = $2 WHERE member_id = $1', [m.id, to.id])).rowCount;
     }
+    // COMMIT 뒤에 읽다 실패하면 저장은 됐는데 «아무것도 안 바뀜»으로 답하게 된다 — 커밋 전에 읽는다
+    const member = (await client.query('SELECT * FROM round_members WHERE id = $1', [m.id])).rows[0];
     await client.query('COMMIT');
-    const member = (await pool.query('SELECT * FROM round_members WHERE id = $1', [m.id])).rows[0];
     res.json({ ok: true, member, org, from_round_id: from.id, from_sector: fromCat, to_sector: toCat,
       moved_attempts: movedAtts, beat_updated: beatN, enrolled });
   } catch (e) {

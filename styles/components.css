@@ -191,6 +191,9 @@ tr.row-sel{background:var(--ad)}
 .ct-cat-opt{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:var(--fs-11_5);color:var(--i2);cursor:pointer}
 .ct-cat-opt input{margin:0}
 .ct-cat-acts{display:flex;justify-content:flex-end;gap:6px}
+.ct-cat-warn{font-size:var(--fs-11_5);font-weight:600;color:var(--am);background:var(--ab);border-radius:var(--rs);padding:4px 8px}
+/* 좁은 화면 — 칩 자리에서 펼치면 오른쪽으로 화면 밖에 나갔다(390px에서 9px). 화면 아래에 좌우 --pad-x만 두고 붙인다 */
+@media(max-width:600px){.ct-cat .ct-cat-menu{position:fixed;left:var(--pad-x);right:var(--pad-x);top:auto;bottom:var(--pad-x);width:auto;max-height:70vh;z-index:1050}}
 /* 명단출처 — 분류가 아니라 명단을 채운 날 적은 이름(round_members.source) */
 .ct-src{font-size:var(--fs-10_5);color:var(--i4)}
 /* 차수 편집창 «분야» — 섹터 목록에서만 고른다 */
