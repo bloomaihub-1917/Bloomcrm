@@ -15,6 +15,7 @@
 
    돌리기 (backend-node에서)
      node db/oneoff/align-org-sectors-to-rounds.js            시험 실행 — READ ONLY 트랜잭션, 바뀔 것만 찍는다
+       --csv <경로>                                            지워지는 섹터 목록(기업 id·전→후)을 CSV로도 남긴다(저장소 밖에 두고 커밋 안 함)
      node db/oneoff/align-org-sectors-to-rounds.js --apply    저장 — 바꾸기 전 값을 db/backups/에 JSON으로 남긴다(커밋 안 함)
      node db/oneoff/align-org-sectors-to-rounds.js --rollback db/backups/<파일>.json
                                                               되돌리기 — 그 뒤 남이 고친 줄은 건드리지 않고 알려 준다
@@ -26,6 +27,8 @@ const pool = require('../pool');
 const { sectorKey, splitSectors, isBuyerRound, roundCategory, BUYER_RE } = require('../../lib/round-category');
 
 const APPLY = process.argv.includes('--apply');
+const CI = process.argv.indexOf('--csv');
+const CSV = CI >= 0 ? process.argv[CI + 1] : null;
 const RB = process.argv.indexOf('--rollback');
 const ROLLBACK = RB >= 0 ? process.argv[RB + 1] : null;
 const SELF = new Set(process.argv.includes('--include-self') ? [] : ['O-1794189941214_14']);   // 스튜디오블룸
@@ -48,7 +51,9 @@ async function plan(client) {
   }
 
   /* 2) 불일치 기업 — 행사마다 */
-  const catOf = new Map(rounds.map((r) => [r.id, roundCategory(r, names)]));
+  /* 종료한 차수 명단은 기준에서 뺀다 — 끝난 차수에 남은 옛 분류로 지금 섹터를 고치지 않게 */
+  const closed = (r) => ['끝남', 'closed'].includes(String(r.status || ''));
+  const catOf = new Map(rounds.map((r) => [r.id, closed(r) ? null : roundCategory(r, names)]));
   const evCats = new Map();   // event → 차수가 있는 분류 키 Set
   rounds.forEach((r) => { const c = catOf.get(r.id); if (!c) return; if (!evCats.has(r.event_id)) evCats.set(r.event_id, new Set()); evCats.get(r.event_id).add(sectorKey(c)); });
   const members = (await client.query(
@@ -95,6 +100,9 @@ function print({ roundFix, orgFix, skipped }) {
   console.log(`\n[2] 기업DB 섹터를 차수 분류에 맞출 기업 ${orgFix.length}곳`);
   orgFix.forEach((o) => console.log(`  ${o.name} (${o.id}) — 차수 ${o.rounds.join(' / ')}\n      «${o.before || '없음'}» → «${o.after}»`
     + `  (+${o.added.join(',')}${o.removed.length ? ` −${o.removed.join(',')}` : ''})`));
+  const gone = orgFix.filter((o) => o.removed.length);
+  console.log(`\n[2-1] 지워지는 섹터 ${gone.length}곳 (기업 id · 기업명 · 지워지는 섹터 · 전 → 후)`);
+  gone.forEach((o) => console.log(`  ${o.id} · ${o.name} · −${o.removed.join(', ')} · «${o.before || '없음'}» → «${o.after}»`));
   if (skipped.length) {
     console.log(`\n건너뜀 ${skipped.length}`);
     skipped.forEach((s) => console.log(`  ${s.org} — ${s.rounds.join(' / ')} · ${s.why}`));
@@ -108,6 +116,14 @@ async function run() {
     await client.query(APPLY ? 'BEGIN' : 'BEGIN TRANSACTION READ ONLY');
     const p = await plan(client);
     print(p);
+    if (CSV) {
+      const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const lines = [['org_id', '기업명', '지워지는 섹터', '더하는 섹터', '전', '후', '차수'].map(q).join(',')]
+        .concat(p.orgFix.filter((o) => o.removed.length).map((o) =>
+          [o.id, o.name, o.removed.join('|'), o.added.join('|'), o.before, o.after, o.rounds.join(' / ')].map(q).join(',')));
+      fs.writeFileSync(CSV, '﻿' + lines.join('\r\n') + '\r\n');   // 엑셀에서 한글이 안 깨지게 BOM
+      console.log(`CSV: ${CSV}`);
+    }
     const n = { rounds: p.roundFix.length, orgs: p.orgFix.length };
     if (!APPLY) {
       await client.query('ROLLBACK');
