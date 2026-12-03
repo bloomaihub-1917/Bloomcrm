@@ -376,9 +376,9 @@ export function renderToday(){
           <option value="__me"${ownFil === '__me' ? ' selected' : ''}>내 담당 (${ownN('__me')})</option>
           ${owners.map(o => `<option value="${escapeHtml(o)}"${o === ownFil ? ' selected' : ''}>${escapeHtml(o)} (${ownN(o)})</option>`).join('')}
           <option value="__none"${ownFil === '__none' ? ' selected' : ''}>담당 없음 (${ownN('__none')})</option></select>
-        <span style="display:inline-flex;gap:3px;align-items:center" title="마지막으로 남긴 관심 반응으로 거른다(부재중은 마지막 기록이 부재중인 곳) — 누르면 상태와 상관없이 그 기업을 다 봐요. 다시 누르면 풀려요">
-          ${[...Object.entries(INTEREST), ['none', '기록 없음'], ['noanswer', REACTIONS.noanswer.label]].map(([k, l]) => { const on = intFil === k, neg = k === 'negative';
-            return `<button type="button" class="btn bs" onclick="setContactInt('${on ? '' : k}')" style="padding:2px 7px;font-size:var(--fs-11);${on ? `background:${neg ? 'var(--re)' : 'var(--a)'};color:#fff;border-color:transparent` : neg ? 'color:var(--re)' : ''}">${l} <b>${intN(k)}</b></button>`; }).join('')}
+        <span style="display:inline-flex;flex-wrap:wrap;gap:3px;align-items:center" title="마지막으로 남긴 관심 반응으로 거른다(부재중은 마지막 기록이 부재중인 곳 · 관심 기록 없음에는 부재중만 있는 곳도 들어가요) — 누르면 상태와 상관없이 그 기업을 다 봐요. 다시 누르면 풀려요">
+          ${[...Object.entries(INTEREST), ['none', '관심 기록 없음'], ['noanswer', REACTIONS.noanswer.label]].map(([k, l]) => { const on = intFil === k, neg = k === 'negative';
+            return `<button type="button" class="btn bs" onclick="setContactInt('${on ? '' : k}')" style="padding:2px 7px;font-size:var(--fs-11);white-space:nowrap;${on ? `background:${neg ? 'var(--re)' : 'var(--a)'};color:#fff;border-color:transparent` : neg ? 'color:var(--re)' : ''}">${l} <b>${intN(k)}</b></button>`; }).join('')}
         </span>
         ${intFil === 'negative' && list.some(x => !x.dnc) ? `<button class="btn bs" style="color:var(--re);border-color:var(--re)" onclick="moveToDnc([${list.filter(x => !x.dnc).map(x => `'${escAttr(x.m.id)}'`).join(',')}])" title="부정인 곳을 모두 «연락 안 함» 명단으로 옮겨요">🚫 이 ${list.filter(x => !x.dnc).length}곳 연락 안 함으로</button>` : ''}
         <a href="javascript:void(0)" onclick="setContactFil('${stFil === 'dnc' ? 'now' : 'dnc'}')" style="color:${stFil === 'dnc' ? 'var(--a)' : 'var(--re)'};font-weight:600" title="부정 등으로 더 연락하지 않기로 한 곳 — 다른 목록에서는 빠져요">${stFil === 'dnc' ? '← 명단으로 돌아가기' : `🚫 연락 안 함 ${dncN}`}</a>
