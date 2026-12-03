@@ -169,6 +169,32 @@ tr.row-sel{background:var(--ad)}
 .ct-more-i{display:flex;align-items:center;gap:6px;text-align:left;background:none;border:0;border-radius:var(--rs);padding:6px 9px;font-size:var(--fs-12);color:var(--i2);cursor:pointer}
 .ct-more-i:hover{background:var(--i8)}
 .ct-more-i select{font-size:var(--fs-11);padding:2px 4px;border:1px solid var(--i6);border-radius:var(--rs)}
+/* 카드 분류 칩 «🏷 분류 ▾»과 «분류 바꾸기» 목록(contact-tab.js catChip·openContactCat) — ct-more 틀을 아래로 펼친다 */
+.ct-cat{margin-left:0}
+.ct-cat>summary{font-size:var(--fs-11);font-weight:600;color:var(--a);background:var(--ad);border-color:var(--a);border-radius:var(--rd-pill);padding:1px 9px}
+.ct-cat>summary.ct-cat-none{color:var(--am);background:var(--ab);border-color:var(--am)}
+.ct-cat .ct-cat-menu{left:0;right:auto;top:calc(100% + 4px);bottom:auto;width:min(380px,calc(100vw - 48px));max-height:min(480px,70vh);overflow-y:auto;gap:4px;padding:10px 12px}
+.ct-cat-h{font-size:var(--fs-13);font-weight:700;color:var(--i1)}
+.ct-cat-k{font-size:var(--fs-11);color:var(--i4)}
+.ct-cat-q{font-size:var(--fs-12);padding:5px 8px;border:1px solid var(--i6);border-radius:var(--rs)}
+.ct-cat-list{display:flex;flex-direction:column;gap:1px;border-top:1px solid var(--i7);border-bottom:1px solid var(--i7);padding:4px 0}
+.ct-cat-g{font-size:var(--fs-10_5);font-weight:700;color:var(--i3);padding:6px 4px 2px}
+.ct-cat-i{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 6px;border-radius:var(--rs);font-size:var(--fs-12);color:var(--i2);cursor:pointer}
+.ct-cat-i:hover{background:var(--i8)}
+.ct-cat-i input{margin:0}
+.ct-cat-i.on{background:var(--ad)}
+.ct-cat-i.off,.ct-cat-loose{opacity:.55}
+.ct-cat-i.off{cursor:not-allowed}
+.ct-cat-nm{font-weight:600}
+.ct-cat-now{font-size:var(--fs-10_5);font-weight:700;color:var(--a)}
+.ct-cat-n{margin-left:auto;font-size:var(--fs-11);color:var(--i4)}
+.ct-cat-opt{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:var(--fs-11_5);color:var(--i2);cursor:pointer}
+.ct-cat-opt input{margin:0}
+.ct-cat-acts{display:flex;justify-content:flex-end;gap:6px}
+/* 명단출처 — 분류가 아니라 명단을 채운 날 적은 이름(round_members.source) */
+.ct-src{font-size:var(--fs-10_5);color:var(--i4)}
+/* 차수 편집창 «분야» — 섹터 목록에서만 고른다 */
+.ct-re-sector{font-size:var(--fs-12_5);padding:6px 8px;border:1px solid var(--i6);border-radius:var(--rs)}
 .kcard{background:var(--W);border:1px solid var(--i6);border-radius:var(--rl);padding:10px 10px 9px;cursor:pointer;box-shadow:var(--sh);transition:all .15s}
 .kcard:hover{border-color:var(--a);box-shadow:0 4px 14px rgba(59,91,219,.12);transform:translateY(-1px)}
 .kct2{display:flex;align-items:flex-start;gap:7px;margin-bottom:6px}
