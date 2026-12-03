@@ -36,7 +36,7 @@ const enOf = (m) => (cm.lang === 'en' ? true : cm.lang === 'ko' ? false : isEn(m
 
    1) 담당자 메일이 있으면 담당자에게 — 한 명(최근 연락한 사람 먼저) 또는 «모두»
    2) 메일 있는 담당자가 없으면 기업DB «대표 메일»로 — 담당자 이름을 몰라 {담당자}는
-      «담당자»(영문 Sir/Madam)로 채워지고, 기록에는 «대표 메일»로 남는다(contact_id 없음)
+      기업명으로 채워지고(기업명도 없으면 «담당자»·영문 Sir/Madam), 기록에는 «대표 메일»로 남는다(contact_id 없음)
    3) 둘 다 없으면 못 보낸다
    대표 메일은 담당자가 있을 때 덧붙이지 않는다 — 같은 회사에 두 통이 간다. 꼭 같이 보내야 하면
    «이 기업에 메일»(한 기업) 창에서 대표 메일을 함께 체크한다.
@@ -73,13 +73,14 @@ function addDays(n){
 /* html이면 채우는 값도 HTML 글자로 바꾼다 — 기업명의 & < 가 태그로 읽히지 않게 */
 function fill(t, m, person, en, html){
   const ev = EVENT_LIST.find(e => e.key === roundById(cm.rid)?.event_id) || {};
-  // 대표 메일로 가는 곳은 이름이 없다 — {담당자}는 «담당자»/Sir/Madam
+  // 받는 사람 이름이 없으면(대표 메일·이름 없는 연락처) {담당자}는 기업명만 나간다 — «담당자»/Sir/Madam은 기업명도 없을 때만
   const nm = person ? (en ? person.nameEn : person.name) : '';
   const co = coOf(m.org_id);
+  const corp = en ? (co?.nameEn || memberName(m)) : memberName(m);
   const vars = {
     ...eventVarValues(ev.key, en),   // {행사일}·{장소}·{주최}… 행사 칸(mail-vars.js)
-    기업: en ? (co?.nameEn || memberName(m)) : memberName(m),
-    담당자: nm || (en ? 'Sir/Madam' : '담당자'),
+    기업: corp,
+    담당자: nm || corp || (en ? 'Sir/Madam' : '담당자'),
     직함: nm ? ((en ? person.titleEn : person.title) || '') : '',
     행사: (en ? (ev.name_en || ev.name) : ev.name) || evLabel(ev.key),
   };
