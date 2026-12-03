@@ -101,7 +101,7 @@ const pickedChannel = {};          // 줄마다 고른 채널
 let showLimit = 150;
 let srcFil = '';                   // 명단 거르기 — 명단을 나눠 맡을 때
 let ownFil = (() => { try { return localStorage.getItem('contact_owner') || ''; } catch(e){ return ''; } })();   // '' 전체 | '__me' 내 담당 | '__none' 담당 없음 | 이름
-let intFil = '';                   // 관심도 거르기 — '' 전체 | positive | hold | low | negative | none
+let intFil = '';                   // 관심도 거르기 — '' 전체 | positive | hold | low | negative | none | noanswer(마지막 기록이 부재중)
 let notTodayFil = false;           // 오늘 아직 아무도 연락 안 한 곳만(끝난 곳 빼고)
 let missFil = false;               // 미연결이 정한 횟수 넘게 이어진 곳만
 const memoDraft = {};              // 줄마다 치던 메모 — 화면을 다시 그려도 남게
@@ -300,7 +300,9 @@ export function renderToday(){
   const dncN = all.filter(x => x.dnc).length;
   const dncElse = dncOrgs(r.event_id);
   all.forEach(x => { x.dncElse = !x.dnc && dncElse.has(x.m.org_id); });
-  const intN = (k) => all.filter(x => !x.dnc && (k === 'none' ? !x.int : x.int === k)).length;
+  // 부재중 = 마지막 기록이 부재중인 곳(관심도처럼 «마지막» 기준) — 관심도는 부재중을 건너뛰니 따로 본다
+  const intHit = (x, k) => k === 'none' ? !x.int : k === 'noanswer' ? x.atts[0]?.reaction === 'noanswer' : x.int === k;
+  const intN = (k) => all.filter(x => !x.dnc && intHit(x, k)).length;
   // 미연결 거르기를 켜면 상태(지금 할 곳·기다림)와 상관없이 안 끝난 곳을 다 본다 — 세는 숫자와 맞게
   let list = all.filter(x => stFil === 'dnc' ? x.dnc : !x.dnc)
     .filter(x => stFil === 'dnc' || missFil || notTodayFil || intFil || stFil === 'all' ? true : stFil === 'now' ? (x.st === 'todo' || x.st === 'again')
@@ -310,7 +312,7 @@ export function renderToday(){
     .filter(x => !ownFil || (ownFil === '__me' ? isMine(x.m) : ownFil === '__none' ? !x.m.assignee : x.m.assignee === ownFil))
     .filter(x => !missFil || (x.st !== 'done' && missStreak(x.atts) >= limit))
     .filter(x => !notTodayFil || stFil === 'dnc' || x.notToday)
-    .filter(x => !intFil || stFil === 'dnc' || (intFil === 'none' ? !x.int : x.int === intFil));
+    .filter(x => !intFil || stFil === 'dnc' || intHit(x, intFil));
   // 다시 걸 차례 → 걸 차례 → 기다림 → 끝남. 다시 걸 차례는 오래 전에 건 곳부터
   const ORDER = { again: 0, todo: 1, wait: 2, done: 3 };
   // 팀원이 거는 중인 곳은 그 묶음 맨 뒤로 — 같은 곳에 둘이 걸지 않게
@@ -374,8 +376,8 @@ export function renderToday(){
           <option value="__me"${ownFil === '__me' ? ' selected' : ''}>내 담당 (${ownN('__me')})</option>
           ${owners.map(o => `<option value="${escapeHtml(o)}"${o === ownFil ? ' selected' : ''}>${escapeHtml(o)} (${ownN(o)})</option>`).join('')}
           <option value="__none"${ownFil === '__none' ? ' selected' : ''}>담당 없음 (${ownN('__none')})</option></select>
-        <span style="display:inline-flex;gap:3px;align-items:center" title="마지막으로 남긴 관심 반응으로 거른다 — 누르면 상태와 상관없이 그 관심도의 기업을 다 봐요. 다시 누르면 풀려요">
-          ${[...Object.entries(INTEREST), ['none', '기록 없음']].map(([k, l]) => { const on = intFil === k, neg = k === 'negative';
+        <span style="display:inline-flex;gap:3px;align-items:center" title="마지막으로 남긴 관심 반응으로 거른다(부재중은 마지막 기록이 부재중인 곳) — 누르면 상태와 상관없이 그 기업을 다 봐요. 다시 누르면 풀려요">
+          ${[...Object.entries(INTEREST), ['none', '기록 없음'], ['noanswer', REACTIONS.noanswer.label]].map(([k, l]) => { const on = intFil === k, neg = k === 'negative';
             return `<button type="button" class="btn bs" onclick="setContactInt('${on ? '' : k}')" style="padding:2px 7px;font-size:var(--fs-11);${on ? `background:${neg ? 'var(--re)' : 'var(--a)'};color:#fff;border-color:transparent` : neg ? 'color:var(--re)' : ''}">${l} <b>${intN(k)}</b></button>`; }).join('')}
         </span>
         ${intFil === 'negative' && list.some(x => !x.dnc) ? `<button class="btn bs" style="color:var(--re);border-color:var(--re)" onclick="moveToDnc([${list.filter(x => !x.dnc).map(x => `'${escAttr(x.m.id)}'`).join(',')}])" title="부정인 곳을 모두 «연락 안 함» 명단으로 옮겨요">🚫 이 ${list.filter(x => !x.dnc).length}곳 연락 안 함으로</button>` : ''}
