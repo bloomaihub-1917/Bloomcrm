@@ -63,6 +63,10 @@ export const deleteRoundMembers = (ids) => postToSheet(
 /* 명단 채우기는 수백 곳이 한 번에 들어간다 — 한 줄씩 보내면 그만큼 왕복한다 */
 export const addRoundMembers = (rows) => postToSheet(
   { sheet: 'round_members', action: 'batchAppend', dataRows: rows }, '컨택 명단 채우기');
+/* 카드 «분류 바꾸기» — 기업 섹터·차수 이동·기록 이동을 서버 한 트랜잭션으로(routes/data.js reclassifyMember).
+   o: { member_id, to_round_id?, sector_to?, assignee?, org_sectors?, expect_sectors? } */
+export const reclassifyRoundMember = (o) => postToSheet(
+  { sheet: 'round_members', action: 'reclassify', data: o }, '컨택 분류 바꾸기');
 export const saveAttempt     = (o) => saveExhRow('contact_attempts', o, '컨택 기록 저장');
 export const deleteAttempt   = (id) => deleteExhRow('contact_attempts', id, '컨택 기록 삭제');
 /* 컨택 세 표만 다시 읽는다 — 여럿이 동시에 돌릴 때 팀원 기록을 받아 오려고.
