@@ -601,81 +601,93 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
   const person = (p) => {
     const id = String(p.id);
     const nums = [p.phone1, p.phone2].filter(Boolean);
-    return `<label style="display:flex;align-items:center;flex-wrap:wrap;gap:2px 6px;font-size:var(--fs-11_5);padding:1px 0;cursor:pointer">
-      <input type="radio" name="cp-${escAttr(m.id)}" ${id === pick ? 'checked' : ''} onchange="pickContactPerson('${escAttr(m.id)}','${escAttr(id)}')" style="margin:0">
-      <span style="font-weight:600;white-space:nowrap">${escapeHtml(p.nameKo || p.nameEn || '')}</span>
-      <span style="color:var(--i4)">${escapeHtml([p.deptKo, p.titleKo].filter(Boolean).join(' '))}</span>
-      ${eventsOfPerson(id).slice(0, 3).map(e => `<span class="pill ${e.key === r.event_id ? 'p-blue' : 'p-gray'}" style="padding:0 6px" title="${escapeHtml(e.roles.join('·'))}">${escapeHtml(e.label)}${e.roles.length ? ` · ${escapeHtml(e.roles[0])}` : ''}</span>`).join('')}
-      ${id === pick ? `<span style="font-size:var(--fs-10_5);color:var(--a);font-weight:600">받을 사람</span>` : ''}
-      ${ch === 'TM'
-        ? nums.map(n => `<a href="tel:${escapeHtml(n.replace(/[^\d+]/g, ''))}" onclick="event.stopPropagation();return markCalling('${escAttr(m.id)}',true)" style="color:var(--a)">${escapeHtml(n)}</a>`).join(' · ') || '<span style="color:var(--re)">번호 없음</span>'
-        : (p.email1 ? `<span style="color:var(--i3)">${escapeHtml(p.email1)}</span>` : '<span style="color:var(--re)">메일 없음</span>')}
-      <a href="javascript:void(0)" onclick="event.preventDefault();openPersonForm('${escAttr(m.id)}','${escAttr(id)}')" title="번호·메일·직위 고치기" style="color:var(--i4);margin-left:2px">✎</a>
+    return `<label class="ct-p">
+      <input type="radio" name="cp-${escAttr(m.id)}" ${id === pick ? 'checked' : ''} onchange="pickContactPerson('${escAttr(m.id)}','${escAttr(id)}')">
+      <span class="ct-p-n">${escapeHtml(p.nameKo || p.nameEn || '')}</span>
+      <span class="ct-p-d">${escapeHtml([p.deptKo, p.titleKo].filter(Boolean).join(' '))}</span>
+      ${people.length > 1 && id === pick ? `<span class="ct-p-pick">받을 사람</span>` : ''}
+      <span class="ct-p-c">${ch === 'TM'
+        ? nums.map(n => `<a href="tel:${escapeHtml(n.replace(/[^\d+]/g, ''))}" onclick="event.stopPropagation();return markCalling('${escAttr(m.id)}',true)">${escapeHtml(n)}</a>`).join(' · ') || '<span class="ct-p-no">번호 없음</span>'
+        : (p.email1 ? `<span>${escapeHtml(p.email1)}</span>` : '<span class="ct-p-no">메일 없음</span>')}</span>
+      <a href="javascript:void(0)" class="ct-p-ed" onclick="event.preventDefault();openPersonForm('${escAttr(m.id)}','${escAttr(id)}')" title="번호·메일·직위 고치기">✎</a>
     </label>
     ${personForm[m.id] === id ? personFormHtml(m, p) : ''}`;
   };
 
-  /* 연락한 곳은 왼쪽 띠·«연락함» 표로 티 나게 — 처음 걸 곳과 섞여 보여도 바로 갈린다 */
+  /* 카드 한 장의 틀(두 칸) — 왼쪽: 머리(기업·분류·상태)·담당자·최근 기록 두 건·이력, 오른쪽: 메모·단추·다음 연락.
+     왼쪽 띠 색 = 상태. 안쪽 글자는 12px 한 가지, 작은 보조 글자는 11px 한 가지 */
   const neg = int === 'negative' || dnc || dncElse;
   const stripe = neg ? 'var(--re)' : { todo: 'var(--i6)', again: 'var(--am)', wait: 'var(--a)', done: 'var(--g)' }[st];
-  return `<div id="rm-${escAttr(m.id)}" style="border:1px solid ${calling && !calling.me ? 'var(--am)' : calling ? 'var(--a)' : 'var(--i6)'};border-left:5px solid ${stripe};border-radius:var(--r);background:${neg ? 'var(--rb)' : st === 'done' ? 'var(--i8)' : 'var(--W)'};padding:6px 12px">
-    <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
-      <a href="javascript:void(0)" onclick="${String(m.org_id).startsWith('name:') ? '' : `openCoPeekOrg('${escAttr(m.org_id)}')`}" title="기업 정보를 옆에 띄워요 — 컨택 탭을 떠나지 않아요" style="font-size:var(--fs-13);font-weight:700;color:var(--i1)">${escapeHtml(memberName(m))}</a>
-      ${atts.length ? `<span class="pill p-blue" style="font-weight:700" title="마지막 ${escapeHtml(String(last.at || '').slice(5, 16))} ${escapeHtml(last.by_name || '')}">✓ 연락함 ${atts.length}번</span>` : `<span class="pill p-gray">연락 전</span>`}
-      ${int ? `<span class="pill ${REACTIONS[int].cls}" style="${int === 'negative' ? 'font-weight:700' : ''}" title="마지막 관심 반응">${INTEREST[int]}</span>` : ''}
-      ${dnc ? `<span class="pill p-red" style="font-weight:700">🚫 연락 안 함</span>` : dncElse ? `<span class="pill p-red" style="font-weight:700" title="같은 행사의 다른 차수에서 연락 안 함으로 옮긴 곳">🚫 다른 차수에서 연락 안 함</span>` : ''}
-      ${co?.country ? `<span style="font-size:var(--fs-10_5);color:var(--i4)">${escapeHtml(co.country)}</span>` : ''}
-      ${m.source ? `<span class="pill p-gray">${escapeHtml(m.source)}</span>` : ''}
-      ${m.assignee ? `<span class="pill ${isMine(m) ? 'p-blue' : 'p-gray'}" title="담당">👤 ${escapeHtml(m.assignee)}</span>` : ''}
+  const bd = calling && !calling.me ? 'var(--am)' : calling ? 'var(--a)' : 'var(--i6)';
+  const noMailRel = people.length && !people.some(p => /@/.test(String(p.email1 || '') + String(p.email2 || ''))) && /@/.test(String(co?.email || ''));
+  const hasMail = people.some(p => /@/.test(String(p.email1 || '') + String(p.email2 || ''))) || /@/.test(String(co?.email || ''));
+  return `<div id="rm-${escAttr(m.id)}" class="ct-card${neg ? ' ct-card-neg' : st === 'done' ? ' ct-card-done' : ''}" style="--ct-bd:${bd};--ct-stripe:${stripe}">
+    <div class="ct-h">
+      <a href="javascript:void(0)" class="ct-name" onclick="${String(m.org_id).startsWith('name:') ? '' : `openCoPeekOrg('${escAttr(m.org_id)}')`}" title="기업 정보를 옆에 띄워요 — 컨택 탭을 떠나지 않아요">${escapeHtml(memberName(m))}</a>
+      <span class="ct-cat" title="분류 칩 자리 — feat/contact-reclassify의 catChip(r, m)이 여기 들어가요">분류 ▾</span>
+      ${int ? `<span class="pill ${REACTIONS[int].cls}" title="마지막 관심 반응">${INTEREST[int]}</span>` : ''}
+      ${dnc ? `<span class="pill p-red">🚫 연락 안 함</span>` : dncElse ? `<span class="pill p-red" title="같은 행사의 다른 차수에서 연락 안 함으로 옮긴 곳">🚫 다른 차수에서 연락 안 함</span>` : ''}
       ${tagsOf(m).filter(t => t !== DNC).map(t => `<span class="pill ${t === '특별관 후보' ? 'p-green' : t === '소개서 하' ? 'p-amber' : 'p-gray'}">${t === '특별관 후보' ? '🌱 ' : ''}${escapeHtml(t)}</span>`).join('')}
-      <span style="margin-left:auto;display:flex;gap:4px;align-items:center">
-        ${miss ? `<span style="font-size:var(--fs-10_5);color:var(--i4)">미연결 ${miss}번 이어짐</span>` : ''}
+      <span class="ct-sub">${[co?.country, m.source ? `출처 ${m.source}` : '', m.assignee ? `👤 ${m.assignee}` : ''].filter(Boolean).map(escapeHtml).join(' · ')}</span>
+      <span class="ct-h-r">
+        ${miss ? `<span class="ct-sub">미연결 ${miss}번 이어짐</span>` : ''}
         <span class="pill ${goal ? 'p-green' : s.cls}">${exh ? '목표 달성 · 전시 등록됨' : m.goal_at ? `목표 달성 ${escapeHtml(m.goal_at.slice(5))}` : m.closed_at ? `끝냄${m.closed_reason ? ` · ${escapeHtml(m.closed_reason)}` : ''}` : escapeHtml(s.label(verb))}${
           st === 'wait' ? ` · ${escapeHtml(waitUntil(m, atts))}부터` : ''}</span>
       </span>
     </div>
-    ${histLine(co)}
-    ${co ? `<a href="javascript:void(0)" onclick="toggleContactCoSum('${escAttr(m.id)}')" class="ct-sum-tg">${coSumOpen.has(m.id) ? '▴ 기업 요약 접기' : '▾ 기업 요약 — 업종·품목·참가 이력·지난 대화'}</a>` : ''}
-    ${co && coSumOpen.has(m.id) ? coSummary(r, m, co, people) : ''}
-    ${pitchBox(m)}
-    ${calling && !calling.me ? `<div style="font-size:var(--fs-11_5);color:var(--am);background:var(--ab);border-radius:var(--rd-4);padding:3px 7px;margin-top:5px;font-weight:600">📞 ${escapeHtml(calling.by)} 님이 거는 중 · ${calling.mins ? `${calling.mins}분 전부터` : '방금'}</div>` : ''}
-    ${recentOther ? `<div style="font-size:var(--fs-11);color:var(--a);margin-top:4px">${escapeHtml(recentOther.by_name || '')} 님이 ${escapeHtml(String(recentOther.at).slice(11, 16))}에 기록했어요</div>` : ''}
-    ${m.caution ? `<div style="font-size:var(--fs-11);color:var(--re);margin-top:4px">⚠ ${escapeHtml(m.caution)}</div>` : ''}
-    ${m.hold_until && m.hold_until > t ? `<div style="font-size:var(--fs-11);color:var(--am);margin-top:2px">${escapeHtml(m.hold_until)} 전에는 연락하지 않기</div>` : ''}
-    ${m.call_hours || overseas ? `<div style="font-size:var(--fs-11);color:var(--i3);margin-top:2px">통화 가능 시간 ${escapeHtml(m.call_hours || '— 적어 두면 여기 보여요')}</div>` : ''}
-    ${last ? `<div style="font-size:var(--fs-11_5);color:var(--i3);margin-top:5px">
-        <b style="color:var(--i2)">${escapeHtml(String(last.at || '').slice(5))}</b> ${escapeHtml(last.by_name || '')}
-        · ${escapeHtml(last.channel || '')} <span class="pill ${REACTIONS[last.reaction]?.cls || 'p-gray'}">${escapeHtml(REACTIONS[last.reaction]?.label || last.reaction || '')}</span>
-        ${last.contact_name ? `· ${escapeHtml(last.contact_name)}` : ''} ${last.note ? `· ${escapeHtml(last.note)}` : ''}
-        <a href="javascript:void(0)" onclick="toggleContactHist('${escAttr(m.id)}')" style="color:var(--a);margin-left:4px">${histOpen.has(m.id) ? '기록 접기' : `기록 ${atts.length}건`}</a>
-      </div>` : ''}
-    ${histOpen.has(m.id) ? hist(m, atts) : ''}
-    ${last && !m.closed_at && !m.goal_at && last.reaction === 'wrongnum' ? `<div style="font-size:var(--fs-11);color:var(--re);margin-top:4px">번호가 틀렸어요 — 담당자 옆 ✎로 번호를 고치거나 «+ 담당자 추가»로 새 사람을 넣으세요</div>` : ''}
-    ${last && !m.closed_at && !m.goal_at && last.reaction === 'bounce' ? `<div style="font-size:var(--fs-11);color:var(--re);margin-top:4px">메일이 반송됐어요 — 담당자 옆 ✎로 메일 주소를 고치세요</div>` : ''}
-    ${miss >= limit && st !== 'done' ? `<div style="font-size:var(--fs-11);color:var(--am);margin-top:4px">미연결이 ${miss}번 이어졌어요 — 채널을 DM으로 바꿔 보내거나, 끝내기를 고려하세요</div>` : ''}
-    <div style="margin-top:4px;padding-top:3px;border-top:1px dashed var(--i7)">
-      ${people.length > 1 ? `<div style="font-size:var(--fs-10_5);color:var(--i4);margin-bottom:2px">받을 사람을 골라요 — 반응 기록과 메일(한꺼번에 보내기 포함)이 이 사람에게 가요. 이 행사에 왔던 사람이 위에 있어요</div>` : ''}
-      ${people.length && !people.some(p => /@/.test(String(p.email1 || '') + String(p.email2 || ''))) && /@/.test(String(co?.email || ''))
-        ? `<div style="font-size:var(--fs-10_5);color:var(--i4);margin-bottom:2px">담당자 메일이 없어 메일은 대표 메일(${escapeHtml(co.email)})로 가요</div>` : ''}
-      ${people.length ? people.map(person).join('')
-        : `<div style="font-size:var(--fs-11_5);color:var(--i4)">기업DB에 담당자가 없어요${co?.phone ? ` · 대표번호 <a href="tel:${escapeHtml(String(co.phone).replace(/[^\d+]/g, ''))}" style="color:var(--a)">${escapeHtml(co.phone)}</a>` : ''}${co?.email ? ` · 대표 메일 <span style="color:var(--i2)">${escapeHtml(co.email)}</span>` : ''}</div>`}
-      ${personForm[m.id] === 'new' ? personFormHtml(m, null)
-        : String(m.org_id).startsWith('name:') ? ''
-        : `<a href="javascript:void(0)" onclick="openPersonForm('${escAttr(m.id)}','new')" style="font-size:var(--fs-11);color:var(--a);display:inline-block;margin-top:3px">+ 담당자 추가</a>`}
-    </div>
-    ${m.closed_at || goal ? '' : `<div class="ct-acts" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:4px">
-      ${ch !== (r.channel || 'TM') ? `<span class="pill p-amber" title="«⋯»에서 채널을 바꿨어요">${escapeHtml(ch)}</span>` : ''}
-      ${pendingReact[m.id] ? nextChips(m, pendingReact[m.id]) : mainReactions(ch).map((k, i) => `<button class="btn ct-r${k === 'negative' ? ' ct-neg' : ''}" data-sc="${i + 1}" data-k="${k}" onclick="recordContact('${escAttr(m.id)}','${k}')" title="단축키 ${i + 1} — 입력칸 밖에서 눌러요">${REACTIONS[k].label}<span class="ct-key">${i + 1}</span></button>`).join('')}
-      <textarea id="ca-memo-${escAttr(m.id)}" class="ct-memo" rows="2" oninput="contactMemo('${escAttr(m.id)}',this.value)" placeholder="메모 — 통화 내용·관심 분야·다음에 할 말. 반응 단추를 누르면 함께 남아요 · Esc로 나오면 단축키 1~5">${escapeHtml(memoDraft[m.id] || '')}</textarea>
-      ${ch === 'TM' ? `<button class="btn bs ct-call" onclick="markCalling('${escAttr(m.id)}')" title="다른 사람이 같은 곳에 걸지 않게 «거는 중»으로 보여 줘요 — 반응을 남기면 풀려요"
-        style="${calling && calling.me ? 'background:var(--ad);border-color:var(--a);color:var(--a)' : ''}">${calling && calling.me ? '📞 거는 중 · 풀기' : '📞 거는 중'}</button>` : ''}
-      ${people.some(p => /@/.test(String(p.email1 || '') + String(p.email2 || ''))) || /@/.test(String(co?.email || '')) ? `<button class="btn bs" onclick="openRoundMail('${escAttr(r.id)}','${escAttr(m.id)}')" title="이 기업에만 메일 한 통 — 보낸 것은 DM 기록으로 남아요">✉ 이 기업에 메일</button>` : ''}
-    </div>`}
-    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:3px;font-size:var(--fs-11);color:var(--i4)">
-      ${m.closed_at || goal ? '' : `<span>다음 연락 <input type="date" value="${escapeHtml(m.next_at || '')}" onchange="setContactNext('${escAttr(m.id)}',this.value)" style="font-size:var(--fs-11);border:1px solid var(--i6);border-radius:var(--rd-4);padding:1px 3px"></span>`}
-      ${exh ? `<span style="color:var(--g)" title="취소하려면 전시 화면에서 참가기업을 지우거나 취소로 바꿔요">전시 참가기업으로 등록돼 있어요</span>` : ''}
-      ${m.goal_at ? `<span style="color:var(--g)">목표 달성함</span>` : m.closed_at ? `<span>끝냄 — 다시 열려면 «⋯»</span>` : ''}
-      ${moreMenu(r, m, { ch, goal, exh, dnc, neg, atts, people, co })}
+    <div class="ct-body">
+      <div class="ct-info">
+        <div class="ct-ppl${people.length === 1 ? ' ct-solo' : ''}">
+          ${people.length > 1 ? `<div class="ct-sub">받을 사람을 골라요 — 반응 기록과 메일(한꺼번에 보내기 포함)이 이 사람에게 가요</div>` : ''}
+          ${noMailRel ? `<div class="ct-sub">담당자 메일이 없어 메일은 대표 메일(${escapeHtml(co.email)})로 가요</div>` : ''}
+          ${people.length ? people.map(person).join('')
+            : `<div class="ct-sub">기업DB에 담당자가 없어요${co?.phone ? ` · 대표번호 <a href="tel:${escapeHtml(String(co.phone).replace(/[^\d+]/g, ''))}">${escapeHtml(co.phone)}</a>` : ''}${co?.email ? ` · 대표 메일 ${escapeHtml(co.email)}` : ''}</div>`}
+          ${personForm[m.id] === 'new' ? personFormHtml(m, null)
+            : String(m.org_id).startsWith('name:') ? ''
+            : `<a href="javascript:void(0)" class="ct-sub ct-add" onclick="openPersonForm('${escAttr(m.id)}','new')">+ 담당자 추가</a>`}
+        </div>
+        ${last ? `${atts.slice(0, 2).map((a, i) => `<div class="ct-last">
+          <b>${escapeHtml(String(a.at || '').slice(5))}</b> ${escapeHtml(a.by_name || '')} · ${escapeHtml(a.channel || '')}
+          <span class="pill ${REACTIONS[a.reaction]?.cls || 'p-gray'}">${escapeHtml(REACTIONS[a.reaction]?.label || a.reaction || '')}</span>
+          ${a.contact_name ? `· ${escapeHtml(a.contact_name)}` : ''} ${a.note ? `<span class="ct-last-n">· ${escapeHtml(a.note)}</span>` : ''}
+          ${i === Math.min(atts.length, 2) - 1 ? `<a href="javascript:void(0)" onclick="toggleContactHist('${escAttr(m.id)}')">${histOpen.has(m.id) ? '기록 접기' : `기록 ${atts.length}건`}</a>` : ''}
+        </div>`).join('')}` : `<div class="ct-last ct-last-none">연락 전 — 아직 기록이 없어요</div>`}
+        ${histOpen.has(m.id) ? hist(m, atts) : ''}
+        <div class="ct-meta">
+          ${histLine(co)}
+          ${co ? `<a href="javascript:void(0)" onclick="toggleContactCoSum('${escAttr(m.id)}')" class="ct-sum-tg">${coSumOpen.has(m.id) ? '▴ 기업 요약 접기' : '▾ 기업 요약'}</a>` : ''}
+          ${pitchBox(m)}
+        </div>
+        ${co && coSumOpen.has(m.id) ? coSummary(r, m, co, people) : ''}
+        <div class="ct-notes">
+          ${calling && !calling.me ? `<div class="ct-note-am">📞 ${escapeHtml(calling.by)} 님이 거는 중 · ${calling.mins ? `${calling.mins}분 전부터` : '방금'}</div>` : ''}
+          ${recentOther ? `<div>${escapeHtml(recentOther.by_name || '')} 님이 ${escapeHtml(String(recentOther.at).slice(11, 16))}에 기록했어요</div>` : ''}
+          ${m.caution ? `<div class="ct-note-re">⚠ ${escapeHtml(m.caution)}</div>` : ''}
+          ${m.hold_until && m.hold_until > t ? `<div class="ct-note-am">${escapeHtml(m.hold_until)} 전에는 연락하지 않기</div>` : ''}
+          ${m.call_hours || overseas ? `<div>통화 가능 시간 ${escapeHtml(m.call_hours || '— 적어 두면 여기 보여요')}</div>` : ''}
+          ${last && !m.closed_at && !m.goal_at && last.reaction === 'wrongnum' ? `<div class="ct-note-re">번호가 틀렸어요 — 담당자 옆 ✎로 번호를 고치거나 «+ 담당자 추가»로 새 사람을 넣으세요</div>` : ''}
+          ${last && !m.closed_at && !m.goal_at && last.reaction === 'bounce' ? `<div class="ct-note-re">메일이 반송됐어요 — 담당자 옆 ✎로 메일 주소를 고치세요</div>` : ''}
+          ${miss >= limit && st !== 'done' ? `<div class="ct-note-am">미연결이 ${miss}번 이어졌어요 — 채널을 DM으로 바꿔 보내거나, 끝내기를 고려하세요</div>` : ''}
+        </div>
+      </div>
+      <div class="ct-act-area">
+        ${m.closed_at || goal ? '' : `<div class="ct-acts">
+          ${ch !== (r.channel || 'TM') ? `<span class="pill p-amber" title="«⋯»에서 채널을 바꿨어요">${escapeHtml(ch)}</span>` : ''}
+          <textarea id="ca-memo-${escAttr(m.id)}" class="ct-memo" rows="2" oninput="contactMemo('${escAttr(m.id)}',this.value)" placeholder="메모 — 통화 내용·관심 분야·다음에 할 말 · Esc로 나오면 단축키 1~5">${escapeHtml(memoDraft[m.id] || '')}</textarea>
+          ${pendingReact[m.id] ? nextChips(m, pendingReact[m.id]) : `<span class="ct-r-grp">${mainReactions(ch).map((k, i) => `<button class="btn ct-r${k === 'negative' ? ' ct-neg' : ''}" data-sc="${i + 1}" data-k="${k}" onclick="recordContact('${escAttr(m.id)}','${k}')" title="단축키 ${i + 1} — 입력칸 밖에서 눌러요">${REACTIONS[k].label}<span class="ct-key">${i + 1}</span></button>`).join('')}</span>`}
+          <span class="ct-side">
+            ${ch === 'TM' ? `<button class="btn ct-g ct-call" onclick="markCalling('${escAttr(m.id)}')" title="다른 사람이 같은 곳에 걸지 않게 «거는 중»으로 보여 줘요 — 반응을 남기면 풀려요"
+              style="${calling && calling.me ? 'background:var(--ad);border-color:var(--a);color:var(--a)' : ''}">${calling && calling.me ? '📞 거는 중 · 풀기' : '📞 거는 중'}</button>` : ''}
+            ${hasMail ? `<button class="btn ct-g" onclick="openRoundMail('${escAttr(r.id)}','${escAttr(m.id)}')" title="이 기업에만 메일 한 통 — 보낸 것은 DM 기록으로 남아요">✉ 이 기업에 메일</button>` : ''}
+          </span>
+        </div>`}
+        <div class="ct-foot">
+          ${m.closed_at || goal ? '' : `<span>다음 연락 <input type="date" value="${escapeHtml(m.next_at || '')}" onchange="setContactNext('${escAttr(m.id)}',this.value)"></span>`}
+          ${exh ? `<span class="ct-ok" title="취소하려면 전시 화면에서 참가기업을 지우거나 취소로 바꿔요">전시 참가기업으로 등록돼 있어요</span>` : ''}
+          ${m.goal_at ? `<span class="ct-ok">목표 달성함</span>` : m.closed_at ? `<span>끝냄 — 다시 열려면 «⋯»</span>` : ''}
+          ${moreMenu(r, m, { ch, goal, exh, dnc, neg, atts, people, co })}
+        </div>
+      </div>
     </div>
     ${editOpen.has(m.id) ? editForm(m) : ''}
   </div>`;
@@ -1149,7 +1161,7 @@ export function setContactMiss(on){ missFil = !!on; showLimit = 150; renderToday
 function pitchBox(m){
   const p = aiPitch[m.id];
   const link = `<a href="javascript:void(0)" onclick="askContactPitch('${escAttr(m.id)}')" style="color:var(--a)">${p && !p.loading ? '↻ 다시 분석' : '✨ AI 영업 방향'}</a>`;
-  if(!p) return `<div style="display:inline-block;font-size:var(--fs-11);margin:2px 0 0 10px">${link}</div>`;
+  if(!p) return `<span class="ct-ai">${link}</span>`;
   if(p.loading) return `<div style="font-size:var(--fs-11);color:var(--i4);margin-top:4px">✨ 회사를 검색하고 연락 기록을 살펴보는 중… (20~40초)</div>`;
   if(p.error) return `<div style="font-size:var(--fs-11);color:var(--re);margin-top:4px">AI 분석 실패 — ${escapeHtml(p.error)} · ${link}</div>`;
   const row = (k, v) => v ? `<div><b style="color:var(--i2)">${k}</b> ${escapeHtml(v)}</div>` : '';
@@ -1242,10 +1254,11 @@ function coSummary(r, m, co, people){
 
 function histLine(co){
   const evs = (co?.events || []).slice().sort((a, b) => String(b.date || b.year).localeCompare(String(a.date || a.year)));
-  if(!evs.length) return co ? `<div style="font-size:var(--fs-11);color:var(--i4);margin-top:2px">참가 이력 없음</div>` : '';
-  return `<div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:var(--fs-11);margin-top:2px">
-    <span style="color:var(--i4)">참가 이력</span>
-    ${evs.map(e => `<span class="pill p-gray" title="${escAttr([e.name, e.roles.join('·'), e.people.join(', ')].filter(Boolean).join(' — '))}">${escapeHtml(e.short || e.name)}${e.roles.length ? ` · ${escapeHtml(e.roles.join('·'))}` : ''}</span>`).join('')}
+  if(!evs.length) return co ? `<div class="ct-hist">참가 이력 없음</div>` : '';
+  return `<div class="ct-hist">
+    <span>참가 이력</span>
+    ${evs.slice(0, 3).map(e => `<span class="pill p-gray" title="${escAttr([e.name, e.roles.join('·'), e.people.join(', ')].filter(Boolean).join(' — '))}">${escapeHtml(e.short || e.name)}${e.roles.length ? ` · ${escapeHtml(e.roles.join('·'))}` : ''}</span>`).join('')}
+    ${evs.length > 3 ? `<span class="pill p-gray" title="${escAttr(evs.slice(3).map(e => e.short || e.name).join(', '))}">+${evs.length - 3}</span>` : ''}
   </div>`;
 }
 export function contactMemo(mid, v){ memoDraft[mid] = v; }

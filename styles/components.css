@@ -131,10 +131,7 @@ tr.row-sel{background:var(--ad)}
 .klb{font-size:var(--fs-11);font-weight:700;color:var(--i2)}.kct{font-size:var(--fs-10);color:var(--i4);background:var(--i7);padding:1px 6px;border-radius:var(--rd-pill);font-weight:600}
 .kcs{display:flex;flex-direction:column;gap:6px;flex:1;min-height:0;overflow-y:auto;padding-bottom:4px}
 /* 컨택 반응 단추 — «부정»은 옆 단추와 떼어 둔다(잘못 누르면 그 기업이 끝난다) */
-.ct-acts .ct-neg{margin-left:8px}
 /* 결과 단추 5개는 크게, 숫자는 단축키(contact-tab.js mainReactions) */
-.ct-acts .ct-r{min-height:32px;padding:5px 14px;font-size:var(--fs-13);font-weight:600}
-.ct-r .ct-key{font-size:var(--fs-10);font-weight:600;color:var(--i4);border:1px solid var(--i6);border-radius:var(--rd-4);padding:0 4px;margin-left:2px}
 /* 컨택 메모 — 전체 폭, 반응 단추 위. 평소 2줄로 작게 두고, 누르거나 쓰기 시작하면 5줄로 늘고
    쓰는 만큼 더 늘어난다(카드 2~3장이 한 화면에 보이게) */
 .ct-memo{order:-1;flex:1 1 100%;width:100%;box-sizing:border-box;field-sizing:content;resize:vertical;
@@ -160,6 +157,47 @@ tr.row-sel{background:var(--ad)}
 .ct-sum .pill{padding:0 6px}
 /* 단축키가 가는 카드 */
 .ct-cur{box-shadow:0 0 0 2px var(--a)}
+/* ── 컨택 카드 틀(시안) ── 머리(기업·분류·상태) → 담당자 → 최근 기록 → 메모·단추.
+   글자는 본문 12px·보조 11px 두 가지만, 단추는 «결과 5개»(테두리)와 «보조»(테두리 없음) 두 가지만 */
+.ct-card{background:var(--W);border:1px solid var(--ct-bd,var(--i6));border-left:4px solid var(--ct-stripe,var(--i6));border-radius:var(--r);padding:8px 14px;
+  font-size:var(--fs-12);line-height:1.45;color:var(--i2);display:flex;flex-direction:column;gap:6px}
+.ct-card-neg{background:var(--rb)}.ct-card-done{background:var(--i8)}
+.ct-h{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}
+.ct-h .pill{padding:0 7px}
+.ct-card .ct-name{font-size:var(--fs-14);font-weight:700;color:var(--i1)}
+.ct-cat{font-size:var(--fs-11);color:var(--i4);border:1px dashed var(--i5);border-radius:var(--rd-pill);padding:0 8px}
+.ct-sub{font-size:var(--fs-11);color:var(--i4)}
+.ct-h-r{margin-left:auto;display:flex;align-items:center;gap:8px}
+.ct-info{display:flex;flex-direction:column;gap:6px}
+.ct-ppl{display:flex;flex-direction:column;gap:2px}
+.ct-p{display:flex;align-items:center;flex-wrap:wrap;gap:0 8px;cursor:pointer}
+.ct-ppl.ct-solo{flex-direction:row;flex-wrap:wrap;align-items:center;gap:0 12px}
+.ct-p input{margin:0}.ct-solo .ct-p input{display:none}
+.ct-p-n{font-weight:600;color:var(--i1)}.ct-p-d{color:var(--i3)}.ct-p-pick{font-size:var(--fs-11);font-weight:600;color:var(--a)}
+.ct-p-c a,.ct-add,.ct-last a,.ct-meta a{color:var(--a)}.ct-p-no{color:var(--re)}.ct-p-ed{color:var(--i4)}
+.ct-last{display:flex;align-items:center;flex-wrap:wrap;gap:0 6px;color:var(--i3)}.ct-last b{color:var(--i2)}.ct-last-n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}.ct-last-none{color:var(--i4)}
+.ct-meta{display:flex;align-items:center;flex-wrap:wrap;gap:0 12px;font-size:var(--fs-11);color:var(--i4)}
+.ct-hist{display:flex;align-items:center;flex-wrap:wrap;gap:4px;max-width:100%;font-size:var(--fs-11);color:var(--i4)}
+.ct-notes{display:flex;flex-direction:column;gap:2px;font-size:var(--fs-11);color:var(--i3)}.ct-notes:empty{display:none}
+.ct-note-am{color:var(--am)}.ct-note-re{color:var(--re)}
+.ct-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,30rem);gap:6px 16px;align-items:stretch}
+.ct-act-area{display:flex;flex-wrap:wrap;align-content:flex-start;align-items:center;gap:6px;padding-left:14px;border-left:1px solid var(--i7)}
+.ct-acts{display:contents}
+.ct-r-grp{flex:1 1 100%;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.ct-acts .ct-r{min-height:32px;padding:5px 4px;justify-content:center;font-size:var(--fs-12);font-weight:600;color:var(--i1)}
+.ct-acts .ct-neg{color:var(--re)}
+.ct-r .ct-key{font-size:var(--fs-10);font-weight:600;color:var(--i4);border:1px solid var(--i6);border-radius:var(--rd-4);padding:0 4px;margin-left:2px}
+.ct-side{flex:1 1 auto;display:flex;gap:2px}
+.ct-g{border-color:transparent;background:none;color:var(--i3);padding:5px 8px;font-size:var(--fs-11_5)}
+.ct-foot{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:var(--fs-11);color:var(--i4)}
+.ct-foot input[type=date]{font-size:var(--fs-11);border:1px solid var(--i6);border-radius:var(--rd-4);padding:1px 3px}
+.ct-ok{color:var(--g)}
+.ct-next{flex:1 1 auto}
+/* 두 칸 카드 — 왼쪽은 읽을 것(담당자·최근 기록·이력), 오른쪽은 할 것(메모·단추·다음 연락). 좁은 화면은 한 칸 */
+@media (max-width:900px){
+  .ct-body{grid-template-columns:minmax(0,1fr)}
+  .ct-act-area{padding-left:0;border-left:0}
+}
 /* «⋯» 메뉴 — 드물게 쓰는 일 */
 .ct-more{position:relative;margin-left:auto}
 .ct-more>summary{list-style:none;cursor:pointer;font-size:var(--fs-15);font-weight:700;color:var(--i3);padding:0 10px;border:1px solid var(--i6);border-radius:var(--rs);line-height:1.4}
