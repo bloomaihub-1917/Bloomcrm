@@ -20,14 +20,15 @@
 import {
   EVENT_LIST, CO_DB, contacts, participations, currentUser, hasLeft, isWalkInOnly, crmV, curApp,
   CONTACT_ROUNDS, ROUND_MEMBERS, CONTACT_ATTEMPTS, COMPANY_SECTORS,
-  nextContactId, exhibitorsForEvent, EXHIBITORS, EXH_LOGS,
+  nextContactId, exhibitorsForEvent, EXHIBITORS, EXH_LOGS, getOrgById,
 } from '../state.js';
 import { ensureLogs, logsLoaded } from '../api/lazy-logs.js';
 import { anyOverlayOpen } from '../overlay-nav.js';
 import { batchCreateExhibitors } from '../api/exh-save.js';
 import { reloadExhibitors } from '../features/exhibition/exh-calc.js';
 import { normalizeCompanyKey } from '../domain/org-names.js';
-import { saveRound, deleteRound, saveRoundMember, deleteRoundMembers, addRoundMembers, saveAttempt, deleteAttempt, addAttempts } from '../api/exh-save.js';
+import { saveRound, deleteRound, saveRoundMember, deleteRoundMembers, addRoundMembers, saveAttempt, deleteAttempt, addAttempts, reclassifyRoundMember } from '../api/exh-save.js';
+import { applyOrgLocal } from '../domain/org-save.js';
 import { escapeHtml, escAttr, td, nowStamp, sectorKey } from '../utils.js';
 import { trackAction } from '../core/audit-log.js';
 import { postToSheet } from '../api.js';
@@ -171,7 +172,8 @@ export function setContactOwner(v){
 }
 
 /* 15개 함수를 ../domain/rounds.js로 옮겼다 — 이 파일에서도 쓰고, 옛 경로로 가져가는 곳도 있어 다시 내보낸다 */
-import { roundById, membersOf, attemptsOf, newestFirst, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf, eventsOfPerson } from '../domain/rounds.js';
+import { roundById, membersOf, attemptsOf, newestFirst, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf, eventsOfPerson,
+  roundCategory, canReclassify, replaceSector, reclassifyChoices, isBuyerRound } from '../domain/rounds.js';
 export { roundById, membersOf, attemptsOf, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf } from '../domain/rounds.js';
 
 /* ── 목표 = 전시 참가기업 등록 (contact_rounds.goal_exh) ──
@@ -624,7 +626,7 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
   return `<div id="rm-${escAttr(m.id)}" class="ct-card${neg ? ' ct-card-neg' : st === 'done' ? ' ct-card-done' : ''}" style="--ct-bd:${bd};--ct-stripe:${stripe}">
     <div class="ct-h">
       <a href="javascript:void(0)" class="ct-name" onclick="${String(m.org_id).startsWith('name:') ? '' : `openCoPeekOrg('${escAttr(m.org_id)}')`}" title="기업 정보를 옆에 띄워요 — 컨택 탭을 떠나지 않아요">${escapeHtml(memberName(m))}</a>
-      <span class="ct-cat" title="분류 칩 자리 — feat/contact-reclassify의 catChip(r, m)이 여기 들어가요">분류 ▾</span>
+      ${canReclassify(r) ? catChip(r, m) : ''}
       ${int ? `<span class="pill ${REACTIONS[int].cls}" title="마지막 관심 반응">${INTEREST[int]}</span>` : ''}
       ${dnc ? `<span class="pill p-red">🚫 연락 안 함</span>` : dncElse ? `<span class="pill p-red" title="같은 행사의 다른 차수에서 연락 안 함으로 옮긴 곳">🚫 다른 차수에서 연락 안 함</span>` : ''}
       ${tagsOf(m).filter(t => t !== DNC).map(t => `<span class="pill ${t === '특별관 후보' ? 'p-green' : t === '소개서 하' ? 'p-amber' : 'p-gray'}">${t === '특별관 후보' ? '🌱 ' : ''}${escapeHtml(t)}</span>`).join('')}
@@ -709,6 +711,158 @@ function nextChips(m, k){
   </div>`;
 }
 export function cancelContactNext(mid){ delete pendingReact[mid]; renderToday(); }
+
+/* ══════════════════════════════════════════
+   분류 바꾸기 — 카드의 분류 칩(차수 분류 = 그 차수가 맡은 기업DB 섹터)을 누르면 목록이 뜬다.
+   고르면 서버 한 트랜잭션(routes/data.js reclassifyMember)으로 ① 기업 섹터의 그 분류만 갈아끼우고
+   ② 그 분류 차수로 옮기고 ③ 연락 기록도 같이 옮긴다. 담당은 그대로(체크하면 새 차수 담당에게).
+   명단출처(m.source)는 분류가 아니라 명단을 채운 날 적은 이름이라 옆에 «출처 …»로만 보인다.
+   목록은 칩을 열 때 채운다 — 카드마다 미리 만들면 차수 수 × 명단 수만큼 돈다.
+══════════════════════════════════════════ */
+function catChip(r, m){
+  const cat = roundCategory(r);
+  return `<details class="ct-more ct-cat" ontoggle="openContactCat(this,'${escAttr(m.id)}')">
+    <summary class="${cat ? '' : 'ct-cat-none'}" title="분류 — 누르면 다른 분류로 바꾸고 그 분류 차수로 옮겨요(기업DB 섹터도 같이)">🏷 ${escapeHtml(cat || '갈래 고르기')} ▾</summary>
+    <div class="ct-more-menu ct-cat-menu"></div></details>`;
+}
+const orgSectorList = (orgId) => String(getOrgById(orgId)?.sectors || '').split('|').map(x => x.trim()).filter(Boolean);
+export function openContactCat(det, mid){
+  if(!det.open) return;
+  const m = ROUND_MEMBERS.find(x => x.id === mid);
+  const r = m && roundById(m.round_id);
+  if(!r) return;
+  const id = escAttr(mid);
+  const { rounds, loose } = reclassifyChoices(m);
+  const atts = attemptsOf(mid);
+  const nm = 'cc-' + id;
+  const row = (x) => `<label class="ct-cat-i${x.here ? ' on' : ''}${x.dup ? ' off' : ''}" data-q="${escapeHtml(x.cat + ' ' + x.r.name)}">
+      <input type="radio" name="${nm}" value="r:${escAttr(x.r.id)}"${x.here ? ' checked' : ''}${x.dup ? ' disabled' : ''}>
+      <span class="ct-cat-nm">${escapeHtml(x.cat)}</span>${x.r.name !== x.cat ? `<span class="ct-cat-k">${escapeHtml(x.r.name)}</span>` : ''}
+      ${x.here ? '<span class="ct-cat-now">지금</span>' : x.dup ? '<span class="ct-cat-k">이미 명단에 있음</span>' : ''}
+      <span class="ct-cat-n">${x.r.owner ? escapeHtml(x.r.owner) + ' · ' : ''}${x.n}곳</span></label>`;
+  let lastG = null;
+  const list = rounds.map(x => {
+    const g = x.side ? '바이어' : (x.group || '분야');
+    const head = g !== lastG ? `<div class="ct-cat-g">${escapeHtml(g)}</div>` : '';
+    lastG = g;
+    return head + row(x);
+  }).join('');
+  const secs = orgSectorList(m.org_id);
+  /* 같은 행사의 다른 분류 차수에도 이미 있는 기업 — 옮기면 한 행사에 같은 기업이 두 분류로 남는다 */
+  const also = rounds.filter(x => x.dup);
+  det.querySelector('.ct-cat-menu').innerHTML = `
+    <div class="ct-cat-h">분류 바꾸기</div>
+    ${also.length ? `<div class="ct-cat-warn">⚠ 이미 다른 분류 차수에도 있음 — ${also.map(x => escapeHtml(x.r.name)).join(' · ')}</div>` : ''}
+    <div class="ct-cat-k">기업DB 섹터: ${secs.length ? escapeHtml(secs.join(' · ')) : '없음'}</div>
+    <input type="search" class="ct-cat-q" placeholder="분류 검색" oninput="filterContactCat(this)">
+    <div class="ct-cat-list">${list}
+      ${loose.length ? `<div class="ct-cat-g">차수 없음 — 기업DB만 바뀌어요</div>${loose.map(s => `<label class="ct-cat-i ct-cat-loose" data-q="${escapeHtml(s)}">
+        <input type="radio" name="${nm}" value="s:${escapeHtml(s)}"><span class="ct-cat-nm">${escapeHtml(s)}</span></label>`).join('')}` : ''}
+    </div>
+    <label class="ct-cat-opt"><input type="checkbox" id="cc-hand-${id}"> 새 차수 담당에게 넘기기 <span class="ct-cat-k">(기본: 담당 그대로${m.assignee ? ` · ${escapeHtml(m.assignee)}` : ''})</span></label>
+    ${atts.length || m.next_at ? `<div class="ct-cat-k">${[atts.length ? `연락 기록 ${atts.length}건` : '', m.next_at ? `다음 연락일 ${escapeHtml(m.next_at.slice(5))}` : ''].filter(Boolean).join('·')} 같이 가요</div>` : ''}
+    <div class="ct-cat-acts">
+      <button type="button" class="btn bs" onclick="this.closest('details').removeAttribute('open')">취소</button>
+      <button type="button" class="btn bp" onclick="reclassifyContactCommit('${id}')">바꾸고 옮기기</button>
+    </div>`;
+  det.querySelector('.ct-cat-q')?.focus();
+}
+export function filterContactCat(inp){
+  const q = inp.value.trim().toLowerCase();
+  inp.closest('.ct-cat-menu').querySelectorAll('.ct-cat-i').forEach(el => { el.hidden = !!q && !el.dataset.q.toLowerCase().includes(q); });
+}
+/* 화면 사본에 바뀐 섹터를 넣는다 — 기업DB(CO_DB)와 소속 연락처 beat(co-edit.js applyCoSectors와 같은 규칙) */
+function applySectorsLocal(orgId, sectors){
+  if(!getOrgById(orgId)) return;
+  applyOrgLocal({ id: orgId, sectors });
+  contacts.forEach(c => { if(String(c.org_id || '') === String(orgId)) c.beat = sectors; });
+  buildCoDB();
+}
+const lastReclass = {};   // 줄마다 방금 바꾼 것 — 알림의 «되돌리기»
+export async function reclassifyContactCommit(mid){
+  const pick = document.querySelector(`input[name="cc-${CSS.escape(mid)}"]:checked`)?.value || '';
+  const m = ROUND_MEMBERS.find(x => x.id === mid);
+  const from = m && roundById(m.round_id);
+  if(!m || !from || !pick) return;
+  const to = pick.startsWith('r:') ? roundById(pick.slice(2)) : null;
+  const toCat = to ? roundCategory(to) : pick.slice(2);
+  if(to && to.id === from.id){ document.querySelector(`#rm-${CSS.escape(mid)} details.ct-cat`)?.removeAttribute('open'); return; }
+  if(to && membersOf(to.id).some(x => String(x.org_id) === String(m.org_id))){ alert(`«${to.name}» 명단에 이미 있는 기업이에요.`); return; }
+  const hand = !!(to && to.owner && document.getElementById('cc-hand-' + mid)?.checked);
+  const fromCat = roundCategory(from);
+  const org = getOrgById(m.org_id);
+  const before = org ? String(org.sectors || '') : null;
+  const after = org ? replaceSector(orgSectorList(m.org_id), fromCat, toCat).join('|') : null;
+  const atts = attemptsOf(mid);
+  const prev = { round_id: m.round_id, assignee: m.assignee || '' };
+  /* 화면 먼저 바꾸고, 서버가 거절하면 되돌린다 */
+  const put = (rid, asg, secs) => {
+    m.round_id = rid; m.assignee = asg; atts.forEach(a => { a.round_id = rid; });
+    if(org && secs !== null) applySectorsLocal(m.org_id, secs);
+  };
+  put(to ? to.id : m.round_id, hand ? to.owner : prev.assignee, after);
+  renderToday(); renderRoundNav();
+  busy++;
+  const res = await reclassifyRoundMember({ member_id: mid, to_round_id: to ? to.id : undefined,
+    sector_to: to ? undefined : toCat, assignee: hand ? to.owner : undefined });
+  busy--;
+  if(!res.ok){
+    put(prev.round_id, prev.assignee, before); renderToday(); renderRoundNav();
+    contactToast(`분류를 못 바꿨어요 — ${escapeHtml(res.error || '저장 실패')} · 아무것도 바뀌지 않았어요`);
+    return;
+  }
+  /* 서버가 계산한 값이 정본 — 그 사이 남이 섹터를 고쳤으면 그 위에 갈아끼운 값이 온다 */
+  const saved = res.org ? res.org.sectors : after;
+  if(res.org) applySectorsLocal(m.org_id, saved);
+  if(res.member) Object.assign(m, { round_id: res.member.round_id, assignee: res.member.assignee || '' });
+  lastReclass[mid] = { prev, before: res.org ? res.org.before : before, after: saved };
+  const nm = memberName(m);
+  trackAction('edit', '컨택 분류 바꿈', nm, `«${escapeHtml(nm)}» 분류 ${escapeHtml(fromCat || from.name)} → ${escapeHtml(toCat)}`
+    + (to ? ` · 차수 ${escapeHtml(from.name)} → ${escapeHtml(to.name)}${atts.length ? ` (기록 ${atts.length}건 같이)` : ''}` : ' · 차수 그대로')
+    + (org && before !== saved ? ` · 기업DB 섹터 «${escapeHtml(before || '없음')}» → «${escapeHtml(saved)}»` : ''));
+  renderToday(); renderRoundNav();
+  contactToast(`«${escapeHtml(nm)}» ${escapeHtml(toCat)}(으)로 ${to ? '옮겼어요' : '바꿨어요 — 이 행사에 그 분류 차수가 없어 명단은 그대로예요'}${org && before !== saved ? ' · 기업DB 섹터도 바꿈' : ''}`,
+    `undoContactReclassify('${escAttr(mid)}')`);
+}
+export async function undoContactReclassify(mid){
+  const u = lastReclass[mid];
+  const m = ROUND_MEMBERS.find(x => x.id === mid);
+  if(!u || !m) return;
+  delete lastReclass[mid];
+  document.getElementById('contact-toast')?.remove();
+  const atts = attemptsOf(mid);
+  const now = { round_id: m.round_id, assignee: m.assignee || '' };
+  const put = (st, secs) => {
+    m.round_id = st.round_id; m.assignee = st.assignee; atts.forEach(a => { a.round_id = st.round_id; });
+    if(u.before !== null) applySectorsLocal(m.org_id, secs);
+  };
+  put(u.prev, u.before);
+  renderToday(); renderRoundNav();
+  busy++;
+  const res = await reclassifyRoundMember({ member_id: mid, to_round_id: u.prev.round_id, assignee: u.prev.assignee,
+    org_sectors: u.before ?? '', expect_sectors: u.before === null ? '' : u.after });
+  busy--;
+  if(!res.ok){
+    put(now, u.after); renderToday(); renderRoundNav();
+    contactToast(`되돌리지 못했어요 — ${escapeHtml(res.error || '저장 실패')}`);
+    return;
+  }
+  trackAction('edit', '컨택 분류 되돌림', memberName(m), `«${escapeHtml(memberName(m))}» 분류 바꾸기를 되돌림 — ${escapeHtml(roundById(u.prev.round_id)?.name || '')}`);
+  renderToday(); renderRoundNav();
+  contactToast(`«${escapeHtml(memberName(m))}» 분류 바꾸기를 되돌렸어요`);
+}
+/* 차수 편집창 «분야» — 자유 입력이면 목록 밖 글자(협단체 ↔ 협∙단체)가 저장돼 자동 편입·분류가 어긋났다.
+   섹터 목록에서만 고른다. 목록에 없는 옛 값은 그대로 보이게 남겨 저장해도 지워지지 않는다 */
+function roundSectorSelect(r){
+  const cur = String(r?.sector || '');
+  const names = [...new Set(COMPANY_SECTORS.map(x => x.name).filter(Boolean))];
+  const hint = !cur && r && isBuyerRound(r) && roundCategory(r) ? ` — 이름으로는 «${roundCategory(r)}»` : '';
+  return `<select id="re-sector" class="ct-re-sector">
+    <option value="">비움 — 자동으로 안 붙어요${escapeHtml(hint)}</option>
+    ${cur && !names.includes(cur) ? `<option value="${escapeHtml(cur)}" selected>${escapeHtml(cur)} (섹터 목록에 없음)</option>` : ''}
+    ${names.map(n => `<option value="${escapeHtml(n)}"${n === cur ? ' selected' : ''}>${escapeHtml(n)}</option>`).join('')}
+  </select>`;
+}
 
 /* «⋯» 메뉴 — 한 건마다 누르는 것은 반응 단추 2~3개뿐이라, 드물게 쓰는 것은 여기로 모은다(12-02).
    드문 반응(more)·채널 바꾸기·목표·끝내기·연락 안 함·고치기·빼기·옮기기 */
@@ -1496,8 +1650,7 @@ export function openRoundEditor(id){
     ${fld('re-script', '스크립트 링크 — 통화하면서 열어 볼 문서', r?.script_url || '', { ph: 'https://claude.ai/artifact/…' })}
     <div style="display:flex;gap:8px">
       <label style="flex:1;display:flex;flex-direction:column;gap:3px;font-size:var(--fs-11);color:var(--i3);margin-bottom:9px">분야 — 이 분야로 기업DB에 들어오는 기업이 이 차수에 자동으로 붙어요
-        <input id="re-sector" list="re-sectors" value="${escapeHtml(r?.sector || '')}" placeholder="비우면 자동으로 안 붙어요" style="font-size:var(--fs-12_5);padding:6px 8px;border:1px solid var(--i6);border-radius:var(--rs)">
-        <datalist id="re-sectors">${COMPANY_SECTORS.map(x => `<option value="${escapeHtml(x.name || x.label || x.id || '')}">`).join('')}</datalist></label>
+        ${roundSectorSelect(r)}</label>
       <label style="flex:1;display:flex;flex-direction:column;gap:3px;font-size:var(--fs-11);color:var(--i3);margin-bottom:9px">분야 담당자 — 새로 붙는 기업의 담당이 돼요
         <input id="re-owner" list="ct-owners" value="${escapeHtml(r?.owner || '')}" placeholder="이름" style="font-size:var(--fs-12_5);padding:6px 8px;border:1px solid var(--i6);border-radius:var(--rs)">
         ${ownerList(r || { event_id: evSel })}</label>
@@ -2122,6 +2275,7 @@ export async function sendCommit(){
 }
 
 Object.assign(window, {
+  openContactCat, filterContactCat, reclassifyContactCommit, undoContactReclassify,
   fillMode, fillPickSec, openSendToRound, openAssign, assignCommit, setContactOwner, sendRoundInfo, sendCommit, setContactNotToday, openMoveMember, moveMemberCommit,
   moveToDnc, restoreFromDnc, setContactInt,
   pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setEvAllView, toggleNavClosed, exportRoundList, exportEvAllCoXlsx, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactEdit, askContactPitch, closeContactPitch,

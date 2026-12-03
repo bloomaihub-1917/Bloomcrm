@@ -1,6 +1,7 @@
 const express = require('express');
 const pool = require('../db/pool');
 const { maskRows } = require('../middleware/test-mask');
+const { roundCategory, replaceSector, canonicalSector } = require('../lib/round-category');
 
 const router = express.Router();
 
@@ -641,6 +642,89 @@ async function mergeContacts(req, res, { keep, drop, set }) {
     client.release();
   }
 }
+/* 컨택 카드 «분류 바꾸기» — 한 트랜잭션에서
+   ① 기업 섹터: 지금 차수 분류만 새 분류로 갈아끼움(lib/round-category.js replaceSector) + 소속 연락처 beat 맞춤
+   ② 명단 줄을 새 분류 차수로 옮김(담당은 그대로, assignee를 보내면 그 값)
+   ③ 그 줄의 연락 기록(contact_attempts.round_id)도 같이 옮김
+   하나라도 실패하면 ROLLBACK — 섹터만 바뀌고 이동은 안 된 상태가 남지 않는다.
+   { member_id, to_round_id?, sector_to?, assignee?, org_sectors?, expect_sectors? }
+   - to_round_id가 없으면 기업 섹터만 바꾼다(이 행사에 그 분류 차수가 없을 때) — sector_to 필요
+   - org_sectors: 섹터를 계산하지 않고 이 값으로 둔다(«되돌리기»). expect_sectors와 지금 값이 다르면 거절 —
+     그 사이 남이 고친 섹터를 덮지 않는다 */
+async function reclassifyMember(req, res, body) {
+  const { member_id: mid, to_round_id: toId, sector_to: sectorTo, assignee, org_sectors: orgSectors, expect_sectors: expectSectors } = body;
+  if (!mid) return res.status(400).json({ ok: false, error: '명단 줄을 골라 주세요' });
+  /* 섹터를 통째로 정하는 것(되돌리기)은 «내가 본 값»과 같이 와야 한다 — 없으면 그 사이 남이 고친 섹터를 덮는다 */
+  if (orgSectors !== undefined && expectSectors === undefined) {
+    return res.status(400).json({ ok: false, error: '섹터를 되돌리려면 지금 값(expect_sectors)을 같이 보내야 해요' });
+  }
+  let client;
+  try { client = await pool.connect(); }
+  catch (e) { return res.status(503).json({ ok: false, error: '데이터베이스에 연결하지 못했어요' }); }
+  const fail = async (status, error, extra = {}) => { await client.query('ROLLBACK'); return res.status(status).json({ ok: false, error, ...extra }); };
+  try {
+    await client.query('BEGIN');
+    const m = (await client.query('SELECT * FROM round_members WHERE id = $1 FOR UPDATE', [mid])).rows[0];
+    if (!m) return await fail(404, '명단 줄을 찾지 못했어요');
+    const from = (await client.query('SELECT * FROM contact_rounds WHERE id = $1', [m.round_id])).rows[0];
+    if (!from) return await fail(404, '지금 차수를 찾지 못했어요');
+    const names = (await client.query('SELECT name FROM sectors')).rows.map((x) => x.name);
+    /* 기업 줄을 먼저 잠근다 — 같은 기업의 두 줄을 동시에 같은 차수로 옮기면 둘 다 중복 검사를 통과해
+       한 차수에 같은 기업이 두 줄 생겼다. 잠그면 뒤에 온 쪽은 앞쪽이 끝난 뒤 중복 검사를 한다 */
+    const o = (await client.query('SELECT id, sectors FROM orgs WHERE id = $1 FOR UPDATE', [m.org_id])).rows[0];
+    let to = null;
+    if (toId && toId !== m.round_id) {
+      to = (await client.query('SELECT * FROM contact_rounds WHERE id = $1', [toId])).rows[0];
+      if (!to) return await fail(404, '옮길 차수를 찾지 못했어요');
+      if (String(to.event_id || '') !== String(from.event_id || '')) return await fail(400, '같은 행사의 차수로만 옮길 수 있어요');
+      if (['끝남', 'closed'].includes(String(to.status || ''))) return await fail(400, '종료한 차수로는 옮길 수 없어요');
+      const dup = (await client.query('SELECT id FROM round_members WHERE round_id = $1 AND org_id = $2 AND id <> $3 LIMIT 1',
+        [to.id, m.org_id, m.id])).rows[0];
+      if (dup) return await fail(409, `«${to.name}» 명단에 이미 있는 기업이에요`, { dup_member_id: dup.id });
+    }
+    const fromCat = roundCategory(from, names);
+    const toCat = to ? roundCategory(to, names) : canonicalSector(sectorTo, names);
+    if (!toCat && orgSectors === undefined) return await fail(400, '바꿀 분류가 섹터 목록에 없어요');
+
+    /* ① 기업 섹터 — 이름만 있는 줄(name:…)이나 기업DB에 없는 기업은 건너뛴다 */
+    let org = null, beatN = 0, enrolled = 0;
+    if (o) {
+      const cur = o.sectors || '';
+      if (expectSectors !== undefined && cur.trim() !== String(expectSectors || '').trim()) {
+        return await fail(409, '그 사이 다른 사람이 이 기업의 섹터를 고쳤어요 — 새로고침한 뒤 다시 해 주세요', { conflict: true, current: { sectors: cur } });
+      }
+      const next = orgSectors !== undefined ? String(orgSectors || '') : replaceSector(splitSectors(cur), fromCat, toCat).join('|');
+      if (next !== cur) {
+        const before = new Map([[o.id, cur]]);
+        await client.query('UPDATE orgs SET sectors = $2, updated_at = $3 WHERE id = $1', [o.id, next, new Date().toISOString()]);
+        // 기업DB 섹터 저장(co-edit.js applyCoSectors)과 같이 소속 연락처 beat도 맞춘다
+        beatN = (await client.query(`UPDATE contacts SET beat = $2 WHERE org_id = $1 AND coalesce(beat,'') <> $2`, [o.id, next])).rowCount;
+        enrolled = await enrollTouchedOrgs(client, req.user, before);
+      }
+      org = { id: o.id, sectors: next, before: cur };
+    }
+
+    /* ② 차수 이동 ③ 기록 이동 */
+    let movedAtts = 0;
+    if (to) {
+      const asg = assignee === undefined ? m.assignee : String(assignee || '');
+      await client.query('UPDATE round_members SET round_id = $2, assignee = $3 WHERE id = $1', [m.id, to.id, asg]);
+      movedAtts = (await client.query('UPDATE contact_attempts SET round_id = $2 WHERE member_id = $1', [m.id, to.id])).rowCount;
+    }
+    // COMMIT 뒤에 읽다 실패하면 저장은 됐는데 «아무것도 안 바뀜»으로 답하게 된다 — 커밋 전에 읽는다
+    const member = (await client.query('SELECT * FROM round_members WHERE id = $1', [m.id])).rows[0];
+    await client.query('COMMIT');
+    res.json({ ok: true, member, org, from_round_id: from.id, from_sector: fromCat, to_sector: toCat,
+      moved_attempts: movedAtts, beat_updated: beatN, enrolled });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[data] 컨택 분류 바꾸기 실패:', e.message);
+    res.status(500).json({ ok: false, error: '분류를 바꾸지 못했어요 — 아무것도 바뀌지 않았어요' });
+  } finally {
+    client.release();
+  }
+}
+
 router.post('/', async (req, res) => {
   // 시험 계정은 가린 값을 보고 있다 — 저장하면 «애크**»가 진짜 값을 덮는다
   if (req.user && req.user.isTest) return res.status(403).json({ ok: false, error: '시험 계정은 읽기만 할 수 있어요' });
@@ -655,6 +739,7 @@ router.post('/', async (req, res) => {
   }
 
   if (sheet === 'contacts' && action === 'merge') return mergeContacts(req, res, data || {});
+  if (sheet === 'round_members' && action === 'reclassify') return reclassifyMember(req, res, data || {});
 
   let savedId = null;
   let client;
