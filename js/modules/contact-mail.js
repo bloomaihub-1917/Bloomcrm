@@ -86,7 +86,7 @@ function fill(t, m, person, en, html){
     행사: (en ? (ev.name_en || ev.name) : ev.name) || evLabel(ev.key),
   };
   // 이름이 없어 {담당자}가 기업명으로 채워지면 «{기업} {담당자}님»이 «기업 기업님»이 된다 — 같은 값이면 한 번만
-  const src = String(t || '').replace(/{기업}[ 	]+{담당자}/g, (x) => vars.기업 && vars.기업 === vars.담당자 ? '{담당자}' : x);
+  const src = String(t || '').replace(/\{기업\}[ \t]+\{담당자\}/g, (x) => vars.기업 && vars.기업 === vars.담당자 ? '{담당자}' : x);
   return dropEmptyTitle(src, vars.직함).replace(varPattern('contact'), (_, k) => html ? escapeHtml(vars[k] ?? '') : (vars[k] ?? ''));
 }
 /* 본문 — 문구가 태그로 시작하면 HTML로 보낸다(docs/html-mail-guide.md). text는 HTML을 못 보는 프로그램용 */
