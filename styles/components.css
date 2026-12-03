@@ -133,14 +133,14 @@ tr.row-sel{background:var(--ad)}
 /* 컨택 반응 단추 — «부정»은 옆 단추와 떼어 둔다(잘못 누르면 그 기업이 끝난다) */
 .ct-acts .ct-neg{margin-left:8px}
 /* 결과 단추 5개는 크게, 숫자는 단축키(contact-tab.js mainReactions) */
-.ct-acts .ct-r{min-height:34px;padding:6px 14px;font-size:var(--fs-13);font-weight:600}
+.ct-acts .ct-r{min-height:32px;padding:5px 14px;font-size:var(--fs-13);font-weight:600}
 .ct-r .ct-key{font-size:var(--fs-10);font-weight:600;color:var(--i4);border:1px solid var(--i6);border-radius:var(--rd-4);padding:0 4px;margin-left:2px}
-/* 컨택 메모 — 전체 폭, 반응 단추 위. 지금 카드(·쓰는 중)는 8줄에서 시작해 쓰는 만큼 늘어난다.
-   다른 카드는 3줄로 줄여 목록을 훑기 쉽게 */
+/* 컨택 메모 — 전체 폭, 반응 단추 위. 평소 2줄로 작게 두고, 누르거나 쓰기 시작하면 5줄로 늘고
+   쓰는 만큼 더 늘어난다(카드 2~3장이 한 화면에 보이게) */
 .ct-memo{order:-1;flex:1 1 100%;width:100%;box-sizing:border-box;field-sizing:content;resize:vertical;
-  min-height:calc(1.5em * 3 + 14px);max-height:calc(1.5em * 20 + 14px);font-family:inherit;font-size:var(--fs-13);line-height:1.5;
-  padding:6px 8px;margin-bottom:2px;border:1px solid var(--i6);border-radius:var(--rs)}
-.ct-cur .ct-memo,.ct-memo:focus{min-height:calc(1.5em * 8 + 14px)}
+  min-height:calc(1.5em * 2 + 14px);max-height:calc(1.5em * 20 + 14px);font-family:inherit;font-size:var(--fs-13);line-height:1.5;
+  padding:6px 8px;margin-bottom:0;border:1px solid var(--i6);border-radius:var(--rs)}
+.ct-memo:focus{min-height:calc(1.5em * 5 + 14px)}
 /* 기록 알림의 «메모 더 쓰기» */
 .ct-toast-memo{width:min(560px,calc(100vw - 64px));box-sizing:border-box;field-sizing:content;min-height:calc(1.5em * 6 + 14px);max-height:50vh;
   font-family:inherit;font-size:var(--fs-13);line-height:1.5;padding:6px 8px;border:0;border-radius:var(--rs);resize:vertical}
@@ -150,7 +150,7 @@ tr.row-sel{background:var(--ad)}
 .ct-next-d{font-size:var(--fs-10);opacity:.75}
 .ct-next input[type=date]{font-size:var(--fs-11);border:0;background:none;padding:0}
 /* 컨택 카드 «기업 요약» — 통화 전에 한 화면으로(contact-tab.js coSummary, 읽기만) */
-.ct-sum-tg{display:inline-block;margin-top:4px;font-size:var(--fs-11);color:var(--a)}
+.ct-sum-tg{display:inline-block;margin-top:2px;font-size:var(--fs-11);color:var(--a)}
 .ct-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px 18px;margin-top:5px;padding:9px 11px;
   background:var(--i9);border-radius:var(--rs);font-size:var(--fs-11_5);line-height:1.55;color:var(--i2)}
 .ct-sum-wide{grid-column:1/-1}
