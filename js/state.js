@@ -574,14 +574,23 @@ export const EXH_CFG = {};
    없어 settings 표 key='mail_library' 한 줄에 둔다(mail-templates.js).
    { id, name, part:'conf'|'exh', scope:'all'|행사키, subject_ko, body_ko, subject_en, body_en } */
 export const MAIL_LIBRARY = [];
+/* 직원 자리 번호(내선) — settings 표 key='staff_ext' 한 줄. { <로그인 메일 앞부분>: { name, title, ext } }
+   메일 칸 {보내는사람}·{보내는사람전화}가 읽는다(shared/mail/mail-vars.js senderVarValues). 휴대폰 번호는 넣지 않는다 */
+export const STAFF_EXT = {};
 export function loadExhCfg(settingsRows){
   for(const k in EXH_CFG) delete EXH_CFG[k];
+  for(const k in STAFF_EXT) delete STAFF_EXT[k];
   MAIL_LIBRARY.splice(0, MAIL_LIBRARY.length);
   (settingsRows || []).forEach(r => {
     const k = String(r.key || '');
     if(k === 'mail_library'){
       try { const v = JSON.parse(r.value); if(Array.isArray(v)) MAIL_LIBRARY.push(...v); }
       catch(e){ console.warn('[CRM] 메일 양식 보관함 파싱 실패:', e); }
+      return;
+    }
+    if(k === 'staff_ext'){
+      try { const v = JSON.parse(r.value); if(v && typeof v === 'object' && !Array.isArray(v)) Object.assign(STAFF_EXT, v); }
+      catch(e){ console.warn('[CRM] 직원 자리 번호 파싱 실패:', e); }
       return;
     }
     if(!k.startsWith('exh_cfg_')) return;

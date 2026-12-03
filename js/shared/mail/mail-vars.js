@@ -19,7 +19,7 @@
    행사 칸({행사}·{행사일}·{장소}·{주최}·{주관}·{주제}·{홈페이지})은 모든 영역 공통이다.
    값은 설정 › 행사 관리(기간·장소·영문명)와 행사 탭 «행사 개요»(주최·주관·대주제·홈페이지)가 정본이다.
 ══════════════════════════════════════════════════════════════ */
-import { EVENT_LIST } from '../../state.js';
+import { EVENT_LIST, STAFF_EXT, currentUser } from '../../state.js';
 
 const EVENT_DEFS = [
   { key: '행사',     group: '행사', desc: '행사 이름 — 영문 메일은 영문 행사명(설정 › 행사 관리)', where: '설정 › 행사 관리' },
@@ -30,6 +30,16 @@ const EVENT_DEFS = [
   { key: '주제',     group: '행사', desc: '대주제 — 행사 탭 «행사 개요»', where: '행사 탭 «행사 개요»' },
   { key: '홈페이지', group: '행사', desc: '행사 홈페이지 주소 — 행사 탭 «행사 개요»', where: '행사 탭 «행사 개요»' },
 ];
+
+/* 대표번호 — 자리 번호가 없는 계정의 {보내는사람전화} */
+export const REP_PHONE = '02-523-8050';
+/* 보내는 사람(내 계정)의 이름·자리 번호. 자리 번호는 settings key='staff_ext'({ 로그인 메일 앞부분: {name,title,ext} }).
+   영문 메일엔 한글 이름을 빼고(서명에 «… Secretariat»만), 전화는 그대로 */
+export function senderVarValues(en){
+  const me = (currentUser && STAFF_EXT[currentUser.local]) || null;
+  const name = (me && me.name) || (currentUser && currentUser.name) || '';
+  return { 보내는사람: en && /[가-힣]/.test(name) ? '' : name, 보내는사람전화: (me && me.ext) || REP_PHONE };
+}
 
 export const MAIL_VARS = {
   conf: [
@@ -76,6 +86,8 @@ export const MAIL_VARS = {
     { key: '담당자', group: '받는 곳', desc: '받는 사람 이름 (없으면 «담당자» / Sir/Madam)' },
     { key: '직함',   group: '받는 곳', desc: '받는 사람 직함 — 마스터DB 직함 (영문 메일은 영문 직함, 없으면 비움)' },
     ...EVENT_DEFS,
+    { key: '보내는사람',     group: '보내는 쪽', desc: '보내는 사람(내 계정) 이름 — 설정 key staff_ext, 없으면 로그인 이름' },
+    { key: '보내는사람전화', group: '보내는 쪽', desc: '보내는 사람 자리 번호(내선) — 설정 key staff_ext, 없으면 대표번호 ' + REP_PHONE },
   ],
   crm: [
     { key: '기업',   group: '받는 곳', desc: '이 기업 이름' },

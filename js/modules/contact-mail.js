@@ -17,7 +17,7 @@ import { saveRound, saveAttempt, saveRoundMember } from '../api/exh-save.js';
 import { sendMail, eventMailFrom } from '../api/mail-send.js';
 import { escapeHtml, escAttr, nowStamp } from '../utils.js';
 import { trackAction } from '../core/audit-log.js';
-import { varPattern, eventVarValues, unknownVars } from '../shared/mail/mail-vars.js';
+import { varPattern, eventVarValues, senderVarValues, unknownVars } from '../shared/mail/mail-vars.js';
 import { varChipsHtml } from '../shared/mail/var-chips.js';
 import { libItems, libItem } from '../shared/mail/mail-templates.js';
 import { looksHtml, cleanHtml, htmlToText } from '../shared/mail/html-body.js';
@@ -78,6 +78,7 @@ function fill(t, m, person, en, html){
   const co = coOf(m.org_id);
   const vars = {
     ...eventVarValues(ev.key, en),   // {행사일}·{장소}·{주최}… 행사 칸(mail-vars.js)
+    ...senderVarValues(en),          // {보내는사람}·{보내는사람전화} — 내 계정(mail-vars.js)
     기업: en ? (co?.nameEn || memberName(m)) : memberName(m),
     담당자: nm || (en ? 'Sir/Madam' : '담당자'),
     직함: nm ? ((en ? person.titleEn : person.title) || '') : '',
