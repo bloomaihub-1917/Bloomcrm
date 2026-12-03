@@ -649,15 +649,16 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
         ${last ? `${atts.slice(0, 2).map((a, i) => `<div class="ct-last">
           <b>${escapeHtml(String(a.at || '').slice(5))}</b> ${escapeHtml(a.by_name || '')} · ${escapeHtml(a.channel || '')}
           <span class="pill ${REACTIONS[a.reaction]?.cls || 'p-gray'}">${escapeHtml(REACTIONS[a.reaction]?.label || a.reaction || '')}</span>
-          ${a.contact_name ? `· ${escapeHtml(a.contact_name)}` : ''} ${a.note ? `<span class="ct-last-n">· ${escapeHtml(a.note)}</span>` : ''}
+          ${a.contact_name ? `· ${escapeHtml(a.contact_name)}` : ''} ${a.note ? `<span class="ct-last-n" title="${escAttr(a.note)}">· ${escapeHtml(a.note)}</span>` : ''}
           ${i === Math.min(atts.length, 2) - 1 ? `<a href="javascript:void(0)" onclick="toggleContactHist('${escAttr(m.id)}')">${histOpen.has(m.id) ? '기록 접기' : `기록 ${atts.length}건`}</a>` : ''}
         </div>`).join('')}` : `<div class="ct-last ct-last-none">연락 전 — 아직 기록이 없어요</div>`}
         ${histOpen.has(m.id) ? hist(m, atts) : ''}
         <div class="ct-meta">
           ${histLine(co)}
           ${co ? `<a href="javascript:void(0)" onclick="toggleContactCoSum('${escAttr(m.id)}')" class="ct-sum-tg">${coSumOpen.has(m.id) ? '▴ 기업 요약 접기' : '▾ 기업 요약'}</a>` : ''}
-          ${pitchBox(m)}
+          ${aiPitch[m.id] ? '' : `<a href="javascript:void(0)" onclick="askContactPitch('${escAttr(m.id)}')">✨ AI 영업 방향</a>`}
         </div>
+        ${pitchBox(m)}
         ${co && coSumOpen.has(m.id) ? coSummary(r, m, co, people) : ''}
         <div class="ct-notes">
           ${calling && !calling.me ? `<div class="ct-note-am">📞 ${escapeHtml(calling.by)} 님이 거는 중 · ${calling.mins ? `${calling.mins}분 전부터` : '방금'}</div>` : ''}
@@ -1161,7 +1162,7 @@ export function setContactMiss(on){ missFil = !!on; showLimit = 150; renderToday
 function pitchBox(m){
   const p = aiPitch[m.id];
   const link = `<a href="javascript:void(0)" onclick="askContactPitch('${escAttr(m.id)}')" style="color:var(--a)">${p && !p.loading ? '↻ 다시 분석' : '✨ AI 영업 방향'}</a>`;
-  if(!p) return `<span class="ct-ai">${link}</span>`;
+  if(!p) return '';   // 처음 «✨ AI 영업 방향» 링크는 카드의 .ct-meta 줄에 있다
   if(p.loading) return `<div style="font-size:var(--fs-11);color:var(--i4);margin-top:4px">✨ 회사를 검색하고 연락 기록을 살펴보는 중… (20~40초)</div>`;
   if(p.error) return `<div style="font-size:var(--fs-11);color:var(--re);margin-top:4px">AI 분석 실패 — ${escapeHtml(p.error)} · ${link}</div>`;
   const row = (k, v) => v ? `<div><b style="color:var(--i2)">${k}</b> ${escapeHtml(v)}</div>` : '';
