@@ -78,6 +78,51 @@ const cleanRow = (b) => {
 };
 const extraLines = (v) => Object.entries(v.extra || {}).map(([k, x]) => `${k}: ${x}`).join('\n');
 
+/* ── 참관·참가 신청서(바이어·참가자 링크) — 행사 홈페이지 visitor.html 폼과 같은 칸·문구·선택지 ──
+   홈페이지(JS 제출, POST /r/<열쇠>/submit)가 보내는 extra 키와 같은 이름·같은 한국어 값으로 저장해
+   접수 목록·확정 때 참가 메모에서 두 길이 똑같이 보인다. 영어 화면이어도 저장값은 한국어다.
+   전시·공연·자문위원 같은 다른 역할 링크는 그대로 둔다(역할로 구분) */
+const VISITOR_ROLES = ['바이어', '참가자'];
+const isVisitor = (role) => VISITOR_ROLES.includes(role);
+const PURPOSES = [
+  { k: 'matching',      ko: '참가 기업과의 비즈니스 상담 및 매칭',  en: 'Business consultation and matching with exhibitors' },
+  { k: 'trend',         ko: '행사 산업 트렌드 및 동향 수집',       en: 'Gathering event industry trends and insights' },
+  { k: 'stage-demo',    ko: '무대 특수효과 및 장비 시연회 관람',    en: 'Watching stage special effects and equipment demonstrations' },
+  { k: 'conference',    ko: '컨퍼런스 및 패널 토크 세션 참석',     en: 'Attending conference and panel talk sessions' },
+  { k: 'collaboration', ko: '신규 거래처 발굴 및 네트워킹',        en: 'Developing new business contacts and networking' },
+  { k: 'other',         ko: '기타',                             en: 'Other' },
+];
+/* 선호분야 — ko 값이 그대로 저장된다 */
+const PREF_FIELDS = [
+  ['대행사', 'Agency'], ['베뉴', 'Venue'], ['교통', 'Transportation'],
+  ['이벤트(특효)장치/장비', 'Event (Special Effects) Equipment'], ['이벤트 부스', 'Event Booths'],
+  ['엔터에이전시(MC/공연)', 'Entertainment Agency (MC/Performance)'], ['부스/무대/구조물', 'Booth/Stage/Structures'],
+  ['LED/LCD디스플레이', 'LED/LCD Display'], ['영상', 'Video'], ['음향', 'Sound'], ['조명', 'Lighting'],
+  ['전기/발전차', 'Electric/Generator Vehicles'], ['행사가구/텐트/렌탈', 'Event Furniture/Tents/Rental'],
+  ['판촉/굿즈', 'Promotional Items/Goods'], ['IT솔루션', 'IT Solutions'], ['프리랜서', 'Freelancer'], ['기타', 'Others'],
+].map(([ko, en]) => ({ ko, en }));
+const V = {
+  ko: { purpose: '주요 참가목적', purposePick: '참관 목적을 선택해주세요', fields: '선호분야', fieldsHint: '(중복 선택 가능)',
+    message: '문의사항 및 기대되는 사항', messagePh: '행사 준비 사무국에 바라는 점이나 문의사항을 자유롭게 기재해 주세요.' },
+  en: { purpose: 'Main Purpose of Visit', purposePick: 'Please select your purpose of visit', fields: 'Fields of Interest', fieldsHint: '(Multiple Selection Allowed)',
+    message: 'Questions or Expectations', messagePh: 'Please feel free to share any questions or expectations with the event organizing office.' },
+};
+/* 폼 제출(urlencoded)의 purpose·pref·message → 선택값. 목록에 없는 값은 버린다 */
+const visitorPick = (b) => {
+  const purpose = PURPOSES.find((p) => p.k === String((b && b.purpose) || ''));
+  const raw = [].concat((b && b.pref) || []).map((x) => String(x));
+  return { purpose: purpose ? purpose.k : '', pref: PREF_FIELDS.filter((f) => raw.includes(f.ko)).map((f) => f.ko),
+    message: clipLong(b && b.message, 2000) };
+};
+/* 선택값 → 홈페이지와 같은 extra 키(참관목적·선호분야·문의사항·신청언어) */
+const visitorExtra = (pick, lang) => cleanExtra({
+  참관목적: (PURPOSES.find((p) => p.k === pick.purpose) || {}).ko, 선호분야: pick.pref, 문의사항: pick.message, 신청언어: lang });
+/* 역할별 필수 칸 — 바이어·참가자는 홈페이지처럼 연락처 필수 */
+const fieldsFor = (role) => FIELDS.map((f) => (isVisitor(role) && f.k === 'phone' ? { ...f, need: true } : f));
+/* 빠진 필수 칸이 있나 — 홈페이지 JSON 제출은 참관목적을 extra에 한국어 글자로 보낸다 */
+const missingFor = (role, v) => fieldsFor(role).some((f) => f.need && !v[f.k])
+  || (isVisitor(role) && !(v.extra && v.extra.참관목적));
+
 const shape = (r) => ({
   token: r.token, path: `/r/${r.token}`, role: r.role || '', title: r.title || '',
   enabled: r.enabled === 'yes', created_at: r.created_at || '', created_by: r.created_by || '',
@@ -375,9 +420,13 @@ const PAGE_CSS = `
   .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:20px; }
   label { display:block; font-size:13px; font-weight:600; margin:14px 0 5px; } label:first-child { margin-top:0; }
   label .req { color:var(--no); margin-left:3px; }
-  input, textarea { width:100%; padding:10px 12px; font:inherit; font-size:16px; border:1px solid var(--line); border-radius:9px; background:#fff; color:var(--ink); }
+  input, textarea, select { width:100%; padding:10px 12px; font:inherit; font-size:16px; border:1px solid var(--line); border-radius:9px; background:#fff; color:var(--ink); }
   textarea { min-height:90px; resize:vertical; }
-  input:focus, textarea:focus { outline:2px solid var(--accent); outline-offset:-1px; }
+  label .hint { font-weight:400; color:var(--dim); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chips .chip { display:inline-flex; align-items:center; gap:5px; margin:0; padding:6px 10px; font-size:13px; font-weight:500; border:1px solid var(--line); border-radius:999px; background:#fff; cursor:pointer; }
+  .chips .chip input { width:auto; margin:0; }
+  input:focus, textarea:focus, select:focus { outline:2px solid var(--accent); outline-offset:-1px; }
   .consent { display:flex; gap:8px; align-items:flex-start; font-weight:400; font-size:13px; color:#374151; margin-top:18px; }
   .consent input { width:auto; margin-top:4px; }
   button { margin-top:20px; width:100%; padding:12px; font:inherit; font-weight:700; color:#fff; background:var(--accent); border:0; border-radius:10px; cursor:pointer; }
@@ -421,17 +470,31 @@ function shell(title, body, lang) {
 <title>${esc(title)}</title><style>${PAGE_CSS}</style></head><body><main>${body}</main></body></html>`;
 }
 
+/* 바이어·참가자 링크에만 붙는 칸 — 참가목적(필수)·선호분야·문의사항 */
+function visitorFields(lang, pick) {
+  const t = V[lang], sel = new Set(pick.pref || []);
+  return `<label for="f-purpose">${esc(t.purpose)}<span class="req">*</span></label>
+    <select id="f-purpose" name="purpose" required>
+      <option value=""${pick.purpose ? '' : ' selected'} disabled>${esc(t.purposePick)}</option>
+      ${PURPOSES.map((p) => `<option value="${p.k}"${pick.purpose === p.k ? ' selected' : ''}>${esc(p[lang])}</option>`).join('')}
+    </select>
+    <label>${esc(t.fields)} <span class="hint">${esc(t.fieldsHint)}</span></label>
+    <div class="chips">${PREF_FIELDS.map((f, i) => `<label class="chip" for="f-pref-${i}"><input type="checkbox" id="f-pref-${i}" name="pref" value="${esc(f.ko)}"${sel.has(f.ko) ? ' checked' : ''}>${esc(f[lang])}</label>`).join('')}</div>
+    <label for="f-message">${esc(t.message)}</label>
+    <textarea id="f-message" name="message" maxlength="2000" placeholder="${esc(t.messagePh)}">${esc(pick.message)}</textarea>`;
+}
+
 function formPage(row, lang, vals = {}, error = '') {
   const t = L[lang];
   const head = `<div class="lang"><a href="?lang=ko" class="${lang === 'ko' ? 'on' : ''}">한국어</a><a href="?lang=en" class="${lang === 'en' ? 'on' : ''}">English</a></div>
     <h1>${esc(row.event_name || '')}</h1>
     <div class="meta">${esc(row.title || t.sub)}${period(row.date_start, row.date_end) ? ' · ' + esc(period(row.date_start, row.date_end)) : ''}${row.location ? ' · ' + esc(row.location) : ''}</div>`;
-  const fields = FIELDS.map((f) => {
+  const fields = fieldsFor(row.role).map((f) => {
     const lab = `<label for="f-${f.k}">${esc(f[lang])}${f.need ? '<span class="req">*</span>' : ''}</label>`;
     const attrs = `id="f-${f.k}" name="${f.k}" maxlength="${f.max}"${f.need ? ' required' : ''}`;
     return lab + (f.area ? `<textarea ${attrs}>${esc(vals[f.k])}</textarea>`
       : `<input ${attrs} type="${f.type || 'text'}" value="${esc(vals[f.k])}" autocomplete="${{ name: 'name', org: 'organization', title: 'organization-title', email: 'email', phone: 'tel', country: 'country-name' }[f.k] || 'off'}">`);
-  }).join('');
+  }).join('') + (isVisitor(row.role) ? visitorFields(lang, vals._pick || {}) : '');
   return shell(row.event_name || t.sub, `${head}<div class="card">
     ${error ? `<div class="err">${esc(error)}</div>` : ''}
     <form method="post" action="?lang=${lang}">
@@ -444,8 +507,13 @@ function formPage(row, lang, vals = {}, error = '') {
 
 /* 접수 완료 — 무엇이 어디로 접수됐는지 보여 준다(나중에 «제대로 냈나» 묻는 일이 줄도록) */
 function donePage(row, v, lang) {
-  const t = L[lang];
-  const sum = FIELDS.filter((f) => v[f.k]).map((f) => `<tr><th>${esc(f[lang])}</th><td>${esc(v[f.k])}</td></tr>`).join('');
+  const t = L[lang], vt = V[lang], pick = v._pick || {};
+  const pur = PURPOSES.find((p) => p.k === pick.purpose);
+  const prefLab = (pick.pref || []).map((ko) => (PREF_FIELDS.find((f) => f.ko === ko) || {})[lang] || ko).join(', ');
+  const sum = fieldsFor(row.role).filter((f) => v[f.k]).map((f) => `<tr><th>${esc(f[lang])}</th><td>${esc(v[f.k])}</td></tr>`).join('')
+    + (pur ? `<tr><th>${esc(vt.purpose)}</th><td>${esc(pur[lang])}</td></tr>` : '')
+    + (prefLab ? `<tr><th>${esc(vt.fields)}</th><td>${esc(prefLab)}</td></tr>` : '')
+    + (pick.message ? `<tr><th>${esc(vt.message)}</th><td>${esc(pick.message)}</td></tr>` : '');
   return shell(t.done, `<div class="card done">
     <div class="tick" aria-hidden="true">✓</div>
     <h1>${esc(t.done)}</h1>
@@ -484,8 +552,11 @@ publicRouter.post('/:token', async (req, res, next) => {
     /* 숨은 칸을 채웠으면 사람이 아니다 — 받은 척만 한다 */
     if (clip(b.website)) return res.type('html').send(donePage(row, {}, lang));
     const v = cleanRow(b);
-    const back = (msg) => res.status(400).type('html').send(formPage(row, lang, v, msg));
-    if (FIELDS.some((f) => f.need && !v[f.k])) return back(t.need);
+    /* 바이어·참가자 링크는 홈페이지 폼과 같은 칸 — 폼 칸(purpose·pref·message)을 홈페이지와 같은 extra로 바꾼다 */
+    const pick = isVisitor(row.role) ? visitorPick(b) : null;
+    if (pick) { const ex = visitorExtra(pick, lang); if (Object.keys(ex).length) v.extra = ex; }
+    const back = (msg) => res.status(400).type('html').send(formPage(row, lang, { ...v, _pick: pick || {} }, msg));
+    if (missingFor(row.role, v)) return back(t.need);
     if (!EMAIL.test(v.email)) return back(t.badMail);
     if (b.consent !== 'yes') return back(t.noConsent);
     try {
@@ -493,7 +564,7 @@ publicRouter.post('/:token', async (req, res, next) => {
       await pool.query('UPDATE register_links SET submits = COALESCE(submits,0) + 1, last_at = $2 WHERE token = $1',
         [row.token, kstStamp(Date.now())]);
     } catch (e) { console.error('[register] 제출 실패:', e.message); return res.status(500).type('html').send(formPage(row, lang, v, t.fail)); }
-    res.type('html').send(donePage(row, v, lang));
+    res.type('html').send(donePage(row, { ...v, _pick: pick || {} }, lang));
   } catch (e) { next(e); }
 });
 
@@ -515,7 +586,7 @@ publicRouter.post('/:token/submit', express.text({ type: '*/*', limit: '40kb' })
     if (!b || typeof b !== 'object') return res.status(400).json({ ok: false, error: 'bad' });
     if (clip(b.website)) return res.json({ ok: true });
     const v = cleanRow(b);
-    if (FIELDS.some((f) => f.need && !v[f.k])) return res.status(400).json({ ok: false, error: 'need' });
+    if (missingFor(row.role, v)) return res.status(400).json({ ok: false, error: 'need' });
     if (!EMAIL.test(v.email)) return res.status(400).json({ ok: false, error: 'email' });
     if (b.consent !== 'yes') return res.status(400).json({ ok: false, error: 'consent' });
     await stage(row.event_id, row.role, row.token, 'link', v);
