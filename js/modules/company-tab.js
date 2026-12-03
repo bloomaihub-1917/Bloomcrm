@@ -30,6 +30,8 @@ import { renderChunked, listKey, moreRow, debounce } from '../shared/chunked-lis
 import {
   currentUser,
   CO_DB,
+  hasLeft,
+  isWalkInOnly,
   contacts,
   participations,
   EVENT_LIST,
@@ -61,6 +63,7 @@ import {
   ROUND_MEMBERS,
   CONTACT_ATTEMPTS,
 } from '../state.js';
+import { fullContacts } from '../domain/rounds.js';
 import { RP, avB, avF } from '../constants.js';
 import { escapeHtml, escAttr, levenshteinDist, phoneMatch, parseSectorScope, sectorKey, countryName, isMobile, td, leftPill, safeUrl, parseLinks, slugifySectorName } from '../utils.js';
 import { postToSheet } from '../api.js';
@@ -609,9 +612,9 @@ function coSearchHit(c, q){
     || (sq && fields.some(v => v && squash(v).includes(sq)))
     || (bq && fields.some(v => v && bare(v).includes(bq)));
 }
-/* «대표만» — 재직 담당자가 0명이고 기업DB 대표 전화·메일은 있는 기업(컨택 카드의 «대표» 줄로 나오는 곳).
+/* «대표만» — 컨택 카드(peopleOf)와 같은 기준으로 담당자가 0명(재직 중이면서 현장 등록만 있는 사람 제외)이고 기업DB 대표 전화·메일은 있는 기업(컨택 카드의 «대표» 줄로 나오는 곳).
    대표 값은 기업 자체 칸만 본다(c.phone·c.email) — 담당자에게서 빌린 값(fbPhone·fbEmail)은 담당자가 있다는 뜻이다 */
-const coRepOnly = (c) => !(c.contacts || []).some(p => !p.left_at) && !!(c.phone || c.email);
+const coRepOnly = (c) => !fullContacts(c).some(p => !hasLeft(p) && !isWalkInOnly(p)) && !!(c.phone || c.email);
 function coFilteredList({ skipCats = false, skipKind = false, skipDomain = false, skipRep = false } = {}){
   let list = CO_DB.filter(c => coSearchHit(c, coUi.coDashQ));
   if(coDomainF && !skipDomain){

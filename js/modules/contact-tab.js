@@ -644,7 +644,7 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
           ${people.length > 1 ? `<div class="ct-sub">받을 사람을 골라요 — 반응 기록과 메일(한꺼번에 보내기 포함)이 이 사람에게 가요</div>` : ''}
           ${noMailRel ? `<div class="ct-sub">담당자 메일이 없어 메일은 대표 메일(${escapeHtml(co.email)})로 가요</div>` : ''}
           ${people.length ? people.map(person).join('')
-            : co && (co.phone || co.email) ? repLine(r, m, co)
+            : co && (co.phone || co.email) ? repLine(r, m, co, !(m.closed_at || goal))
             : `<div class="ct-sub">기업DB에 담당자가 없어요</div>`}
           ${personForm[m.id] === 'rep' ? personFormHtml(m, null, co)
             : personForm[m.id] === 'new' ? personFormHtml(m, null)
@@ -703,13 +703,13 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
    연락처 행은 만들지 않는다(대표는 기업DB orgs.phone·email 그대로, 2026-12-03 A안).
    📞는 담당자 번호처럼 «거는 중»을 켜고(640폭은 «거는 중» 단추가 숨어 이 길뿐), 반응 기록에는 대표번호가 남는다(contact_id 없음).
    ✉는 «이 기업에 메일» 창 — 담당자가 없으면 대표 메일이 체크된 채 열린다(contact-mail.js) */
-function repLine(r, m, co){
+function repLine(r, m, co, canMail = true){
   const tel = String(co.phone || '').trim(), mail = String(co.email || '').trim();
   return `<div class="ct-rep">
     <span class="pill p-blue">대표</span>
     <span class="ct-sub">담당자 이름 모름 · 기업DB 대표 연락처</span>
     ${tel ? `<a href="tel:${escapeHtml(tel.replace(/[^\d+]/g, ''))}" onclick="event.stopPropagation();return markCalling('${escAttr(m.id)}',true)" title="걸면 «거는 중»이 켜져요">📞 ${escapeHtml(tel)}</a>` : ''}
-    ${/@/.test(mail) ? `<a href="javascript:void(0)" onclick="openRoundMail('${escAttr(r.id)}','${escAttr(m.id)}')" title="이 기업에 메일 — 대표 메일이 체크된 채 열려요">✉ ${escapeHtml(mail)}</a>` : ''}
+    ${canMail && /@/.test(mail) ? `<a href="javascript:void(0)" onclick="openRoundMail('${escAttr(r.id)}','${escAttr(m.id)}')" title="이 기업에 메일 — 대표 메일이 체크된 채 열려요">✉ ${escapeHtml(mail)}</a>` : ''}
     <a href="javascript:void(0)" class="ct-sub ct-add" onclick="openPersonForm('${escAttr(m.id)}','rep')">이름 알았어요 → 담당자로</a>
   </div>`;
 }
