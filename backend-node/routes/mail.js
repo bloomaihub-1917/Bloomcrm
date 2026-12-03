@@ -27,6 +27,7 @@ const crypto = require('crypto');
 /* 보낼 메일을 원문으로 먼저 만든다 — 같은 원문을 보내고 보낸메일함에도 넣는다(쪼갤 때 require가 lib/mail/box.js로만 가 «MailComposer is not defined»로 발송이 다 실패했다) */
 const MailComposer = require('nodemailer/lib/mail-composer');
 const { suggestOwners } = require('./mail-suggest');
+const { closedMember, CLOSED_MSG } = require('../lib/mail/closed-member');
 const { parseCandidate, findDuplicate, isPromo } = require('../lib/mail/org-candidate');
 const { contactIdAllocator } = require('../db/contact-ids');
 const { isOurs, domainOf: domOf, domainList, parseForward, forwardOf, forwardCandidates, fmtAddr } = require('./mail-forward');
@@ -255,6 +256,11 @@ router.post('/send', async (req, res) => {
   const part = exhibitor_id ? 'exh' : speaker_id ? 'conf' : null;
   if (eventId && part && await partDone(eventId, part)) {
     return res.status(423).json({ ok: false, error: '진행 완료된 행사라 메일을 보낼 수 없어요' });
+  }
+  /* 끝난 컨택 줄(끝냄·목표 달성)로 가는 발송은 화면을 피해 들어와도 여기서 막는다. 조회가 실패하면 보내지 않는다 */
+  if (round_member_id) {
+    try { if (await closedMember(pool, round_member_id)) return res.status(409).json({ ok: false, done: true, error: CLOSED_MSG }); }
+    catch (e) { return res.status(500).json({ ok: false, error: `끝난 곳인지 확인하지 못해 보내지 않았어요: ${e.message}` }); }
   }
   let sender;
   try { sender = await senderFor(eventId); }

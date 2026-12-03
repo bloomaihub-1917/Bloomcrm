@@ -65,6 +65,9 @@ function peopleTo(m, who){
 const toOf = (rs) => [...new Set(rs.flatMap(r => r.emails))];
 const rcptLabel = (rs) => rs.map(r => r.rep ? `대표 메일 ${r.emails.join(', ')}` : r.emails.join(', ')).join(', ');
 const isTurn = (m) => ['todo', 'again'].includes(memberState(m));
+/* 끝난 줄(끝냄·목표 달성) — 메일 창에서 어떤 방법으로도 고르지도 보내지도 않는다. 서버(routes/mail.js)도 한 번 더 막는다 */
+const isDone = (m) => memberState(m) === 'done';
+const onlyDone = () => !!(cm && cm.only && membersOf(cm.rid).some(x => x.id === cm.only && isDone(x)));
 function addDays(n){
   const d = new Date(); d.setDate(d.getDate() + n);
   const p = (x) => String(x).padStart(2, '0');
@@ -109,19 +112,19 @@ export function openRoundMail(rid, mid, preIds){
   const m = mid && membersOf(rid).find(x => x.id === mid);
   if(m){
     cm.only = m.id;
-    cm.ids = new Set([m.id]);
+    cm.ids = new Set(isDone(m) ? [] : [m.id]);
     const ppl = mailable(m);
     const pid = pickedPersonId(m);
     // 카드에서 고른 담당자 — 메일 있는 담당자가 없으면 대표 메일
     const first = ppl.find(p => p.id === String(pid)) || ppl[0] || repRcpt(m);
-    cm.toIds = new Set(first ? [first.id] : []);
+    cm.toIds = new Set(first && !isDone(m) ? [first.id] : []);
   } else if(Array.isArray(preIds) && preIds.length){
     // 오늘 할 컨택에서 «미연결 n번 이상» 곳을 넘겨받았다 — 그 곳만 골라 둔다
-    cm.ids = new Set(preIds.filter(id => { const x = membersOf(rid).find(y => y.id === id); return x && peopleTo(x, cm.who).length; }));
+    cm.ids = new Set(preIds.filter(id => { const x = membersOf(rid).find(y => y.id === id); return x && !isDone(x) && peopleTo(x, cm.who).length; }));
   } else pickTurn();
   render();
 }
-export function rmTo(id, on){ if(!cm) return; on ? cm.toIds.add(String(id)) : cm.toIds.delete(String(id)); render(); }
+export function rmTo(id, on){ if(!cm || onlyDone()) return; on ? cm.toIds.add(String(id)) : cm.toIds.delete(String(id)); render(); }
 const close = () => { document.getElementById('round-mail')?.remove(); cm = null; };
 function pickTurn(){
   cm.ids = new Set(membersOf(cm.rid).filter(m => isTurn(m) && peopleTo(m, cm.who).length).map(m => m.id));
@@ -176,6 +179,7 @@ function render(){
   const list = cm.only ? membersOf(cm.rid).filter(m => m.id === cm.only)
     : membersOf(cm.rid).slice().sort((a, b) => isTurn(b) - isTurn(a) || memberName(a).localeCompare(memberName(b), 'ko'));
   const picked = list.filter(m => cm.ids.has(m.id));
+  const doneN = list.filter(isDone).length;   // 끝난 곳 — 고를 수 없다
   const opt = (v, cur, l) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`;
   const ST = { todo: '보낼 차례', again: '다시 보낼 차례', wait: '기다림', done: '끝남' };
   let el = document.getElementById('round-mail');
@@ -198,34 +202,35 @@ function render(){
     <div class="rm-main">
       <div class="rm-left">
       ${cm.only && list[0] ? `<div>
+        ${onlyDone() ? '<div style="padding:6px 8px;margin-bottom:6px;border-radius:var(--r);background:var(--i8);font-size:var(--fs-11_5);color:var(--re)">끝난 곳이라 보낼 수 없어요 — 끝냄·목표 달성한 곳은 메일을 보내지 않아요</div>' : ''}
         <div class="mlbl" style="margin:0 0 4px">받는 사람 — 체크한 사람 모두가 한 통의 받는 사람이 돼요</div>
         <div style="border:1px solid var(--i6);border-radius:var(--r);max-height:30vh;overflow:auto">
           ${peopleOf(list[0]).map(p => { const mail = mailOfPerson(p), has = !!mail; return `<label style="display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--i8);font-size:var(--fs-11_5);opacity:${has ? 1 : .5}">
-            <input type="checkbox" ${cm.toIds.has(String(p.id)) ? 'checked' : ''} ${has ? '' : 'disabled'} onchange="rmTo('${escAttr(String(p.id))}',this.checked)">
+            <input type="checkbox" ${cm.toIds.has(String(p.id)) ? 'checked' : ''} ${has && !onlyDone() ? '' : 'disabled'} onchange="rmTo('${escAttr(String(p.id))}',this.checked)">
             <b>${escapeHtml(p.nameKo || p.nameEn || '')}</b><span style="color:var(--i4)">${escapeHtml([p.deptKo, p.titleKo].filter(Boolean).join(' '))}</span>
             <span style="color:var(--i3);margin-left:auto">${has ? escapeHtml(mail) : '메일 없음'}</span></label>`; }).join('')}
           ${(() => { const rp = repRcpt(list[0]); return rp ? `<label style="display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--i8);font-size:var(--fs-11_5)">
-            <input type="checkbox" ${cm.toIds.has(REP) ? 'checked' : ''} onchange="rmTo('${REP}',this.checked)">
+            <input type="checkbox" ${cm.toIds.has(REP) ? 'checked' : ''} ${onlyDone() ? 'disabled' : ''} onchange="rmTo('${REP}',this.checked)">
             <span class="pill p-gray" style="font-size:var(--fs-9_5)">대표 메일</span><span style="color:var(--i4)">기업DB</span>
             <span style="color:var(--i3);margin-left:auto">${escapeHtml(rp.emails.join(', '))}</span></label>`
             : `<div style="padding:6px 8px;font-size:var(--fs-11);color:var(--i4)">기업DB에 대표 메일이 없어요</div>`; })()}
         </div>
       </div>` : `<div>
         <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
-          <div class="mlbl" style="margin:0">받는 곳 ${picked.length}/${list.length}</div>
+          <div class="mlbl" style="margin:0">받는 곳 ${picked.length}/${list.length}</div>${doneN ? `<span class="pill p-gray" style="font-size:var(--fs-9_5)" title="끝냄·목표 달성한 곳은 메일을 보내지 않아요">끝난 곳 ${doneN}곳은 제외됨</span>` : ''}
           <button class="btn" style="font-size:var(--fs-10);margin-left:auto" onclick="rmAll('turn')" title="걸 차례·다시 걸 차례인 곳만">보낼 차례만</button>
           <button class="btn" style="font-size:var(--fs-10)" onclick="rmAll('miss')" title="부재중·번호 오류·반송이 차수에 정한 횟수 이상 이어진 곳 — 전화로 안 닿는 곳">미연결만</button>
           <button class="btn" style="font-size:var(--fs-10)" onclick="rmAll(true)">전체</button>
           <button class="btn" style="font-size:var(--fs-10)" onclick="rmAll(false)">해제</button>
         </div>
         <div style="border:1px solid var(--i6);border-radius:var(--r);max-height:30vh;overflow:auto">
-          ${list.map(m => { const ps = peopleTo(m, cm.who); const st = memberState(m); return `<label style="display:flex;gap:6px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--i8);font-size:var(--fs-11_5);opacity:${ps.length ? 1 : .5}">
-            <input type="checkbox" ${cm.ids.has(m.id) ? 'checked' : ''} ${ps.length ? '' : 'disabled'} onchange="rmPick('${escAttr(m.id)}',this.checked)">
+          ${list.map(m => { const ps = peopleTo(m, cm.who); const st = memberState(m); return `<label style="display:flex;gap:6px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--i8);font-size:var(--fs-11_5);opacity:${ps.length && st !== 'done' ? 1 : .5}">
+            <input type="checkbox" ${cm.ids.has(m.id) ? 'checked' : ''} ${ps.length && st !== 'done' ? '' : 'disabled'} onchange="rmPick('${escAttr(m.id)}',this.checked)">
             <b style="flex:0 0 auto">${escapeHtml(memberName(m))}</b>
             <span class="pill p-gray" style="font-size:var(--fs-9_5)">${enOf(m) ? 'EN' : 'KO'}</span>
             <span class="pill ${isTurn(m) ? 'p-blue' : 'p-gray'}" style="font-size:var(--fs-9_5)">${ST[st]}</span>
             ${ps[0]?.rep ? '<span class="pill p-gray" style="font-size:var(--fs-9_5)" title="메일 있는 담당자가 없어 기업DB 대표 메일로 보내요">대표 메일</span>' : ''}
-            <span style="color:var(--i4);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${ps.length ? escapeHtml(toOf(ps).join(', ')) : '메일 없음 — 담당자·대표 메일 모두 없어요'}</span>
+            <span style="color:var(--i4);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${st === 'done' ? '끝난 곳 — 보내지 않아요' : ps.length ? escapeHtml(toOf(ps).join(', ')) : '메일 없음 — 담당자·대표 메일 모두 없어요'}</span>
           </label>`; }).join('') || '<div style="padding:12px;font-size:var(--fs-11_5);color:var(--i4)">명단이 비어 있어요</div>'}
         </div>
       </div>`}
@@ -271,7 +276,7 @@ export function rmSet(k, v){
   if(k === 'who') membersOf(cm.rid).forEach(m => { if(!peopleTo(m, v).length) cm.ids.delete(m.id); });
   render();
 }
-export function rmPick(id, on){ if(!cm) return; on ? cm.ids.add(id) : cm.ids.delete(id); render(); }
+export function rmPick(id, on){ if(!cm) return; if(on && membersOf(cm.rid).some(x => x.id === id && isDone(x))) return; on ? cm.ids.add(id) : cm.ids.delete(id); render(); }
 export function rmAll(on){
   if(!cm) return;
   if(on === 'turn') pickTurn();
@@ -281,7 +286,7 @@ export function rmAll(on){
     const streak = (m) => { let n = 0; for(const a of attemptsOf(m.id)){ if(['noanswer', 'wrongnum', 'bounce'].includes(a.reaction)) n++; else break; } return n; };
     cm.ids = new Set(membersOf(cm.rid).filter(m => memberState(m) !== 'done' && streak(m) >= lim && peopleTo(m, cm.who).length).map(m => m.id));
   }
-  else cm.ids = new Set(on ? membersOf(cm.rid).filter(m => peopleTo(m, cm.who).length).map(m => m.id) : []);
+  else cm.ids = new Set(on ? membersOf(cm.rid).filter(m => !isDone(m) && peopleTo(m, cm.who).length).map(m => m.id) : []);
   render();
 }
 // 문구는 다시 그리지 않고 담아만 둔다 — 그리면 입력 중인 칸이 초기화된다
@@ -346,8 +351,8 @@ export async function sendRoundMail(){
   if(!cm || cm.sending) return;
   const r = roundById(cm.rid);
   const msg = (t, ok) => { const m = document.getElementById('rm-msg'); if(m){ m.style.color = ok ? 'var(--g)' : 'var(--re)'; m.textContent = t; } };
-  const list = membersOf(cm.rid).filter(m => cm.ids.has(m.id));
-  if(!list.length){ msg('받을 곳을 골라주세요.'); return; }
+  const list = membersOf(cm.rid).filter(m => cm.ids.has(m.id) && !isDone(m));   // 끝난 줄은 어떤 경로로 들어와도 뺀다
+  if(!list.length){ msg(onlyDone() ? '끝난 곳이라 보낼 수 없어요.' : '받을 곳을 골라주세요.'); return; }
   const needEn = list.some(m => enOf(m)), needKo = list.some(m => !enOf(m));
   if((needKo && !cm.tpl.subject_ko.trim() && !cm.tpl.body_ko.trim()) || (needEn && !cm.tpl.subject_en.trim() && !cm.tpl.body_en.trim())){
     msg(`${needKo && needEn ? '국문·영문' : needEn ? '영문' : '국문'} 문구를 채워주세요.`); return;
