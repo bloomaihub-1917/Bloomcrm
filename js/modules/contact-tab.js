@@ -938,8 +938,9 @@ function personFormHtml(m, p, rep = null){
     ${p ? `<div style="width:100%;font-size:var(--fs-11);font-weight:600">${escapeHtml(p.nameKo || p.nameEn || '')} 고치기</div>`
         : f('name', '이름', '', '홍길동 / John Kim', 110)}
     ${f('dept', '부서', p?.deptKo, '사업개발팀', 100)}${f('title', '직위', p?.titleKo, '팀장', 80)}
-    ${f('phone1', '전화', p ? p.phone1 : rep?.phone, '010-0000-0000')}${f('phone2', '다른 번호', p?.phone2, '02-000-0000')}
+    ${f('phone1', '전화', p ? p.phone1 : '', rep?.phone ? `대표 ${rep.phone}` : '010-0000-0000')}${f('phone2', '다른 번호', p?.phone2, '02-000-0000')}
     ${f('email', '메일', p?.email1, 'name@company.com', 170)}
+    ${rep?.phone ? `<div style="width:100%;font-size:var(--fs-10_5);color:var(--i3)">전화 칸은 비워 둬요 — 대표번호(${escapeHtml(rep.phone)})는 기업DB에 그대로 있어요. 이 사람 직통·휴대폰을 알 때만 적으세요</div>` : ''}
     ${rep?.email ? `<label style="width:100%;font-size:var(--fs-10_5);color:var(--i3)"><input type="checkbox" id="pf-usemail-${escAttr(m.id)}"> 대표 메일(${escapeHtml(rep.email)})을 이 사람 메일로 쓰기 — 공용 주소(info@ 등)면 켜지 마세요. 기업DB 대표 연락처는 그대로 남아요</label>` : ''}
     <button class="btn bs bp" onclick="savePersonForm('${escAttr(m.id)}','${escAttr(k)}')">${p ? '저장' : rep ? '담당자로 바꾸기' : '추가'}</button>
     <button class="btn bs" onclick="openPersonForm('${escAttr(m.id)}','')">닫기</button>
