@@ -141,20 +141,21 @@ function render(){
     el.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px';
     document.body.appendChild(el);
   }
-  el.innerHTML = `<div style="background:var(--W);border-radius:var(--rd-12);width:min(1800px,100%);max-height:92vh;overflow:auto;padding:16px 18px">
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+  el.innerHTML = `<div class="rm-win">
+    <div class="rm-h">
       <div style="font-size:var(--fs-14);font-weight:700">메일 보내기 — ${cm.only && list[0] ? `${escapeHtml(memberName(list[0]))} <span style="font-weight:400;color:var(--i4)">· ${escapeHtml(r.name)}</span>` : escapeHtml(r.name)}</div>
       <span style="font-size:var(--fs-11);color:var(--i4)">${cm.only ? '이 기업에 한 통 — 컨택 기록에 «DM · 보냄»으로 남깁니다' : '기업마다 한 통씩 따로 보내고 그 기업 컨택 기록에 «DM · 보냄»으로 남깁니다'}</span>
       <button class="drcls" style="margin-left:auto" onclick="closeRoundMail()">✕</button>
     </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
+    <div class="rm-opts">
       <div><div class="mlbl">언어</div><select class="fi" onchange="rmSet('lang',this.value)">${opt('auto', cm.lang, '기업별 자동 (해외는 영문)')}${opt('ko', cm.lang, '모두 국문')}${opt('en', cm.lang, '모두 영문')}</select></div>
       ${cm.only ? '<div></div>' : `<div><div class="mlbl">받는 사람</div><select class="fi" onchange="rmSet('who',this.value)">${opt('one', cm.who, '한 명 (카드에서 고른 받을 사람)')}${opt('all', cm.who, '메일 있는 담당자 모두')}</select></div>`}
     </div>
-    <div style="display:grid;grid-template-columns:minmax(0,.7fr) minmax(0,.9fr) minmax(0,2.4fr);gap:14px">
+    <div class="rm-main">
+      <div class="rm-left">
       ${cm.only && list[0] ? `<div>
         <div class="mlbl" style="margin:0 0 4px">받는 사람 — 체크한 사람 모두가 한 통의 받는 사람이 돼요</div>
-        <div style="border:1px solid var(--i6);border-radius:var(--r);max-height:360px;overflow:auto">
+        <div style="border:1px solid var(--i6);border-radius:var(--r);max-height:30vh;overflow:auto">
           ${peopleOf(list[0]).map(p => { const mail = mailOfPerson(p), has = !!mail; return `<label style="display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--i8);font-size:var(--fs-11_5);opacity:${has ? 1 : .5}">
             <input type="checkbox" ${cm.toIds.has(String(p.id)) ? 'checked' : ''} ${has ? '' : 'disabled'} onchange="rmTo('${escAttr(String(p.id))}',this.checked)">
             <b>${escapeHtml(p.nameKo || p.nameEn || '')}</b><span style="color:var(--i4)">${escapeHtml([p.deptKo, p.titleKo].filter(Boolean).join(' '))}</span>
@@ -173,7 +174,7 @@ function render(){
           <button class="btn" style="font-size:var(--fs-10)" onclick="rmAll(true)">전체</button>
           <button class="btn" style="font-size:var(--fs-10)" onclick="rmAll(false)">해제</button>
         </div>
-        <div style="border:1px solid var(--i6);border-radius:var(--r);max-height:360px;overflow:auto">
+        <div style="border:1px solid var(--i6);border-radius:var(--r);max-height:30vh;overflow:auto">
           ${list.map(m => { const ps = peopleTo(m, cm.who); const st = memberState(m); return `<label style="display:flex;gap:6px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--i8);font-size:var(--fs-11_5);opacity:${ps.length ? 1 : .5}">
             <input type="checkbox" ${cm.ids.has(m.id) ? 'checked' : ''} ${ps.length ? '' : 'disabled'} onchange="rmPick('${escAttr(m.id)}',this.checked)">
             <b style="flex:0 0 auto">${escapeHtml(memberName(m))}</b>
@@ -197,21 +198,22 @@ function render(){
             onclick="openMailTemplates('contact','${escAttr(r.event_id || '')}')">양식 보관함</button></div>`; })()}
         <details${cm.lang !== 'en' ? ' open' : ''}><summary style="cursor:pointer;font-size:var(--fs-11_5);font-weight:700;margin-bottom:4px">국문 문구</summary>
           <input class="fi" style="font-size:var(--fs-11_5);margin-bottom:4px" placeholder="[{행사}] 비즈니스 상담회 주선신청 안내" value="${escapeHtml(cm.tpl.subject_ko)}" oninput="rmTpl('subject_ko',this.value)">
-          <textarea class="fi" rows="7" style="font-size:var(--fs-11_5);width:100%" placeholder="{기업} {담당자}님, 안녕하세요." oninput="rmTpl('body_ko',this.value)">${escapeHtml(cm.tpl.body_ko)}</textarea></details>
+          <textarea class="fi" rows="5" style="font-size:var(--fs-11_5);width:100%" placeholder="{기업} {담당자}님, 안녕하세요." oninput="rmTpl('body_ko',this.value)">${escapeHtml(cm.tpl.body_ko)}</textarea></details>
         <details${cm.lang === 'en' ? ' open' : ''} style="margin-top:6px"><summary style="cursor:pointer;font-size:var(--fs-11_5);font-weight:700;margin-bottom:4px">영문 문구</summary>
           <input class="fi" style="font-size:var(--fs-11_5);margin-bottom:4px" value="${escapeHtml(cm.tpl.subject_en)}" oninput="rmTpl('subject_en',this.value)">
-          <textarea class="fi" rows="7" style="font-size:var(--fs-11_5);width:100%" placeholder="Dear {담당자}," oninput="rmTpl('body_en',this.value)">${escapeHtml(cm.tpl.body_en)}</textarea></details>
+          <textarea class="fi" rows="5" style="font-size:var(--fs-11_5);width:100%" placeholder="Dear {담당자}," oninput="rmTpl('body_en',this.value)">${escapeHtml(cm.tpl.body_en)}</textarea></details>
         ${varChipsHtml('contact', { ev: r.event_id })}
         <div style="font-size:var(--fs-10_5);color:var(--i4);margin-top:4px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <span>칸은 기업마다 채워집니다. 본문을 &lt;table&gt; 같은 태그로 시작하면 HTML로 보내요(<a href="https://github.com/bloomaihub-1917/Bloomcrm/blob/master/docs/html-mail-guide.md" target="_blank" rel="noopener" style="color:var(--a)">작성 가이드</a>).</span>
           <a href="javascript:void(0)" onclick="saveRoundMailTpl()" style="color:var(--a)">이 문구를 차수 양식으로 저장</a>
           <span id="rm-saved" style="color:var(--g)"></span></div>
       </div>
-      <div style="min-width:0">
-        ${prev ? `<div style="padding:9px 11px;background:var(--i8);border:1px solid var(--i6);border-radius:var(--rd-7);font-size:var(--fs-11_5);white-space:pre-wrap;line-height:1.55;height:calc(92vh - 150px);overflow:auto"><div style="font-size:var(--fs-10);color:var(--i4);margin-bottom:4px">미리보기 — ${escapeHtml(memberName(sample))}</div><b>${escapeHtml(prev.s)}</b>${prev.b.html ? `<div class="rm-pvhtml" style="white-space:normal;background:#fff;padding:6px;margin-top:8px;overflow:hidden;border-radius:var(--rs)"><div style="font-size:var(--fs-10);color:var(--i4);margin-bottom:4px">HTML로 보냄</div><iframe class="rm-pvframe" title="HTML 메일 미리보기" style="display:block;border:0;background:#fff;transform-origin:0 0" srcdoc="${escapeHtml(`<!doctype html><meta charset=utf-8><style>html,body{margin:0;background:#fff}</style>${prev.b.html}`)}"></iframe></div>` : `\n\n${escapeHtml(prev.b.text)}`}</div>` : ''}
+      </div>
+      <div class="rm-right">
+        ${prev ? `<div class="rm-pv"><div style="font-size:var(--fs-10);color:var(--i4);margin-bottom:4px">미리보기 — ${escapeHtml(memberName(sample))}</div><b>${escapeHtml(prev.s)}</b>${prev.b.html ? `<div class="rm-pvhtml" style="white-space:normal;background:#fff;padding:6px;margin-top:8px;overflow:hidden;border-radius:var(--rs)"><div style="font-size:var(--fs-10);color:var(--i4);margin-bottom:4px">HTML로 보냄</div><iframe class="rm-pvframe" title="HTML 메일 미리보기" style="display:block;border:0;background:#fff;transform-origin:0 0" srcdoc="${escapeHtml(`<!doctype html><meta charset=utf-8><style>html,body{margin:0;background:#fff}</style>${prev.b.html}`)}"></iframe></div>` : `\n\n${escapeHtml(prev.b.text)}`}</div>` : ''}
       </div>
     </div>
-    <div style="display:flex;gap:8px;align-items:center;margin-top:12px">
+    <div class="rm-f">
       <button class="btn bp" onclick="sendRoundMail()" ${picked.length && !cm.sending ? '' : 'disabled'}>${cm.only ? '보내기' : `${picked.length}곳에 보내기`}</button>
       <span id="rm-msg" style="font-size:var(--fs-11);color:var(--i4)"></span>
     </div>

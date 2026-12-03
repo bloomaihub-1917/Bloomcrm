@@ -871,3 +871,21 @@ tr.row-sel{background:var(--ad)}
 .g2b-ul{font-size:var(--fs-11);color:var(--i2);line-height:1.8;padding-left:18px;margin:4px 0 0}
 .g2b-tag{font-size:var(--fs-10_5);color:var(--i4)}
 #g2b-out .stat-grid{margin-top:var(--gap-sec)}
+/* 컨택 «메일 보내기» 창(contact-mail.js) — 창 높이를 고정하고 왼쪽(받는 사람·문구)·오른쪽(미리보기)으로 나눈다.
+   창 자체는 스크롤하지 않고, 왼쪽이 길면 왼쪽만·미리보기는 안쪽에서만 넘긴다. 좁은 화면은 한 칸 */
+.rm-win{display:flex;flex-direction:column;gap:var(--gap-sec);box-sizing:border-box;width:min(1800px,100%);height:min(92vh,60rem);padding:var(--pad-x);
+  background:var(--W);border-radius:var(--rd-12);overflow:hidden}
+.rm-h{display:flex;align-items:center;gap:8px}
+.rm-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,28rem));gap:8px}
+.rm-main{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:minmax(0,36rem) minmax(0,1fr);gap:var(--pad-x)}
+.rm-left{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:var(--gap-sec)}
+.rm-right{min-height:0;min-width:0;display:flex}
+.rm-pv{flex:1 1 auto;min-width:0;overflow:auto;padding:9px 11px;box-sizing:border-box;background:var(--i8);border:1px solid var(--i6);border-radius:var(--rd-7);
+  font-size:var(--fs-11_5);white-space:pre-wrap;line-height:1.55}
+.rm-f{flex:0 0 auto;display:flex;align-items:center;gap:8px}
+@media (max-width:900px){
+  .rm-main{display:block;overflow:auto}
+  .rm-left{overflow:visible;margin-bottom:var(--gap-sec)}
+  .rm-pv{min-height:14rem}
+  .rm-right{display:block}
+}
