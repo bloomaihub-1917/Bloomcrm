@@ -4,12 +4,14 @@
    칸: {기업} {담당자} {직함} + 맺음말 {보내는사람}(내 이름)·{보내는사람전화}(내 자리 번호, 없으면 대표번호) —
    직원 자리 번호는 settings key='staff_ext'(db/oneoff/staff-ext-1203.js).
    id가 정해져 있어 다시 돌려도 겹치지 않는다(이미 있으면 건너뜀). 기존 양식은 건드리지 않는다.
-   저장 전 보관함 전체를 db/oneoff/mail-library-evk-exh-forms-1203-backup-<시각>.json 으로 백업(커밋 안 함).
+   저장 전 보관함 전체를 db/backups/mail-library-evk-exh-forms-1203-backup-<시각>.json 으로 백업(커밋 안 함).
    node db/oneoff/mail-library-evk-exh-forms-1203.js [--apply]   (기본 시험 실행 — 저장 안 함, 미리보기 JSON만 씀) */
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 const pool = require('../pool');
+const BK = path.join(__dirname, '..', 'backups');   // db/backups/ — .gitignore 대상(커밋 안 함)
+fs.mkdirSync(BK, { recursive: true });
 
 const APPLY = process.argv.includes('--apply');
 const kst = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
@@ -54,7 +56,7 @@ const NEW = [
     const { rows } = await client.query("SELECT value FROM settings WHERE key = 'mail_library'" + (APPLY ? ' FOR UPDATE' : ''));
     if (!rows.length) throw new Error("settings 'mail_library' 없음");
     const list = JSON.parse(rows[0].value || '[]');
-    if (APPLY) { const bak = path.join(__dirname, `mail-library-evk-exh-forms-1203-backup-${Date.now()}.json`); fs.writeFileSync(bak, rows[0].value); console.log('백업:', bak); }
+    if (APPLY) { const bak = path.join(BK, `mail-library-evk-exh-forms-1203-backup-${Date.now()}.json`); fs.writeFileSync(bak, rows[0].value); console.log('백업:', bak); }
     const at = kst();
     for (const it of NEW) {
       if (list.some((x) => x.id === it.id)) { console.log('건너뜀(이미 있음):', it.name); continue; }
@@ -65,7 +67,7 @@ const NEW = [
       await client.query("UPDATE settings SET value = $1 WHERE key = 'mail_library'", [JSON.stringify(list)]);
       await client.query('COMMIT'); console.log('저장했어요. 보관함 양식 수:', list.length);
     } else {
-      fs.writeFileSync(path.join(__dirname, 'mail-library-evk-exh-forms-1203-preview.json'), JSON.stringify(NEW, null, 1));
+      fs.writeFileSync(path.join(BK, 'mail-library-evk-exh-forms-1203-preview.json'), JSON.stringify(NEW, null, 1));
       await client.query('ROLLBACK'); console.log('시험 실행 — 저장 안 함 (--apply). 보관함 양식 수(저장 시):', list.length);
     }
   } catch (e) { await client.query('ROLLBACK'); console.error(e.message); process.exitCode = 1; } finally { client.release(); process.exit(); }
