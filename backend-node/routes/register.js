@@ -563,7 +563,7 @@ publicRouter.post('/:token', async (req, res, next) => {
       await stage(row.event_id, row.role, row.token, 'link', v);
       await pool.query('UPDATE register_links SET submits = COALESCE(submits,0) + 1, last_at = $2 WHERE token = $1',
         [row.token, kstStamp(Date.now())]);
-    } catch (e) { console.error('[register] 제출 실패:', e.message); return res.status(500).type('html').send(formPage(row, lang, v, t.fail)); }
+    } catch (e) { console.error('[register] 제출 실패:', e.message); return res.status(500).type('html').send(formPage(row, lang, { ...v, _pick: pick || {} }, t.fail)); }
     res.type('html').send(donePage(row, { ...v, _pick: pick || {} }, lang));
   } catch (e) { next(e); }
 });
