@@ -1843,6 +1843,19 @@ export function sendRoundInfo(){
   /* 기업이 이미 다 들어 있어도 사람을 골라 보냈으면 영업 DB는 켤 수 있다 */
   if(b){ b.textContent = keys.length ? `${keys.length}곳 넣기` : '영업 DB만 켜기'; b.disabled = !keys.length && !sendCos.people; }
 }
+const SEND_CONFIRM_AT = 200;   // 이만큼 넘게 한 번에 넣으면 묻는다
+function sendConfirm(cos, r){
+  if(!cos.length || !r) return true;
+  const lines = [];
+  if(cos.length >= SEND_CONFIRM_AT) lines.push(`• ${cos.length}곳을 한 번에 넣어요.`);
+  if(r.sector){
+    const k = sectorKey(r.sector);
+    const off = cos.filter(c => !coSecs(c).some(s => s && sectorKey(s) === k)).length;
+    if(off) lines.push(`• 그중 ${off}곳은 분야가 «${r.sector}»이(가) 아니에요.`);
+  }
+  if(!lines.length) return true;
+  return confirm(`«${evLabel(r.event_id)} · ${r.name}» 명단에 넣기 전에 확인해 주세요.\n\n${lines.join('\n')}\n\n이 기업들의 담당자도 그 행사의 영업 DB로 켜져요. 그대로 넣을까요?`);
+}
 export async function sendCommit(){
   const cos = sendFresh().keys.map(coOf).filter(Boolean);
   let rid = document.getElementById('rs-round')?.value;
@@ -1861,6 +1874,9 @@ export async function sendCommit(){
     trackAction('add', '컨택 차수 만듦', name, `${escapeHtml(evLabel(evKey))} — 차수 «${escapeHtml(name)}» 만듦 (${escapeHtml(ch)})`);
     rid = r.id;
   }
+  /* 한 번 더 묻기 — 12-02 기업DB 전체(2,373곳)가 필터 없이 판촉 차수에 들어갔다.
+     창이 마지막에 보던 차수를 미리 골라 두니, 많이 보내거나 분야가 차수와 안 맞으면 확인한다. */
+  if(!sendConfirm(cos, roundById(rid))) return;
   const people = sendCos.people;
   if(!cos.length){
     if(!people) return;
