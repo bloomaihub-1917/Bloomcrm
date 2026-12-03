@@ -609,7 +609,10 @@ function coSearchHit(c, q){
     || (sq && fields.some(v => v && squash(v).includes(sq)))
     || (bq && fields.some(v => v && bare(v).includes(bq)));
 }
-function coFilteredList({ skipCats = false, skipKind = false, skipDomain = false } = {}){
+/* «대표만» — 재직 담당자가 0명이고 기업DB 대표 전화·메일은 있는 기업(컨택 카드의 «대표» 줄로 나오는 곳).
+   대표 값은 기업 자체 칸만 본다(c.phone·c.email) — 담당자에게서 빌린 값(fbPhone·fbEmail)은 담당자가 있다는 뜻이다 */
+const coRepOnly = (c) => !(c.contacts || []).some(p => !p.left_at) && !!(c.phone || c.email);
+function coFilteredList({ skipCats = false, skipKind = false, skipDomain = false, skipRep = false } = {}){
   let list = CO_DB.filter(c => coSearchHit(c, coUi.coDashQ));
   if(coDomainF && !skipDomain){
     const names = coDomainNameSet();
@@ -623,6 +626,7 @@ function coFilteredList({ skipCats = false, skipKind = false, skipDomain = false
   if(coCountryF) list = list.filter(c => companyCountryGroup(c) === coCountryF);
   if(!skipKind && coUi.coKindF) list = list.filter(c => c.kind === coUi.coKindF);
   if(coUi.coAi) list = list.filter(c => coAiMatches(c, coUi.coAi.plan));
+  if(!skipRep && coUi.coRepF) list = list.filter(coRepOnly);
   return list;
 }
 
@@ -654,6 +658,13 @@ export function setCoKindValue(k){
   renderCoList();
 }
 
+/* «대표만» 칩 — 켜면 대표 전화·메일만 있는 기업만 보인다(담당자 칸의 «대표만» 배지와 같은 기준) */
+export function toggleCoRepOnly(){
+  coUi.coRepF = !coUi.coRepF;
+  if(document.getElementById('cdt')?.style.display !== 'none') showCoFilteredList();
+  renderCoList();
+}
+
 function renderCoKindBar(n){
   const el = document.getElementById('co-kind-bar');
   if(!el) return;
@@ -670,6 +681,7 @@ function renderCoKindBar(n){
     .map(d => ({ ...d, cnt: domCnt(d.id) })).filter(d => d.cnt || coDomainF === d.id);
   const kindCnt = {};
   coFilteredList({ skipKind: true }).forEach(c => { if(c.kind) kindCnt[c.kind] = (kindCnt[c.kind] || 0) + 1; });
+  const repCnt = coFilteredList({ skipRep: true }).filter(coRepOnly).length;
   el.innerHTML = `
     <div class="seg">
       <button class="seg-b${!coDomainF ? ' on' : ''}" onclick="setCoDomainOnly(null)">전체 ${rest.length}</button>
@@ -685,6 +697,8 @@ function renderCoKindBar(n){
       ${ORG_KINDS.filter(k => kindCnt[k.key] || coUi.coKindF === k.key).map(k => `<option value="${escAttr(k.key)}"${coUi.coKindF === k.key ? ' selected' : ''}>${escapeHtml(k.label)} ${kindCnt[k.key] || 0}</option>`).join('')}
     </select>
     ${coCountryF ? `<span class="pill p-gray" style="font-size:var(--fs-10)">${{domestic:'국내',overseas:'해외',unknown:'미확인'}[coCountryF]}</span>` : ''}
+    ${repCnt || coUi.coRepF ? `<div class="seg"><button class="seg-b${coUi.coRepF ? ' on' : ''}" onclick="toggleCoRepOnly()"
+      title="담당자 0명 · 기업DB 대표 전화·메일만 있는 기업만 보기">☎ 대표만 ${repCnt}</button></div>` : ''}
     <span class="db-ct">${n}개 기업</span>
     ${n ? `<button class="btn bs" style="font-size:var(--fs-11);padding:3px 8px" onclick="coSendToRound()"
       title="지금 걸러 본 기업들을 컨택 차수의 명단에 넣습니다">컨택 명단에 넣기</button>
@@ -961,7 +975,8 @@ function coTableCell(key, c, i){
         ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${escapeHtml(site.url)}</a>`
         : (c.website ? escapeHtml(c.website) : dash);
     }
-    case 'people':  return num((c.contacts || []).filter(p => !p.left_at).length, '명');
+    case 'people':  return coRepOnly(c) ? '<span class="pill p-blue" style="font-size:var(--fs-10)" title="담당자 없음 — 기업DB 대표 전화·메일만 있어요">대표만</span>'
+      : num((c.contacts || []).filter(p => !p.left_at).length, '명');
     case 'events':  return num(c.events.length, '회');
     default: return dash;
   }
@@ -1128,6 +1143,7 @@ window.openCoSearch = openCoSearch;
 window.setCoSort = setCoSort;
 window.setCoKind = setCoKind;
 window.setCoKindValue = setCoKindValue;
+window.toggleCoRepOnly = toggleCoRepOnly;
 window.openAddOrgModal = openAddOrgModal;
 window.onAddOrgDomainChange = onAddOrgDomainChange;
 window.closeAddOrgModal = closeAddOrgModal;

@@ -11,6 +11,7 @@ export const coUi = {
   coAi: null,   // { q, plan }
   coAiMsg: '',
   coKindF: '',
+  coRepF: false,   // «대표만» — 연락처 0명 · 대표 전화/메일만 있는 기업
   coDashScroll: null,
   coDashQ: '',
   pdfjsReady: null,
