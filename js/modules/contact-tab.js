@@ -37,6 +37,7 @@ import { buildCoDB } from '../domain/co-db.js';
 import { markSalesTargets } from '../domain/sales-targets.js';
 import { ensureOrgsForNames, orgIdForName } from '../domain/orgs.js';
 import { aiContactPitch } from '../api/ai.js';
+import { upsertContact } from '../api/contacts.js';   // 연락처 한 길(서버 contactUpserter) — «담당자로 바꾸기»
 
 /* ── 반응 — 채널마다 누를 수 있는 것이 다르다. next: 다음 연락까지 며칠(0=곧바로),
    close: 이 반응이면 끝낸다. more: 카드에 크게 두지 않고 «⋯» 메뉴에 둔다(드문 반응).
@@ -643,9 +644,11 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
           ${people.length > 1 ? `<div class="ct-sub">받을 사람을 골라요 — 반응 기록과 메일(한꺼번에 보내기 포함)이 이 사람에게 가요</div>` : ''}
           ${noMailRel ? `<div class="ct-sub">담당자 메일이 없어 메일은 대표 메일(${escapeHtml(co.email)})로 가요</div>` : ''}
           ${people.length ? people.map(person).join('')
-            : `<div class="ct-sub">기업DB에 담당자가 없어요${co?.phone ? ` · 대표번호 <a href="tel:${escapeHtml(String(co.phone).replace(/[^\d+]/g, ''))}">${escapeHtml(co.phone)}</a>` : ''}${co?.email ? ` · 대표 메일 ${escapeHtml(co.email)}` : ''}</div>`}
-          ${personForm[m.id] === 'new' ? personFormHtml(m, null)
-            : String(m.org_id).startsWith('name:') ? ''
+            : co && (co.phone || co.email) ? repLine(r, m, co, !(m.closed_at || goal))
+            : `<div class="ct-sub">기업DB에 담당자가 없어요</div>`}
+          ${personForm[m.id] === 'rep' ? personFormHtml(m, null, co)
+            : personForm[m.id] === 'new' ? personFormHtml(m, null)
+            : String(m.org_id).startsWith('name:') || (!people.length && co && (co.phone || co.email)) ? ''
             : `<a href="javascript:void(0)" class="ct-sub ct-add" onclick="openPersonForm('${escAttr(m.id)}','new')">+ 담당자 추가</a>`}
         </div>
         ${last ? `${atts.slice(0, 2).map((a, i) => `<div class="ct-last">
@@ -693,6 +696,21 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
       </div>
     </div>
     ${editOpen.has(m.id) ? editForm(m) : ''}
+  </div>`;
+}
+
+/* 담당자가 없거나 모두 퇴사한 곳 — 기업DB 대표 전화·메일을 «대표» 받는 곳으로 보여 준다.
+   연락처 행은 만들지 않는다(대표는 기업DB orgs.phone·email 그대로, 2026-12-03 A안).
+   📞는 담당자 번호처럼 «거는 중»을 켜고(640폭은 «거는 중» 단추가 숨어 이 길뿐), 반응 기록에는 대표번호가 남는다(contact_id 없음).
+   ✉는 «이 기업에 메일» 창 — 담당자가 없으면 대표 메일이 체크된 채 열린다(contact-mail.js) */
+function repLine(r, m, co, canMail = true){
+  const tel = String(co.phone || '').trim(), mail = String(co.email || '').trim();
+  return `<div class="ct-rep">
+    <span class="pill p-blue">대표</span>
+    <span class="ct-sub">담당자 이름 모름 · 기업DB 대표 연락처</span>
+    ${tel ? `<a href="tel:${escapeHtml(tel.replace(/[^\d+]/g, ''))}" onclick="event.stopPropagation();return markCalling('${escAttr(m.id)}',true)" title="걸면 «거는 중»이 켜져요">📞 ${escapeHtml(tel)}</a>` : ''}
+    ${canMail && /@/.test(mail) ? `<a href="javascript:void(0)" onclick="openRoundMail('${escAttr(r.id)}','${escAttr(m.id)}')" title="이 기업에 메일 — 대표 메일이 체크된 채 열려요">✉ ${escapeHtml(mail)}</a>` : ''}
+    <a href="javascript:void(0)" class="ct-sub ct-add" onclick="openPersonForm('${escAttr(m.id)}','rep')">이름 알았어요 → 담당자로</a>
   </div>`;
 }
 
@@ -912,17 +930,19 @@ function hist(m, atts){
    담당자 더하기·고치기 — 통화하다 새 사람을 알게 되거나 번호·메일이 바뀌면
    그 자리에서 마스터DB에 넣는다. 기업DB·전시·연사 화면이 같은 연락처를 본다.
 ══════════════════════════════════════════ */
-function personFormHtml(m, p){
-  const k = p ? String(p.id) : 'new';
+function personFormHtml(m, p, rep = null){
+  const k = p ? String(p.id) : rep ? 'rep' : 'new';
   const f = (key, label, val, ph = '', w = 120) => `<label style="display:flex;flex-direction:column;gap:2px;font-size:var(--fs-10_5);color:var(--i4);flex:1;min-width:${w}px">${label}
     <input id="pf-${key}-${escAttr(m.id)}" value="${escapeHtml(val || '')}" placeholder="${escapeHtml(ph)}" style="font-size:var(--fs-11_5);padding:4px 6px;border:1px solid var(--i6);border-radius:var(--rd-4)"></label>`;
   return `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;margin:4px 0 6px;padding:8px;background:var(--i9);border-radius:var(--rs)">
     ${p ? `<div style="width:100%;font-size:var(--fs-11);font-weight:600">${escapeHtml(p.nameKo || p.nameEn || '')} 고치기</div>`
         : f('name', '이름', '', '홍길동 / John Kim', 110)}
     ${f('dept', '부서', p?.deptKo, '사업개발팀', 100)}${f('title', '직위', p?.titleKo, '팀장', 80)}
-    ${f('phone1', '전화', p?.phone1, '010-0000-0000')}${f('phone2', '다른 번호', p?.phone2, '02-000-0000')}
+    ${f('phone1', '전화', p ? p.phone1 : '', rep?.phone ? `대표 ${rep.phone}` : '010-0000-0000')}${f('phone2', '다른 번호', p?.phone2, '02-000-0000')}
     ${f('email', '메일', p?.email1, 'name@company.com', 170)}
-    <button class="btn bs bp" onclick="savePersonForm('${escAttr(m.id)}','${escAttr(k)}')">${p ? '저장' : '추가'}</button>
+    ${rep?.phone ? `<div style="width:100%;font-size:var(--fs-10_5);color:var(--i3)">전화 칸은 비워 둬요 — 대표번호(${escapeHtml(rep.phone)})는 기업DB에 그대로 있어요. 이 사람 직통·휴대폰을 알 때만 적으세요</div>` : ''}
+    ${rep?.email ? `<label style="width:100%;font-size:var(--fs-10_5);color:var(--i3)"><input type="checkbox" id="pf-usemail-${escAttr(m.id)}"> 대표 메일(${escapeHtml(rep.email)})을 이 사람 메일로 쓰기 — 공용 주소(info@ 등)면 켜지 마세요. 기업DB 대표 연락처는 그대로 남아요</label>` : ''}
+    <button class="btn bs bp" onclick="savePersonForm('${escAttr(m.id)}','${escAttr(k)}')">${p ? '저장' : rep ? '담당자로 바꾸기' : '추가'}</button>
     <button class="btn bs" onclick="openPersonForm('${escAttr(m.id)}','')">닫기</button>
   </div>`;
 }
@@ -946,7 +966,31 @@ export async function savePersonForm(mid, k){
   if(email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ alert('메일 주소 모양이 아니에요.'); return; }
   const co = coOf(m.org_id);
   const org = co?.org || {};
-  if(k === 'new'){
+  if(k === 'rep'){
+    /* 대표 줄 → 실제 연락처. 새 id·같은 사람 찾기·org_id는 서버 한 길(upsertContact → /api/contacts/upsert → contactUpserter),
+       시험 로그인은 같은 기준을 화면 데이터로(api/contacts.js). INSERT·nextContactId를 여기서 직접 부르지 않는다 */
+    const name = v('name');
+    if(!name){ alert('이름을 적어주세요.'); return; }
+    const useRepMail = !email && !!document.getElementById(`pf-usemail-${mid}`)?.checked;
+    const ko = /[가-힣]/.test(name);
+    const r = roundById(m.round_id);
+    const raw = {
+      nameKo: ko ? name : '', nameEn: ko ? '' : name,
+      orgKo: co?.nameKo || org.name_ko || m.org_name || '', orgEn: co?.nameEn || org.name_en || '',
+      titleKo: v('title'), deptKo: v('dept'), country: co?.country || '', cat: 'attendee', lang: ko ? 'KO' : 'EN',
+      email1: email || (useRepMail ? String(co?.email || '').trim() : ''), phone1: v('phone1'), phone2: v('phone2'),
+      org_id: String(m.org_id || '').startsWith('name:') ? '' : m.org_id,
+    };
+    const res = await upsertContact(raw, { source: `${evLabel(r?.event_id)} 컨택(${r?.name || ''}) 담당자로 바꿈` });
+    if(!res.ok || res.error || !res.id){ alert(`담당자로 바꾸지 못했어요 — ${res.error || '저장 실패'}`); return; }
+    try { buildCoDB(); } catch(e){}
+    pickedContact[mid] = String(res.id);
+    delete personForm[mid];
+    const dup = !res.created ? ` — 이미 있는 사람(${res.contact?.nameKo || res.contact?.nameEn || res.id})에 붙였어요(빈 칸만 채움)` : '';
+    trackAction('add', '연락처 추가', name, `${escapeHtml(name)} / ${escapeHtml(raw.orgKo || raw.orgEn)} 대표 줄에서 담당자로 바꿈 — 컨택 «${escapeHtml(r?.name || '')}»${dup ? escapeHtml(dup) : ''}`,
+      { kind: 'contact', id: res.id });
+    if(dup || res.suspect) alert(`${name}${dup || ' — 비슷한 사람이 이미 있어요(' + (res.suspect.name || res.suspect.nameKo || res.suspect.nameEn || '') + '). 새 사람으로 넣었어요. Master DB에서 확인해 주세요.'}`);
+  } else if(k === 'new'){
     const name = v('name');
     if(!name){ alert('이름을 적어주세요.'); return; }
     const ko = /[가-힣]/.test(name);
@@ -1054,7 +1098,9 @@ export async function recordContact(mid, reaction, nextAt){
   const a = {
     id: genId('CA-'), round_id: r.id, member_id: m.id, org_id: m.org_id,
     contact_id: p ? String(p.id) : '', contact_name: p ? (p.nameKo || p.nameEn || '') : '',
-    phone: p ? (ch === 'TM' ? (p.phone1 || p.phone2 || '') : (p.email1 || '')) : '',
+    // 담당자가 없으면 «대표» 줄로 건 곳 — 기업DB 대표번호·대표 메일을 남긴다(contact_id는 비움)
+    phone: p ? (ch === 'TM' ? (p.phone1 || p.phone2 || '') : (p.email1 || ''))
+      : !people.length ? String((ch === 'TM' ? coOf(m.org_id)?.phone : coOf(m.org_id)?.email) || '') : '',
     channel: ch, at: nowStamp(), by_email: currentUser?.email || '', by_name: currentUser?.name || '',
     reaction, note,
   };
