@@ -723,7 +723,7 @@ export function cancelContactNext(mid){ delete pendingReact[mid]; renderToday();
    코엑스·킨텍스 등록업체·전시 주최자·자문위원 회의 같은 목록형 차수(«분류 없음», 회색 — 열면 «목록형 차수예요» 안내) */
 function catChip(r, m){
   const cat = roundCategory(r);
-  const kind = cat ? '' : isBuyerRound(r) ? 'ct-cat-none' : 'ct-cat-list';
+  const kind = cat ? '' : isBuyerRound(r) ? 'ct-cat-none' : 'ct-cat-flat';
   return `<details class="ct-more ct-cat" ontoggle="openContactCat(this,'${escAttr(m.id)}')">
     <summary class="${kind}" title="분류 — 누르면 다른 분류로 바꾸고 그 분류 차수로 옮겨요(기업DB 섹터도 같이)">🏷 ${escapeHtml(cat || (kind === 'ct-cat-none' ? '갈래 고르기' : '분류 없음'))} ▾</summary>
     <div class="ct-more-menu ct-cat-menu"></div></details>`;

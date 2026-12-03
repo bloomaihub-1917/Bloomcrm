@@ -162,7 +162,7 @@ button{font-family:inherit;cursor:pointer}input,select,textarea{font-family:inhe
 
   /* ── Bottom nav tabs (replaces sidebar app tabs) ── */
   .mob-nav {
-    display: flex; flex-shrink: 0;
+    display: flex; flex-shrink: 0; min-height: var(--mob-nav-h);
     background: var(--W); border-top: 1px solid var(--i6);
     padding-bottom: env(safe-area-inset-bottom, 0);
   }
