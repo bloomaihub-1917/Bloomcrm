@@ -13,7 +13,7 @@
    speaker-flow·exh-mail·exh-tab은 이 파일을 쓰는 화면들과 서로 얽혀 있어 그릴 때 불러온다.
 ══════════════════════════════════════════════════════════════ */
 import { EXHIBITORS, speakersForEvent } from '../../state.js';
-import { eventVarValues, varPattern } from './mail-vars.js';
+import { eventVarValues, senderVarValues, varPattern } from './mail-vars.js';
 import { escapeHtml, escAttr } from '../../utils.js';
 
 const spName = (sp) => sp.name_snapshot || sp.name_en || '(이름 없음)';
@@ -71,7 +71,7 @@ async function filler(vp){
   }
   // 컨택 — 명단은 차수마다 달라 예시 기업으로 채운다(행사 칸은 실제 값)
   const en = lang === 'en';
-  const vars = { ...eventVarValues(ev, en), 기업: en ? 'Example Co.' : '예시 기업', 담당자: en ? 'Jane Doe' : '홍길동' };
+  const vars = { ...eventVarValues(ev, en), ...senderVarValues(en), 기업: en ? 'Example Co.' : '예시 기업', 담당자: en ? 'Jane Doe' : '홍길동' };
   return { en, fill: (t) => String(t || '').replace(varPattern('contact'), (_, k) => vars[k] ?? '') };
 }
 function fillEventOnly(t, ev, en, part){
