@@ -20,12 +20,15 @@
 import {
   EVENT_LIST, CO_DB, contacts, participations, currentUser, hasLeft, isWalkInOnly, crmV, curApp,
   CONTACT_ROUNDS, ROUND_MEMBERS, CONTACT_ATTEMPTS, COMPANY_SECTORS,
-  nextContactId, exhibitorsForEvent,
+  nextContactId, exhibitorsForEvent, EXHIBITORS, EXH_LOGS, getOrgById,
 } from '../state.js';
+import { ensureLogs, logsLoaded } from '../api/lazy-logs.js';
+import { anyOverlayOpen } from '../overlay-nav.js';
 import { batchCreateExhibitors } from '../api/exh-save.js';
 import { reloadExhibitors } from '../features/exhibition/exh-calc.js';
 import { normalizeCompanyKey } from '../domain/org-names.js';
-import { saveRound, deleteRound, saveRoundMember, deleteRoundMembers, addRoundMembers, saveAttempt, deleteAttempt, addAttempts } from '../api/exh-save.js';
+import { saveRound, deleteRound, saveRoundMember, deleteRoundMembers, addRoundMembers, saveAttempt, deleteAttempt, addAttempts, reclassifyRoundMember } from '../api/exh-save.js';
+import { applyOrgLocal } from '../domain/org-save.js';
 import { escapeHtml, escAttr, td, nowStamp, sectorKey } from '../utils.js';
 import { trackAction } from '../core/audit-log.js';
 import { postToSheet } from '../api.js';
@@ -36,25 +39,37 @@ import { ensureOrgsForNames, orgIdForName } from '../domain/orgs.js';
 import { aiContactPitch } from '../api/ai.js';
 
 /* ── 반응 — 채널마다 누를 수 있는 것이 다르다. next: 다음 연락까지 며칠(0=곧바로),
-   close: 이 반응이면 끝낸다. 값은 여기 한 곳에만 둔다. ── */
+   close: 이 반응이면 끝낸다. more: 카드에 크게 두지 않고 «⋯» 메뉴에 둔다(드문 반응).
+   pickNext: 누르면 그 자리에 다음 연락일 칩을 띄우고(기본 = next일 뒤), 칩을 고르면 반응과 함께 저장한다.
+   값은 여기 한 곳에만 둔다. ── */
 export const REACTIONS = {
   /* TM은 관심 상·중·하로 남긴다(이벤트코리아 TM 계획) — 보고도 관심 상 / 관심 중·하로 묶는다(contact-grid.js BUCKET) */
-  positive: { label: '관심 상',  cls: 'p-green', next: 2 },
-  hold:     { label: '관심 중',  cls: 'p-amber', next: 3 },
-  low:      { label: '관심 하',  cls: 'p-gray',  next: 14 },
+  positive: { label: '관심 상',  cls: 'p-green', next: 2, pickNext: true },
+  hold:     { label: '관심 중',  cls: 'p-amber', next: 3, pickNext: true },
+  low:      { label: '관심 하',  cls: 'p-gray',  next: 14, pickNext: true },
   negative: { label: '부정',     cls: 'p-red',   close: true },
   noanswer: { label: '부재중',   cls: 'p-gray',  next: 0, miss: true, retry: true },
-  wrongnum: { label: '번호 오류', cls: 'p-red',   next: 0, miss: true },
-  sent:     { label: '보냄',     cls: 'p-blue',  next: 3 },
+  wrongnum: { label: '번호 오류', cls: 'p-red',   next: 0, miss: true, more: true },
+  sent:     { label: '보냄',     cls: 'p-blue',  next: 3, pickNext: true },
   bounce:   { label: '반송',     cls: 'p-red',   next: 0, miss: true },
   reply:    { label: '회신',     cls: 'p-green', next: 2 },
 };
+/* 배열 순서 = 카드 단추 순서 = 단축키 1·2·3… 순서(more 반응은 빼고 센다).
+   하루 100건 중 가장 많은 부재중을 1로 둔다(12-02) */
 const CH_REACTIONS = {
-  TM:   ['positive', 'hold', 'low', 'negative', 'noanswer', 'wrongnum'],
+  TM:   ['noanswer', 'positive', 'hold', 'low', 'negative', 'wrongnum'],
   DM:   ['sent', 'reply', 'bounce', 'negative'],
   문자: ['sent', 'reply', 'negative'],
 };
 const CHANNELS = Object.keys(CH_REACTIONS);
+const mainReactions = (ch) => CH_REACTIONS[ch].filter(k => !REACTIONS[k].more);   // 카드에 크게 — 단축키 1~5
+const moreReactions = (ch) => CH_REACTIONS[ch].filter(k => REACTIONS[k].more);    // «⋯» 메뉴로
+/* 다음 연락일 칩 — 날짜만(next_at은 YYYY-MM-DD). 반응의 기본 일수(REACTIONS.next)가 여기 없으면 그 칩을 더한다.
+   «오늘 오후»는 날짜만 남으므로 오늘 = 곧바로 «다시 걸 차례» */
+const NEXT_CHIPS = [['오늘 오후', 0], ['내일', 1], ['3일 뒤', 3], ['다음 주 월', 'mon']];
+const chipDate = (v) => (v === 'mon' ? addDays(((8 - new Date().getDay()) % 7) || 7) : addDays(v));
+const dayLabel = (d) => (String(d).slice(0, 4) === today().slice(0, 4) ? String(d).slice(5) : String(d));   // 올해면 MM-DD, 아니면 연도까지
+const pendingReact = {};           // 줄마다 날짜 칩을 띄운 반응 — 칩을 고르면 기록한다
 const STATES = {
   todo:  { label: (v) => `${v} 차례`,     cls: 'p-blue' },
   again: { label: (v) => `다시 ${v} 차례`, cls: 'p-amber' },
@@ -101,7 +116,7 @@ const pickedChannel = {};          // 줄마다 고른 채널
 let showLimit = 150;
 let srcFil = '';                   // 명단 거르기 — 명단을 나눠 맡을 때
 let ownFil = (() => { try { return localStorage.getItem('contact_owner') || ''; } catch(e){ return ''; } })();   // '' 전체 | '__me' 내 담당 | '__none' 담당 없음 | 이름
-let intFil = '';                   // 관심도 거르기 — '' 전체 | positive | hold | low | negative | none
+let intFil = '';                   // 관심도 거르기 — '' 전체 | positive | hold | low | negative | none | noanswer(마지막 기록이 부재중)
 let notTodayFil = false;           // 오늘 아직 아무도 연락 안 한 곳만(끝난 곳 빼고)
 let missFil = false;               // 미연결이 정한 횟수 넘게 이어진 곳만
 const memoDraft = {};              // 줄마다 치던 메모 — 화면을 다시 그려도 남게
@@ -157,7 +172,8 @@ export function setContactOwner(v){
 }
 
 /* 15개 함수를 ../domain/rounds.js로 옮겼다 — 이 파일에서도 쓰고, 옛 경로로 가져가는 곳도 있어 다시 내보낸다 */
-import { roundById, membersOf, attemptsOf, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf, eventsOfPerson } from '../domain/rounds.js';
+import { roundById, membersOf, attemptsOf, newestFirst, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf, eventsOfPerson,
+  roundCategory, replaceSector, reclassifyChoices, isBuyerRound } from '../domain/rounds.js';
 export { roundById, membersOf, attemptsOf, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf } from '../domain/rounds.js';
 
 /* ── 목표 = 전시 참가기업 등록 (contact_rounds.goal_exh) ──
@@ -300,7 +316,9 @@ export function renderToday(){
   const dncN = all.filter(x => x.dnc).length;
   const dncElse = dncOrgs(r.event_id);
   all.forEach(x => { x.dncElse = !x.dnc && dncElse.has(x.m.org_id); });
-  const intN = (k) => all.filter(x => !x.dnc && (k === 'none' ? !x.int : x.int === k)).length;
+  // 부재중 = 마지막 기록이 부재중인 곳(관심도처럼 «마지막» 기준) — 관심도는 부재중을 건너뛰니 따로 본다
+  const intHit = (x, k) => k === 'none' ? !x.int : k === 'noanswer' ? x.atts[0]?.reaction === 'noanswer' : x.int === k;
+  const intN = (k) => all.filter(x => !x.dnc && intHit(x, k)).length;
   // 미연결 거르기를 켜면 상태(지금 할 곳·기다림)와 상관없이 안 끝난 곳을 다 본다 — 세는 숫자와 맞게
   let list = all.filter(x => stFil === 'dnc' ? x.dnc : !x.dnc)
     .filter(x => stFil === 'dnc' || missFil || notTodayFil || intFil || stFil === 'all' ? true : stFil === 'now' ? (x.st === 'todo' || x.st === 'again')
@@ -310,7 +328,7 @@ export function renderToday(){
     .filter(x => !ownFil || (ownFil === '__me' ? isMine(x.m) : ownFil === '__none' ? !x.m.assignee : x.m.assignee === ownFil))
     .filter(x => !missFil || (x.st !== 'done' && missStreak(x.atts) >= limit))
     .filter(x => !notTodayFil || stFil === 'dnc' || x.notToday)
-    .filter(x => !intFil || stFil === 'dnc' || (intFil === 'none' ? !x.int : x.int === intFil));
+    .filter(x => !intFil || stFil === 'dnc' || intHit(x, intFil));
   // 다시 걸 차례 → 걸 차례 → 기다림 → 끝남. 다시 걸 차례는 오래 전에 건 곳부터
   const ORDER = { again: 0, todo: 1, wait: 2, done: 3 };
   // 팀원이 거는 중인 곳은 그 묶음 맨 뒤로 — 같은 곳에 둘이 걸지 않게
@@ -374,9 +392,9 @@ export function renderToday(){
           <option value="__me"${ownFil === '__me' ? ' selected' : ''}>내 담당 (${ownN('__me')})</option>
           ${owners.map(o => `<option value="${escapeHtml(o)}"${o === ownFil ? ' selected' : ''}>${escapeHtml(o)} (${ownN(o)})</option>`).join('')}
           <option value="__none"${ownFil === '__none' ? ' selected' : ''}>담당 없음 (${ownN('__none')})</option></select>
-        <span style="display:inline-flex;gap:3px;align-items:center" title="마지막으로 남긴 관심 반응으로 거른다 — 누르면 상태와 상관없이 그 관심도의 기업을 다 봐요. 다시 누르면 풀려요">
-          ${[...Object.entries(INTEREST), ['none', '기록 없음']].map(([k, l]) => { const on = intFil === k, neg = k === 'negative';
-            return `<button type="button" class="btn bs" onclick="setContactInt('${on ? '' : k}')" style="padding:2px 7px;font-size:var(--fs-11);${on ? `background:${neg ? 'var(--re)' : 'var(--a)'};color:#fff;border-color:transparent` : neg ? 'color:var(--re)' : ''}">${l} <b>${intN(k)}</b></button>`; }).join('')}
+        <span style="display:inline-flex;flex-wrap:wrap;gap:3px;align-items:center" title="마지막으로 남긴 관심 반응으로 거른다(부재중은 마지막 기록이 부재중인 곳 · 관심 기록 없음에는 부재중만 있는 곳도 들어가요) — 누르면 상태와 상관없이 그 기업을 다 봐요. 다시 누르면 풀려요">
+          ${[...Object.entries(INTEREST), ['none', '관심 기록 없음'], ['noanswer', REACTIONS.noanswer.label]].map(([k, l]) => { const on = intFil === k, neg = k === 'negative';
+            return `<button type="button" class="btn bs" onclick="setContactInt('${on ? '' : k}')" style="padding:2px 7px;font-size:var(--fs-11);white-space:nowrap;${on ? `background:${neg ? 'var(--re)' : 'var(--a)'};color:#fff;border-color:transparent` : neg ? 'color:var(--re)' : ''}">${l} <b>${intN(k)}</b></button>`; }).join('')}
         </span>
         ${intFil === 'negative' && list.some(x => !x.dnc) ? `<button class="btn bs" style="color:var(--re);border-color:var(--re)" onclick="moveToDnc([${list.filter(x => !x.dnc).map(x => `'${escAttr(x.m.id)}'`).join(',')}])" title="부정인 곳을 모두 «연락 안 함» 명단으로 옮겨요">🚫 이 ${list.filter(x => !x.dnc).length}곳 연락 안 함으로</button>` : ''}
         <a href="javascript:void(0)" onclick="setContactFil('${stFil === 'dnc' ? 'now' : 'dnc'}')" style="color:${stFil === 'dnc' ? 'var(--a)' : 'var(--re)'};font-weight:600" title="부정 등으로 더 연락하지 않기로 한 곳 — 다른 목록에서는 빠져요">${stFil === 'dnc' ? '← 명단으로 돌아가기' : `🚫 연락 안 함 ${dncN}`}</a>
@@ -384,6 +402,7 @@ export function renderToday(){
         ${missN ? `<label style="display:flex;align-items:center;gap:3px;cursor:pointer;color:${missFil ? 'var(--am)' : 'var(--i3)'}"><input type="checkbox" ${missFil ? 'checked' : ''} onchange="setContactMiss(this.checked)" style="margin:0">미연결 ${limit}번 이상 이어진 곳 ${missN}</label>` : ''}
         ${missFil && list.length ? `<button class="btn bs" onclick="openRoundMail('${escAttr(r.id)}',null,[${list.map(x => `'${escAttr(x.m.id)}'`).join(',')}])" title="전화가 안 닿는 곳 — 메일로 넘긴다">✉ 이 ${list.length}곳에 메일</button>` : ''}
         <span>오늘 기록 ${todayAtts.length}건 · 내 기록 ${mine}건</span>
+        <span title="입력칸 밖에서 숫자 키를 누르면 파란 테두리 카드에 그 반응을 남겨요 — 카드를 누르면 그 카드로 바뀌어요">단축키 1~${mainReactions(r.channel || 'TM').length} = 테두리 카드</span>
         <span style="margin-left:auto" title="팀원이 남긴 기록을 30초마다 받아 와요">${lastSync ? `${escapeHtml(lastSync)} 받아 옴` : ''}
           <a href="javascript:void(0)" onclick="syncContactNow()" style="color:var(--a);margin-left:4px">지금 받기</a></span>
       </div>
@@ -398,6 +417,7 @@ export function renderToday(){
             + list.slice(0, showLimit).map(x => card(r, x)).join('')
             + (list.length > showLimit ? `<button class="btn" style="align-self:center" onclick="contactShowMore()">${list.length - showLimit}곳 더 보기</button>` : '')}
     </div>`;
+  markCur();
 }
 
 /* ══════════════════════════════════════════
@@ -583,95 +603,293 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
   const person = (p) => {
     const id = String(p.id);
     const nums = [p.phone1, p.phone2].filter(Boolean);
-    return `<label style="display:flex;align-items:center;flex-wrap:wrap;gap:2px 6px;font-size:var(--fs-11_5);padding:2px 0;cursor:pointer">
-      <input type="radio" name="cp-${escAttr(m.id)}" ${id === pick ? 'checked' : ''} onchange="pickContactPerson('${escAttr(m.id)}','${escAttr(id)}')" style="margin:0">
-      <span style="font-weight:600;white-space:nowrap">${escapeHtml(p.nameKo || p.nameEn || '')}</span>
-      <span style="color:var(--i4)">${escapeHtml([p.deptKo, p.titleKo].filter(Boolean).join(' '))}</span>
-      ${eventsOfPerson(id).slice(0, 3).map(e => `<span class="pill ${e.key === r.event_id ? 'p-blue' : 'p-gray'}" style="padding:0 6px" title="${escapeHtml(e.roles.join('·'))}">${escapeHtml(e.label)}${e.roles.length ? ` · ${escapeHtml(e.roles[0])}` : ''}</span>`).join('')}
-      ${id === pick ? `<span style="font-size:var(--fs-10_5);color:var(--a);font-weight:600">받을 사람</span>` : ''}
-      ${ch === 'TM'
-        ? nums.map(n => `<a href="tel:${escapeHtml(n.replace(/[^\d+]/g, ''))}" onclick="event.stopPropagation();return markCalling('${escAttr(m.id)}',true)" style="color:var(--a)">${escapeHtml(n)}</a>`).join(' · ') || '<span style="color:var(--re)">번호 없음</span>'
-        : (p.email1 ? `<span style="color:var(--i3)">${escapeHtml(p.email1)}</span>` : '<span style="color:var(--re)">메일 없음</span>')}
-      <a href="javascript:void(0)" onclick="event.preventDefault();openPersonForm('${escAttr(m.id)}','${escAttr(id)}')" title="번호·메일·직위 고치기" style="color:var(--i4);margin-left:2px">✎</a>
+    return `<label class="ct-p">
+      <input type="radio" name="cp-${escAttr(m.id)}" ${id === pick ? 'checked' : ''} onchange="pickContactPerson('${escAttr(m.id)}','${escAttr(id)}')">
+      <span class="ct-p-n">${escapeHtml(p.nameKo || p.nameEn || '')}</span>
+      <span class="ct-p-d">${escapeHtml([p.deptKo, p.titleKo].filter(Boolean).join(' '))}</span>
+      ${people.length > 1 && id === pick ? `<span class="ct-p-pick">받을 사람</span>` : ''}
+      <span class="ct-p-c">${ch === 'TM'
+        ? nums.map(n => `<a href="tel:${escapeHtml(n.replace(/[^\d+]/g, ''))}" onclick="event.stopPropagation();return markCalling('${escAttr(m.id)}',true)">${escapeHtml(n)}</a>`).join(' · ') || '<span class="ct-p-no">번호 없음</span>'
+        : (p.email1 ? `<span>${escapeHtml(p.email1)}</span>` : '<span class="ct-p-no">메일 없음</span>')}</span>
+      <a href="javascript:void(0)" class="ct-p-ed" onclick="event.preventDefault();openPersonForm('${escAttr(m.id)}','${escAttr(id)}')" title="번호·메일·직위 고치기">✎</a>
     </label>
     ${personForm[m.id] === id ? personFormHtml(m, p) : ''}`;
   };
 
-  /* 연락한 곳은 왼쪽 띠·«연락함» 표로 티 나게 — 처음 걸 곳과 섞여 보여도 바로 갈린다 */
+  /* 카드 한 장의 틀(두 칸) — 왼쪽: 머리(기업·분류·상태)·담당자·최근 기록 두 건·이력, 오른쪽: 메모·단추·다음 연락.
+     왼쪽 띠 색 = 상태. 안쪽 글자는 12px 한 가지, 작은 보조 글자는 11px 한 가지 */
   const neg = int === 'negative' || dnc || dncElse;
   const stripe = neg ? 'var(--re)' : { todo: 'var(--i6)', again: 'var(--am)', wait: 'var(--a)', done: 'var(--g)' }[st];
-  return `<div id="rm-${escAttr(m.id)}" style="border:1px solid ${calling && !calling.me ? 'var(--am)' : calling ? 'var(--a)' : 'var(--i6)'};border-left:5px solid ${stripe};border-radius:var(--r);background:${neg ? 'var(--rb)' : st === 'done' ? 'var(--i8)' : 'var(--W)'};padding:9px 12px">
-    <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
-      <a href="javascript:void(0)" onclick="openContactCo('${escAttr(m.org_id)}')" style="font-size:var(--fs-13);font-weight:700;color:var(--i1)">${escapeHtml(memberName(m))}</a>
-      ${atts.length ? `<span class="pill p-blue" style="font-weight:700" title="마지막 ${escapeHtml(String(last.at || '').slice(5, 16))} ${escapeHtml(last.by_name || '')}">✓ 연락함 ${atts.length}번</span>` : `<span class="pill p-gray">연락 전</span>`}
-      ${int ? `<span class="pill ${REACTIONS[int].cls}" style="${int === 'negative' ? 'font-weight:700' : ''}" title="마지막 관심 반응">${INTEREST[int]}</span>` : ''}
-      ${dnc ? `<span class="pill p-red" style="font-weight:700">🚫 연락 안 함</span>` : dncElse ? `<span class="pill p-red" style="font-weight:700" title="같은 행사의 다른 차수에서 연락 안 함으로 옮긴 곳">🚫 다른 차수에서 연락 안 함</span>` : ''}
-      ${co?.country ? `<span style="font-size:var(--fs-10_5);color:var(--i4)">${escapeHtml(co.country)}</span>` : ''}
-      ${m.source ? `<span class="pill p-gray">${escapeHtml(m.source)}</span>` : ''}
-      ${m.assignee ? `<span class="pill ${isMine(m) ? 'p-blue' : 'p-gray'}" title="담당">👤 ${escapeHtml(m.assignee)}</span>` : ''}
+  const bd = calling && !calling.me ? 'var(--am)' : calling ? 'var(--a)' : 'var(--i6)';
+  const noMailRel = people.length && !people.some(p => /@/.test(String(p.email1 || '') + String(p.email2 || ''))) && /@/.test(String(co?.email || ''));
+  const hasMail = people.some(p => /@/.test(String(p.email1 || '') + String(p.email2 || ''))) || /@/.test(String(co?.email || ''));
+  return `<div id="rm-${escAttr(m.id)}" class="ct-card${neg ? ' ct-card-neg' : st === 'done' ? ' ct-card-done' : ''}" style="--ct-bd:${bd};--ct-stripe:${stripe}">
+    <div class="ct-h">
+      <a href="javascript:void(0)" class="ct-name" onclick="${String(m.org_id).startsWith('name:') ? '' : `openCoPeekOrg('${escAttr(m.org_id)}')`}" title="기업 정보를 옆에 띄워요 — 컨택 탭을 떠나지 않아요">${escapeHtml(memberName(m))}</a>
+      ${catChip(r, m)}
+      ${int ? `<span class="pill ${REACTIONS[int].cls}" title="마지막 관심 반응">${INTEREST[int]}</span>` : ''}
+      ${dnc ? `<span class="pill p-red">🚫 연락 안 함</span>` : dncElse ? `<span class="pill p-red" title="같은 행사의 다른 차수에서 연락 안 함으로 옮긴 곳">🚫 다른 차수에서 연락 안 함</span>` : ''}
       ${tagsOf(m).filter(t => t !== DNC).map(t => `<span class="pill ${t === '특별관 후보' ? 'p-green' : t === '소개서 하' ? 'p-amber' : 'p-gray'}">${t === '특별관 후보' ? '🌱 ' : ''}${escapeHtml(t)}</span>`).join('')}
-      <span style="margin-left:auto;display:flex;gap:4px;align-items:center">
-        ${miss ? `<span style="font-size:var(--fs-10_5);color:var(--i4)">미연결 ${miss}번 이어짐</span>` : ''}
+      <span class="ct-sub">${[co?.country, m.source ? `출처 ${m.source}` : '', m.assignee ? `👤 ${m.assignee}` : ''].filter(Boolean).map(escapeHtml).join(' · ')}</span>
+      <span class="ct-h-r">
+        ${miss ? `<span class="ct-sub">미연결 ${miss}번 이어짐</span>` : ''}
         <span class="pill ${goal ? 'p-green' : s.cls}">${exh ? '목표 달성 · 전시 등록됨' : m.goal_at ? `목표 달성 ${escapeHtml(m.goal_at.slice(5))}` : m.closed_at ? `끝냄${m.closed_reason ? ` · ${escapeHtml(m.closed_reason)}` : ''}` : escapeHtml(s.label(verb))}${
           st === 'wait' ? ` · ${escapeHtml(waitUntil(m, atts))}부터` : ''}</span>
       </span>
     </div>
-    ${histLine(co)}
-    ${pitchBox(m)}
-    ${calling && !calling.me ? `<div style="font-size:var(--fs-11_5);color:var(--am);background:var(--ab);border-radius:var(--rd-4);padding:3px 7px;margin-top:5px;font-weight:600">📞 ${escapeHtml(calling.by)} 님이 거는 중 · ${calling.mins ? `${calling.mins}분 전부터` : '방금'}</div>` : ''}
-    ${recentOther ? `<div style="font-size:var(--fs-11);color:var(--a);margin-top:4px">${escapeHtml(recentOther.by_name || '')} 님이 ${escapeHtml(String(recentOther.at).slice(11, 16))}에 기록했어요</div>` : ''}
-    ${m.caution ? `<div style="font-size:var(--fs-11);color:var(--re);margin-top:4px">⚠ ${escapeHtml(m.caution)}</div>` : ''}
-    ${m.hold_until && m.hold_until > t ? `<div style="font-size:var(--fs-11);color:var(--am);margin-top:2px">${escapeHtml(m.hold_until)} 전에는 연락하지 않기</div>` : ''}
-    ${m.call_hours || overseas ? `<div style="font-size:var(--fs-11);color:var(--i3);margin-top:2px">통화 가능 시간 ${escapeHtml(m.call_hours || '— 적어 두면 여기 보여요')}</div>` : ''}
-    ${last ? `<div style="font-size:var(--fs-11_5);color:var(--i3);margin-top:5px">
-        <b style="color:var(--i2)">${escapeHtml(String(last.at || '').slice(5))}</b> ${escapeHtml(last.by_name || '')}
-        · ${escapeHtml(last.channel || '')} <span class="pill ${REACTIONS[last.reaction]?.cls || 'p-gray'}">${escapeHtml(REACTIONS[last.reaction]?.label || last.reaction || '')}</span>
-        ${last.contact_name ? `· ${escapeHtml(last.contact_name)}` : ''} ${last.note ? `· ${escapeHtml(last.note)}` : ''}
-        <a href="javascript:void(0)" onclick="toggleContactHist('${escAttr(m.id)}')" style="color:var(--a);margin-left:4px">${histOpen.has(m.id) ? '기록 접기' : `기록 ${atts.length}건`}</a>
-      </div>` : ''}
-    ${histOpen.has(m.id) ? hist(m, atts) : ''}
-    ${last && !m.closed_at && !m.goal_at && last.reaction === 'wrongnum' ? `<div style="font-size:var(--fs-11);color:var(--re);margin-top:4px">번호가 틀렸어요 — 담당자 옆 ✎로 번호를 고치거나 «+ 담당자 추가»로 새 사람을 넣으세요</div>` : ''}
-    ${last && !m.closed_at && !m.goal_at && last.reaction === 'bounce' ? `<div style="font-size:var(--fs-11);color:var(--re);margin-top:4px">메일이 반송됐어요 — 담당자 옆 ✎로 메일 주소를 고치세요</div>` : ''}
-    ${miss >= limit && st !== 'done' ? `<div style="font-size:var(--fs-11);color:var(--am);margin-top:4px">미연결이 ${miss}번 이어졌어요 — 채널을 DM으로 바꿔 보내거나, 끝내기를 고려하세요</div>` : ''}
-    <div style="margin-top:6px;padding-top:6px;border-top:1px dashed var(--i7)">
-      ${people.length > 1 ? `<div style="font-size:var(--fs-10_5);color:var(--i4);margin-bottom:2px">받을 사람을 골라요 — 반응 기록과 메일(한꺼번에 보내기 포함)이 이 사람에게 가요. 이 행사에 왔던 사람이 위에 있어요</div>` : ''}
-      ${people.length && !people.some(p => /@/.test(String(p.email1 || '') + String(p.email2 || ''))) && /@/.test(String(co?.email || ''))
-        ? `<div style="font-size:var(--fs-10_5);color:var(--i4);margin-bottom:2px">담당자 메일이 없어 메일은 대표 메일(${escapeHtml(co.email)})로 가요</div>` : ''}
-      ${people.length ? people.map(person).join('')
-        : `<div style="font-size:var(--fs-11_5);color:var(--i4)">기업DB에 담당자가 없어요${co?.phone ? ` · 대표번호 <a href="tel:${escapeHtml(String(co.phone).replace(/[^\d+]/g, ''))}" style="color:var(--a)">${escapeHtml(co.phone)}</a>` : ''}${co?.email ? ` · 대표 메일 <span style="color:var(--i2)">${escapeHtml(co.email)}</span>` : ''}</div>`}
-      ${personForm[m.id] === 'new' ? personFormHtml(m, null)
-        : String(m.org_id).startsWith('name:') ? ''
-        : `<a href="javascript:void(0)" onclick="openPersonForm('${escAttr(m.id)}','new')" style="font-size:var(--fs-11);color:var(--a);display:inline-block;margin-top:3px">+ 담당자 추가</a>`}
-    </div>
-    ${m.closed_at || goal ? '' : `<div class="ct-acts" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:6px">
-      <select onchange="pickContactChannel('${escAttr(m.id)}',this.value)" style="font-size:var(--fs-11);padding:3px 4px;border:1px solid var(--i6);border-radius:var(--rs)">
-        ${CHANNELS.map(c => `<option${c === ch ? ' selected' : ''}>${c}</option>`).join('')}</select>
-      ${CH_REACTIONS[ch].map(k => `<button class="btn bs ct-r${k === 'negative' ? ' ct-neg' : ''}" onclick="recordContact('${escAttr(m.id)}','${k}')">${REACTIONS[k].label}</button>`).join('')}
-      <textarea id="ca-memo-${escAttr(m.id)}" rows="3" oninput="contactMemo('${escAttr(m.id)}',this.value)" placeholder="메모 — 통화 내용·관심 분야·다음에 할 말. 반응 단추를 누르면 함께 남아요" style="order:-1;flex:1 1 100%;width:100%;min-height:58px;resize:vertical;font-family:inherit;font-size:var(--fs-12);line-height:1.5;padding:6px 8px;margin-bottom:2px;border:1px solid var(--i6);border-radius:var(--rs)">${escapeHtml(memoDraft[m.id] || '')}</textarea>
-      ${ch === 'TM' ? `<button class="btn bs ct-call" onclick="markCalling('${escAttr(m.id)}')" title="다른 사람이 같은 곳에 걸지 않게 «거는 중»으로 보여 줘요 — 반응을 남기면 풀려요"
-        style="${calling && calling.me ? 'background:var(--ad);border-color:var(--a);color:var(--a)' : ''}">${calling && calling.me ? '📞 거는 중 · 풀기' : '📞 거는 중'}</button>` : ''}
-      ${people.some(p => /@/.test(String(p.email1 || '') + String(p.email2 || ''))) || /@/.test(String(co?.email || '')) ? `<button class="btn bs" onclick="openRoundMail('${escAttr(r.id)}','${escAttr(m.id)}')" title="이 기업에만 메일 한 통 — 보낸 것은 DM 기록으로 남아요">✉ 이 기업에 메일</button>` : ''}
-    </div>`}
-    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;font-size:var(--fs-11);color:var(--i4)">
-      ${m.closed_at || goal ? '' : `<span>다음 연락 <input type="date" value="${escapeHtml(m.next_at || '')}" onchange="setContactNext('${escAttr(m.id)}',this.value)" style="font-size:var(--fs-11);border:1px solid var(--i6);border-radius:var(--rd-4);padding:1px 3px"></span>`}
-      ${exh ? `<span style="color:var(--g)" title="취소하려면 전시 화면에서 참가기업을 지우거나 취소로 바꿔요">전시 참가기업으로 등록돼 있어요</span>`
-        : `<a href="javascript:void(0)" onclick="toggleContactGoal('${escAttr(m.id)}')" style="color:${m.goal_at ? 'var(--i4)' : 'var(--g)'}">${m.goal_at ? '목표 달성 취소' : goalIsExh(r) ? '✓ 전시 참가기업으로 등록' : `✓ ${escapeHtml(r.goal || '목표')} 달성`}</a>`}
-      ${goal ? '' : m.closed_at
-        ? `<a href="javascript:void(0)" onclick="reopenContactMember('${escAttr(m.id)}')" style="color:var(--a)">다시 열기</a>`
-        : `<a href="javascript:void(0)" onclick="closeContactMember('${escAttr(m.id)}')" style="color:var(--i3)">끝내기</a>`}
-      ${dnc ? `<a href="javascript:void(0)" onclick="restoreFromDnc('${escAttr(m.id)}')" style="color:var(--a)">연락 안 함 풀기</a>`
-        : neg && !goal ? `<a href="javascript:void(0)" onclick="moveToDnc(['${escAttr(m.id)}'])" style="color:var(--re);font-weight:600">🚫 연락 안 함으로 옮기기</a>` : ''}
-      <a href="javascript:void(0)" onclick="toggleContactEdit('${escAttr(m.id)}')" style="color:var(--i3)">${editOpen.has(m.id) ? '닫기' : '담당·표시·주의사항 고치기'}</a>
-      ${atts.length ? '' : `<a href="javascript:void(0)" onclick="removeContactMember('${escAttr(m.id)}')" style="color:var(--i4)">명단에서 빼기</a>`}
-      <a href="javascript:void(0)" onclick="openMoveMember('${escAttr(m.id)}')" style="color:var(--i4)" title="다른 차수 명단으로 옮겨요 — 연락 기록·담당·메모도 같이 가요">다른 차수로 옮기기</a>
+    <div class="ct-body">
+      <div class="ct-info">
+        <div class="ct-ppl${people.length === 1 ? ' ct-solo' : ''}">
+          ${people.length > 1 ? `<div class="ct-sub">받을 사람을 골라요 — 반응 기록과 메일(한꺼번에 보내기 포함)이 이 사람에게 가요</div>` : ''}
+          ${noMailRel ? `<div class="ct-sub">담당자 메일이 없어 메일은 대표 메일(${escapeHtml(co.email)})로 가요</div>` : ''}
+          ${people.length ? people.map(person).join('')
+            : `<div class="ct-sub">기업DB에 담당자가 없어요${co?.phone ? ` · 대표번호 <a href="tel:${escapeHtml(String(co.phone).replace(/[^\d+]/g, ''))}">${escapeHtml(co.phone)}</a>` : ''}${co?.email ? ` · 대표 메일 ${escapeHtml(co.email)}` : ''}</div>`}
+          ${personForm[m.id] === 'new' ? personFormHtml(m, null)
+            : String(m.org_id).startsWith('name:') ? ''
+            : `<a href="javascript:void(0)" class="ct-sub ct-add" onclick="openPersonForm('${escAttr(m.id)}','new')">+ 담당자 추가</a>`}
+        </div>
+        ${last ? `${atts.slice(0, 2).map((a, i) => `<div class="ct-last">
+          <b>${escapeHtml(String(a.at || '').slice(5))}</b> ${escapeHtml(a.by_name || '')} · ${escapeHtml(a.channel || '')}
+          <span class="pill ${REACTIONS[a.reaction]?.cls || 'p-gray'}">${escapeHtml(REACTIONS[a.reaction]?.label || a.reaction || '')}</span>
+          ${a.contact_name ? `· ${escapeHtml(a.contact_name)}` : ''} ${a.note ? `<span class="ct-last-n" title="${escAttr(a.note)}">· ${escapeHtml(a.note)}</span>` : ''}
+          ${i === Math.min(atts.length, 2) - 1 ? `<a href="javascript:void(0)" onclick="toggleContactHist('${escAttr(m.id)}')">${histOpen.has(m.id) ? '기록 접기' : `기록 ${atts.length}건`}</a>` : ''}
+        </div>`).join('')}` : `<div class="ct-last ct-last-none">연락 전 — 아직 기록이 없어요</div>`}
+        ${histOpen.has(m.id) ? hist(m, atts) : ''}
+        <div class="ct-meta">
+          ${histLine(co)}
+          ${co ? `<a href="javascript:void(0)" onclick="toggleContactCoSum('${escAttr(m.id)}')" class="ct-sum-tg">${coSumOpen.has(m.id) ? '▴ 기업 요약 접기' : '▾ 기업 요약'}</a>` : ''}
+          ${aiPitch[m.id] ? '' : `<a href="javascript:void(0)" onclick="askContactPitch('${escAttr(m.id)}')">✨ AI 영업 방향</a>`}
+        </div>
+        ${pitchBox(m)}
+        ${co && coSumOpen.has(m.id) ? coSummary(r, m, co, people) : ''}
+        <div class="ct-notes">
+          ${calling && !calling.me ? `<div class="ct-note-am">📞 ${escapeHtml(calling.by)} 님이 거는 중 · ${calling.mins ? `${calling.mins}분 전부터` : '방금'}</div>` : ''}
+          ${recentOther ? `<div>${escapeHtml(recentOther.by_name || '')} 님이 ${escapeHtml(String(recentOther.at).slice(11, 16))}에 기록했어요</div>` : ''}
+          ${m.caution ? `<div class="ct-note-re">⚠ ${escapeHtml(m.caution)}</div>` : ''}
+          ${m.hold_until && m.hold_until > t ? `<div class="ct-note-am">${escapeHtml(m.hold_until)} 전에는 연락하지 않기</div>` : ''}
+          ${m.call_hours || overseas ? `<div>통화 가능 시간 ${escapeHtml(m.call_hours || '— 적어 두면 여기 보여요')}</div>` : ''}
+          ${last && !m.closed_at && !m.goal_at && last.reaction === 'wrongnum' ? `<div class="ct-note-re">번호가 틀렸어요 — 담당자 옆 ✎로 번호를 고치거나 «+ 담당자 추가»로 새 사람을 넣으세요</div>` : ''}
+          ${last && !m.closed_at && !m.goal_at && last.reaction === 'bounce' ? `<div class="ct-note-re">메일이 반송됐어요 — 담당자 옆 ✎로 메일 주소를 고치세요</div>` : ''}
+          ${miss >= limit && st !== 'done' ? `<div class="ct-note-am">미연결이 ${miss}번 이어졌어요 — 채널을 DM으로 바꿔 보내거나, 끝내기를 고려하세요</div>` : ''}
+        </div>
+      </div>
+      <div class="ct-act-area">
+        ${m.closed_at || goal ? '' : `<div class="ct-acts">
+          ${ch !== (r.channel || 'TM') ? `<span class="pill p-amber" title="«⋯»에서 채널을 바꿨어요">${escapeHtml(ch)}</span>` : ''}
+          <textarea id="ca-memo-${escAttr(m.id)}" class="ct-memo" rows="2" oninput="contactMemo('${escAttr(m.id)}',this.value)" placeholder="메모 — 통화 내용·관심 분야·다음에 할 말 · Esc로 나오면 단축키 1~5">${escapeHtml(memoDraft[m.id] || '')}</textarea>
+          ${pendingReact[m.id] ? nextChips(m, pendingReact[m.id]) : `<span class="ct-r-grp">${mainReactions(ch).map((k, i) => `<button class="btn ct-r${k === 'negative' ? ' ct-neg' : ''}" data-sc="${i + 1}" data-k="${k}" onclick="recordContact('${escAttr(m.id)}','${k}')" title="단축키 ${i + 1} — 입력칸 밖에서 눌러요">${REACTIONS[k].label}<span class="ct-key">${i + 1}</span></button>`).join('')}</span>`}
+          <span class="ct-side">
+            ${ch === 'TM' ? `<button class="btn ct-g ct-call" onclick="markCalling('${escAttr(m.id)}')" title="다른 사람이 같은 곳에 걸지 않게 «거는 중»으로 보여 줘요 — 반응을 남기면 풀려요"
+              style="${calling && calling.me ? 'background:var(--ad);border-color:var(--a);color:var(--a)' : ''}">${calling && calling.me ? '📞 거는 중 · 풀기' : '📞 거는 중'}</button>` : ''}
+            ${hasMail ? `<button class="btn ct-g" onclick="openRoundMail('${escAttr(r.id)}','${escAttr(m.id)}')" title="이 기업에만 메일 한 통 — 보낸 것은 DM 기록으로 남아요">✉ 이 기업에 메일</button>` : ''}
+          </span>
+        </div>`}
+        <div class="ct-foot">
+          ${m.closed_at || goal ? '' : `<span>다음 연락 <input type="date" value="${escapeHtml(m.next_at || '')}" onchange="setContactNext('${escAttr(m.id)}',this.value)"></span>`}
+          ${exh ? `<span class="ct-ok" title="취소하려면 전시 화면에서 참가기업을 지우거나 취소로 바꿔요">전시 참가기업으로 등록돼 있어요</span>` : ''}
+          ${m.goal_at ? `<span class="ct-ok">목표 달성함</span>` : m.closed_at ? `<span>끝냄 — 다시 열려면 «⋯»</span>` : ''}
+          ${moreMenu(r, m, { ch, goal, exh, dnc, neg, atts, people, co })}
+        </div>
+      </div>
     </div>
     ${editOpen.has(m.id) ? editForm(m) : ''}
   </div>`;
 }
 
+/* 반응을 누른 뒤 다음 연락일 칩 — 하나를 고르면 반응과 다음 연락일을 같이 저장한다.
+   Enter = 기본(굵은 칩), Esc = 취소 */
+function nextChips(m, k){
+  const R = REACTIONS[k];
+  const id = escAttr(m.id);
+  const chips = NEXT_CHIPS.map(([label, v]) => ({ label, date: chipDate(v), def: v === R.next }));
+  if(!chips.some(c => c.def)) chips.push({ label: R.next % 7 === 0 ? `${R.next / 7}주 뒤` : `${R.next}일 뒤`, date: addDays(R.next), def: true });
+  chips.sort((a, b) => a.date.localeCompare(b.date));
+  return `<div class="ct-next"><b>${escapeHtml(R.label)}</b> · 다음 연락
+    ${chips.map(c => `<button type="button" class="btn bs${c.def ? ' bp' : ''}"${c.def ? ' data-def="1"' : ''} onclick="recordContact('${id}','${k}','${c.date}')" title="${c.date}${c.def ? ' — 기본 · Enter' : ''}">${escapeHtml(c.label)} <span class="ct-next-d">${dayLabel(c.date).replace(/-/g, '/')}</span></button>`).join('')}
+    <label class="btn bs" title="다른 날을 고르면 바로 기록해요">날짜… <input type="date" min="${today()}" onchange="if(this.value)recordContact('${id}','${k}',this.value)"></label>
+    <button type="button" class="btn bs" data-cancel="1" onclick="cancelContactNext('${id}')" title="Esc">취소</button>
+  </div>`;
+}
+export function cancelContactNext(mid){ delete pendingReact[mid]; renderToday(); }
+
+/* ══════════════════════════════════════════
+   분류 바꾸기 — 카드의 분류 칩(차수 분류 = 그 차수가 맡은 기업DB 섹터)을 누르면 목록이 뜬다.
+   고르면 서버 한 트랜잭션(routes/data.js reclassifyMember)으로 ① 기업 섹터의 그 분류만 갈아끼우고
+   ② 그 분류 차수로 옮기고 ③ 연락 기록도 같이 옮긴다. 담당은 그대로(체크하면 새 차수 담당에게).
+   명단출처(m.source)는 분류가 아니라 명단을 채운 날 적은 이름이라 옆에 «출처 …»로만 보인다.
+   목록은 칩을 열 때 채운다 — 카드마다 미리 만들면 차수 수 × 명단 수만큼 돈다.
+══════════════════════════════════════════ */
+/* 모든 카드에 둔다. 분류가 없는 차수는 두 가지 — «[바이어] - 컨택»처럼 갈래를 안 나눈 바이어 차수(«갈래 고르기», 주황),
+   코엑스·킨텍스 등록업체·전시 주최자·자문위원 회의 같은 목록형 차수(«분류 없음», 회색 — 열면 «목록형 차수예요» 안내) */
+function catChip(r, m){
+  const cat = roundCategory(r);
+  const kind = cat ? '' : isBuyerRound(r) ? 'ct-cat-none' : 'ct-cat-flat';
+  return `<details class="ct-more ct-cat" ontoggle="openContactCat(this,'${escAttr(m.id)}')">
+    <summary class="${kind}" title="분류 — 누르면 다른 분류로 바꾸고 그 분류 차수로 옮겨요(기업DB 섹터도 같이)">🏷 ${escapeHtml(cat || (kind === 'ct-cat-none' ? '갈래 고르기' : '분류 없음'))} ▾</summary>
+    <div class="ct-more-menu ct-cat-menu"></div></details>`;
+}
+const orgSectorList = (orgId) => String(getOrgById(orgId)?.sectors || '').split('|').map(x => x.trim()).filter(Boolean);
+export function openContactCat(det, mid){
+  if(!det.open) return;
+  const m = ROUND_MEMBERS.find(x => x.id === mid);
+  const r = m && roundById(m.round_id);
+  if(!r) return;
+  const id = escAttr(mid);
+  const { rounds, loose } = reclassifyChoices(m);
+  const atts = attemptsOf(mid);
+  const nm = 'cc-' + id;
+  const row = (x) => `<label class="ct-cat-i${x.here ? ' on' : ''}${x.dup ? ' off' : ''}" data-q="${escapeHtml(x.cat + ' ' + x.r.name)}">
+      <input type="radio" name="${nm}" value="r:${escAttr(x.r.id)}"${x.here ? ' checked' : ''}${x.dup ? ' disabled' : ''}>
+      <span class="ct-cat-nm">${escapeHtml(x.cat)}</span>${x.r.name !== x.cat ? `<span class="ct-cat-k">${escapeHtml(x.r.name)}</span>` : ''}
+      ${x.here ? '<span class="ct-cat-now">지금</span>' : x.dup ? '<span class="ct-cat-k">이미 명단에 있음</span>' : ''}
+      <span class="ct-cat-n">${x.r.owner ? escapeHtml(x.r.owner) + ' · ' : ''}${x.n}곳</span></label>`;
+  let lastG = null;
+  const list = rounds.map(x => {
+    const g = x.side ? '바이어' : (x.group || '분야');
+    const head = g !== lastG ? `<div class="ct-cat-g">${escapeHtml(g)}</div>` : '';
+    lastG = g;
+    return head + row(x);
+  }).join('');
+  const secs = orgSectorList(m.org_id);
+  /* 같은 행사의 다른 분류 차수에도 이미 있는 기업 — 옮기면 한 행사에 같은 기업이 두 분류로 남는다 */
+  const also = rounds.filter(x => x.dup);
+  det.querySelector('.ct-cat-menu').innerHTML = `
+    <div class="ct-cat-h">분류 바꾸기</div>
+    ${!roundCategory(r) && !isBuyerRound(r) ? `<div class="ct-cat-k">«${escapeHtml(r.name)}»은 분류가 없는 목록형 차수예요 — 분류를 고르고 옮기면 이 차수 명단에서 빠져 그 분류 차수로 가요(되돌리기로 돌릴 수 있어요)</div>` : ''}
+    ${also.length ? `<div class="ct-cat-warn">⚠ 이미 다른 분류 차수에도 있음 — ${also.map(x => escapeHtml(x.r.name)).join(' · ')}</div>` : ''}
+    <div class="ct-cat-k">기업DB 섹터: ${secs.length ? escapeHtml(secs.join(' · ')) : '없음'}</div>
+    <input type="search" class="ct-cat-q" placeholder="분류 검색" oninput="filterContactCat(this)">
+    <div class="ct-cat-list">${list}
+      ${loose.length ? `<div class="ct-cat-g">차수 없음 — 기업DB만 바뀌어요</div>${loose.map(s => `<label class="ct-cat-i ct-cat-loose" data-q="${escapeHtml(s)}">
+        <input type="radio" name="${nm}" value="s:${escapeHtml(s)}"><span class="ct-cat-nm">${escapeHtml(s)}</span></label>`).join('')}` : ''}
+    </div>
+    <label class="ct-cat-opt"><input type="checkbox" id="cc-hand-${id}"> 새 차수 담당에게 넘기기 <span class="ct-cat-k">(기본: 담당 그대로${m.assignee ? ` · ${escapeHtml(m.assignee)}` : ''})</span></label>
+    ${atts.length || m.next_at ? `<div class="ct-cat-k">${[atts.length ? `연락 기록 ${atts.length}건` : '', m.next_at ? `다음 연락일 ${escapeHtml(m.next_at.slice(5))}` : ''].filter(Boolean).join('·')} 같이 가요</div>` : ''}
+    <div class="ct-cat-acts">
+      <button type="button" class="btn bs" onclick="this.closest('details').removeAttribute('open')">취소</button>
+      <button type="button" class="btn bp" onclick="reclassifyContactCommit('${id}')">바꾸고 옮기기</button>
+    </div>`;
+  det.querySelector('.ct-cat-q')?.focus();
+}
+export function filterContactCat(inp){
+  const q = inp.value.trim().toLowerCase();
+  inp.closest('.ct-cat-menu').querySelectorAll('.ct-cat-i').forEach(el => { el.hidden = !!q && !el.dataset.q.toLowerCase().includes(q); });
+}
+/* 화면 사본에 바뀐 섹터를 넣는다 — 기업DB(CO_DB)와 소속 연락처 beat(co-edit.js applyCoSectors와 같은 규칙) */
+function applySectorsLocal(orgId, sectors){
+  if(!getOrgById(orgId)) return;
+  applyOrgLocal({ id: orgId, sectors });
+  contacts.forEach(c => { if(String(c.org_id || '') === String(orgId)) c.beat = sectors; });
+  buildCoDB();
+}
+const lastReclass = {};   // 줄마다 방금 바꾼 것 — 알림의 «되돌리기»
+export async function reclassifyContactCommit(mid){
+  const pick = document.querySelector(`input[name="cc-${CSS.escape(mid)}"]:checked`)?.value || '';
+  const m = ROUND_MEMBERS.find(x => x.id === mid);
+  const from = m && roundById(m.round_id);
+  if(!m || !from || !pick) return;
+  const to = pick.startsWith('r:') ? roundById(pick.slice(2)) : null;
+  const toCat = to ? roundCategory(to) : pick.slice(2);
+  if(to && to.id === from.id){ document.querySelector(`#rm-${CSS.escape(mid)} details.ct-cat`)?.removeAttribute('open'); return; }
+  if(to && membersOf(to.id).some(x => String(x.org_id) === String(m.org_id))){ alert(`«${to.name}» 명단에 이미 있는 기업이에요.`); return; }
+  const hand = !!(to && to.owner && document.getElementById('cc-hand-' + mid)?.checked);
+  const fromCat = roundCategory(from);
+  const org = getOrgById(m.org_id);
+  const before = org ? String(org.sectors || '') : null;
+  const after = org ? replaceSector(orgSectorList(m.org_id), fromCat, toCat).join('|') : null;
+  const atts = attemptsOf(mid);
+  const prev = { round_id: m.round_id, assignee: m.assignee || '' };
+  /* 화면 먼저 바꾸고, 서버가 거절하면 되돌린다 */
+  const put = (rid, asg, secs) => {
+    m.round_id = rid; m.assignee = asg; atts.forEach(a => { a.round_id = rid; });
+    if(org && secs !== null) applySectorsLocal(m.org_id, secs);
+  };
+  put(to ? to.id : m.round_id, hand ? to.owner : prev.assignee, after);
+  renderToday(); renderRoundNav();
+  busy++;
+  const res = await reclassifyRoundMember({ member_id: mid, to_round_id: to ? to.id : undefined,
+    sector_to: to ? undefined : toCat, assignee: hand ? to.owner : undefined });
+  busy--;
+  if(!res.ok){
+    put(prev.round_id, prev.assignee, before); renderToday(); renderRoundNav();
+    contactToast(`분류를 못 바꿨어요 — ${escapeHtml(res.error || '저장 실패')} · 아무것도 바뀌지 않았어요`);
+    return;
+  }
+  /* 서버가 계산한 값이 정본 — 그 사이 남이 섹터를 고쳤으면 그 위에 갈아끼운 값이 온다 */
+  const saved = res.org ? res.org.sectors : after;
+  if(res.org) applySectorsLocal(m.org_id, saved);
+  if(res.member) Object.assign(m, { round_id: res.member.round_id, assignee: res.member.assignee || '' });
+  lastReclass[mid] = { prev, before: res.org ? res.org.before : before, after: saved };
+  const nm = memberName(m);
+  trackAction('edit', '컨택 분류 바꿈', nm, `«${escapeHtml(nm)}» 분류 ${escapeHtml(fromCat || from.name)} → ${escapeHtml(toCat)}`
+    + (to ? ` · 차수 ${escapeHtml(from.name)} → ${escapeHtml(to.name)}${atts.length ? ` (기록 ${atts.length}건 같이)` : ''}` : ' · 차수 그대로')
+    + (org && before !== saved ? ` · 기업DB 섹터 «${escapeHtml(before || '없음')}» → «${escapeHtml(saved)}»` : ''));
+  renderToday(); renderRoundNav();
+  contactToast(`«${escapeHtml(nm)}» ${escapeHtml(toCat)}(으)로 ${to ? '옮겼어요' : '바꿨어요 — 이 행사에 그 분류 차수가 없어 명단은 그대로예요'}${org && before !== saved ? ' · 기업DB 섹터도 바꿈' : ''}`,
+    `undoContactReclassify('${escAttr(mid)}')`);
+}
+export async function undoContactReclassify(mid){
+  const u = lastReclass[mid];
+  const m = ROUND_MEMBERS.find(x => x.id === mid);
+  if(!u || !m) return;
+  delete lastReclass[mid];
+  document.getElementById('contact-toast')?.remove();
+  const atts = attemptsOf(mid);
+  const now = { round_id: m.round_id, assignee: m.assignee || '' };
+  const put = (st, secs) => {
+    m.round_id = st.round_id; m.assignee = st.assignee; atts.forEach(a => { a.round_id = st.round_id; });
+    if(u.before !== null) applySectorsLocal(m.org_id, secs);
+  };
+  put(u.prev, u.before);
+  renderToday(); renderRoundNav();
+  busy++;
+  const res = await reclassifyRoundMember({ member_id: mid, to_round_id: u.prev.round_id, assignee: u.prev.assignee,
+    org_sectors: u.before ?? '', expect_sectors: u.before === null ? '' : u.after });
+  busy--;
+  if(!res.ok){
+    put(now, u.after); renderToday(); renderRoundNav();
+    contactToast(`되돌리지 못했어요 — ${escapeHtml(res.error || '저장 실패')}`);
+    return;
+  }
+  trackAction('edit', '컨택 분류 되돌림', memberName(m), `«${escapeHtml(memberName(m))}» 분류 바꾸기를 되돌림 — ${escapeHtml(roundById(u.prev.round_id)?.name || '')}`);
+  renderToday(); renderRoundNav();
+  contactToast(`«${escapeHtml(memberName(m))}» 분류 바꾸기를 되돌렸어요`);
+}
+/* 차수 편집창 «분야» — 자유 입력이면 목록 밖 글자(협단체 ↔ 협∙단체)가 저장돼 자동 편입·분류가 어긋났다.
+   섹터 목록에서만 고른다. 목록에 없는 옛 값은 그대로 보이게 남겨 저장해도 지워지지 않는다 */
+function roundSectorSelect(r){
+  const cur = String(r?.sector || '');
+  const names = [...new Set(COMPANY_SECTORS.map(x => x.name).filter(Boolean))];
+  const hint = !cur && r && isBuyerRound(r) && roundCategory(r) ? ` — 이름으로는 «${roundCategory(r)}»` : '';
+  return `<select id="re-sector" class="ct-re-sector">
+    <option value="">비움 — 자동으로 안 붙어요${escapeHtml(hint)}</option>
+    ${cur && !names.includes(cur) ? `<option value="${escapeHtml(cur)}" selected>${escapeHtml(cur)} (섹터 목록에 없음)</option>` : ''}
+    ${names.map(n => `<option value="${escapeHtml(n)}"${n === cur ? ' selected' : ''}>${escapeHtml(n)}</option>`).join('')}
+  </select>`;
+}
+
+/* «⋯» 메뉴 — 한 건마다 누르는 것은 반응 단추 2~3개뿐이라, 드물게 쓰는 것은 여기로 모은다(12-02).
+   드문 반응(more)·채널 바꾸기·목표·끝내기·연락 안 함·고치기·빼기·옮기기 */
+function moreMenu(r, m, { ch, goal, exh, dnc, neg, atts, people, co }){
+  const id = escAttr(m.id);
+  const open = !m.closed_at && !goal;
+  const item = (on, label, extra = '') => `<button type="button" class="ct-more-i" onclick="${on}" ${extra}>${label}</button>`;
+  return `<details class="ct-more"><summary title="번호 오류·채널·목표·끝내기·연락 안 함·고치기·빼기·옮기기">⋯</summary><div class="ct-more-menu">
+    ${open ? moreReactions(ch).map(k => item(`recordContact('${id}','${k}')`, `${escapeHtml(REACTIONS[k].label)} 기록`, k === 'wrongnum' ? 'style="color:var(--re)"' : '')).join('') : ''}
+    ${open ? `<label class="ct-more-i">채널 <select onchange="pickContactChannel('${id}',this.value)">
+      ${CHANNELS.map(c => `<option${c === ch ? ' selected' : ''}>${c}</option>`).join('')}</select></label>` : ''}
+    ${exh ? '' : item(`toggleContactGoal('${id}')`, m.goal_at ? '목표 달성 취소' : goalIsExh(r) ? '✓ 전시 참가기업으로 등록' : `✓ ${escapeHtml(r.goal || '목표')} 달성`, m.goal_at ? '' : 'style="color:var(--g)"')}
+    ${goal ? '' : m.closed_at ? item(`reopenContactMember('${id}')`, '다시 열기') : item(`closeContactMember('${id}')`, '끝내기')}
+    ${dnc ? item(`restoreFromDnc('${id}')`, '연락 안 함 풀기')
+      : neg && !goal ? item(`moveToDnc(['${id}'])`, '🚫 연락 안 함으로 옮기기', 'style="color:var(--re);font-weight:600"') : ''}
+    ${item(`toggleContactEdit('${id}')`, editOpen.has(m.id) ? '담당·표시·주의사항 닫기' : '담당·표시·주의사항 고치기')}
+    ${atts.length ? '' : item(`removeContactMember('${id}')`, '명단에서 빼기')}
+    ${item(`openMoveMember('${id}')`, '다른 차수로 옮기기', 'title="다른 차수 명단으로 옮겨요 — 연락 기록·담당·메모도 같이 가요"')}
+  </div></details>`;
+}
+
 function hist(m, atts){
-  const others = CONTACT_ATTEMPTS.filter(a => a.org_id === m.org_id && a.member_id !== m.id)
-    .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+  const others = newestFirst(CONTACT_ATTEMPTS.filter(a => a.org_id === m.org_id && a.member_id !== m.id));
   const line = (a, showRound) => {
     const rr = showRound ? roundById(a.round_id) : null;
     const mineLast = a === atts[0] && a.by_email === currentUser?.email;
@@ -808,11 +1026,25 @@ async function patchMember(m, patch){
   return true;
 }
 
-export async function recordContact(mid, reaction){
+/* nextAt — 다음 연락일 칩에서 고른 날(YYYY-MM-DD). pickNext 반응을 nextAt 없이 누르면 칩부터 띄운다 */
+export async function recordContact(mid, reaction, nextAt){
   const m = ROUND_MEMBERS.find(x => x.id === mid);
   const r = m && roundById(m.round_id);
   const R = REACTIONS[reaction];
   if(!m || !r || !R) return;
+  if(R.pickNext && !R.close && nextAt === undefined){
+    const memoEl0 = document.getElementById('ca-memo-' + mid);
+    if(memoEl0) memoDraft[mid] = memoEl0.value;   // 칩을 그리며 다시 그려도 치던 메모가 남게
+    pendingReact[mid] = reaction; activeMid = mid; renderToday();
+    return;
+  }
+  /* «날짜…» 칸은 손으로 지난 날을 칠 수 있다(min은 고르기만 막는다) — 오늘 이전은 받지 않는다(12-02 리뷰) */
+  if(nextAt && (!/^\d{4}-\d{2}-\d{2}$/.test(nextAt) || nextAt < today())){
+    renderToday();
+    contactToast(`다음 연락일은 오늘(${escapeHtml(today())})부터 고를 수 있어요 — ${escapeHtml(nextAt)}은(는) 저장하지 않았어요`);
+    return;
+  }
+  delete pendingReact[mid];
   const ch = pickedChannel[mid] || r.channel || 'TM';
   const people = peopleOf(m);
   const pid = pickedPersonId(m, people);
@@ -831,7 +1063,7 @@ export async function recordContact(mid, reaction){
   // 반응을 남기면 «거는 중»도 풀린다
   const patch = { calling_by: '', calling_at: '', ...(R.close
     ? { closed_at: today(), closed_reason: R.label, next_at: '' }
-    : { next_at: R.next ? addDays(R.next) : '' }) };
+    : { next_at: nextAt !== undefined ? nextAt : R.next ? addDays(R.next) : '' }) };
   prev.calling_by = m.calling_by || ''; prev.calling_at = m.calling_at || '';
   delete memoDraft[mid];
   busy++;
@@ -849,9 +1081,13 @@ export async function recordContact(mid, reaction){
   const res2 = await saveRoundMember({ id: m.id, ...patch });
   busy--;
   if(!res2.ok){ Object.assign(m, prev); renderToday(); renderRoundNav(); }
-  // 카드가 순서 뒤로 가거나 «기다림»으로 빠져 눈앞에서 사라진다 — 무엇을 남겼는지 아래에 알린다
-  contactToast(`<b>${escapeHtml(memberName(m))}</b> — ${escapeHtml(ch)} ${escapeHtml(R.label)}${a.contact_name ? ` (${escapeHtml(a.contact_name)})` : ''} 기록함`,
-    `undoContactAttempt('${escAttr(a.id)}',true)`);
+  /* 카드가 순서 뒤로 가거나 «기다림»으로 빠져 눈앞에서 사라진다 — 무엇을 남겼는지 아래에 알린다.
+     저장은 요청 두 번(기록 → 명단 줄)이다. 두 번째가 실패하면 기록은 남고 다음 연락일·끝냄만 빠지므로 그렇다고 알린다(12-02 리뷰) */
+  const tail = !res2.ok
+    ? ` · <b style="color:#FFB4B4">${R.close ? '끝냄 표시' : '다음 연락일'}은 저장 못 함 — 카드에서 다시 정해 주세요</b>`
+    : !R.close && patch.next_at ? ` · 다음 연락 ${escapeHtml(dayLabel(patch.next_at))}` : '';
+  contactToast(`<b>${escapeHtml(memberName(m))}</b> — ${escapeHtml(ch)} ${escapeHtml(R.label)}${a.contact_name ? ` (${escapeHtml(a.contact_name)})` : ''} 기록함${tail}`,
+    `undoContactAttempt('${escAttr(a.id)}',true)`, a.id);
   trackAction('log', '컨택 기록', memberName(m),
     `<b>${escapeHtml(memberName(m))}</b> · ${escapeHtml(r.name)} · ${escapeHtml(ch)} <b>${escapeHtml(R.label)}</b>${
       a.contact_name ? ` (${escapeHtml(a.contact_name)})` : ''}${note ? ` — ${escapeHtml(note)}` : ''}`,
@@ -1084,7 +1320,7 @@ export function setContactMiss(on){ missFil = !!on; showLimit = 150; renderToday
 function pitchBox(m){
   const p = aiPitch[m.id];
   const link = `<a href="javascript:void(0)" onclick="askContactPitch('${escAttr(m.id)}')" style="color:var(--a)">${p && !p.loading ? '↻ 다시 분석' : '✨ AI 영업 방향'}</a>`;
-  if(!p) return `<div style="font-size:var(--fs-11);margin-top:4px">${link}</div>`;
+  if(!p) return '';   // 처음 «✨ AI 영업 방향» 링크는 카드의 .ct-meta 줄에 있다
   if(p.loading) return `<div style="font-size:var(--fs-11);color:var(--i4);margin-top:4px">✨ 회사를 검색하고 연락 기록을 살펴보는 중… (20~40초)</div>`;
   if(p.error) return `<div style="font-size:var(--fs-11);color:var(--re);margin-top:4px">AI 분석 실패 — ${escapeHtml(p.error)} · ${link}</div>`;
   const row = (k, v) => v ? `<div><b style="color:var(--i2)">${k}</b> ${escapeHtml(v)}</div>` : '';
@@ -1119,12 +1355,69 @@ export async function askContactPitch(mid){
 }
 export function closeContactPitch(mid){ delete aiPitch[mid]; renderToday(); }
 
+/* ══════════════════════════════════════════
+   기업 요약 — 통화 전에 이 기업을 한 화면에서 파악한다(12-02). 읽기만 한다.
+   기업 정보 정본은 기업DB(co-db.js) — 고치기는 기업명 → «기업DB에서 열기»에서.
+   지난 대화 요지는 모든 차수·행사의 메모를 최근 순으로 그대로 모은 것(AI로 보내지 않는다).
+══════════════════════════════════════════ */
+const coSumOpen = new Set();
+export function toggleContactCoSum(mid){ coSumOpen.has(mid) ? coSumOpen.delete(mid) : coSumOpen.add(mid); renderToday(); }
+let mailAsked = false;             // 메일 기록 받기는 한 번만 청한다(api/lazy-logs.js)
+function coSummary(r, m, co, people){
+  const blk = (title, body, wide) => `<div${wide ? ' class="ct-sum-wide"' : ''}><div class="ct-sum-h">${title}</div>${body}</div>`;
+  const kv = (k, v) => v ? `<div><span class="ct-sum-k">${k}</span> ${v}</div>` : '';
+  const web = co.website || '';
+  const intro = String(co.intro || '').split(/\r?\n/).map(x => x.trim()).find(Boolean) || '';
+  const coBody = kv('섹터', (co.sectors || []).map(x => `<span class="pill p-teal">${escapeHtml(x)}</span>`).join(' '))
+    + kv('업종', escapeHtml(co.kind || '')) + kv('품목', escapeHtml(co.products || ''))
+    + kv('웹', web ? `<a href="${escAttr(/^https?:/i.test(web) ? web : 'https://' + web)}" target="_blank" rel="noopener" style="color:var(--a)">${escapeHtml(web)}</a>` : '')
+    + kv('소개', escapeHtml(intro.length > 140 ? intro.slice(0, 140) + '…' : intro))
+    + kv('기업 메모', escapeHtml(co.notes || ''));
+  const evs = (co.events || []).slice().sort((a, b) => String(b.date || b.year || '').localeCompare(String(a.date || a.year || '')));
+  const evBody = evs.map(e => `<div><b>${escapeHtml(e.short || e.name || evLabel(e.key))}</b>${(e.roles || []).length ? ` · ${escapeHtml(e.roles.join('·'))}` : ''}${
+    (e.people || []).length ? ` <span class="ct-sum-k">— ${escapeHtml(e.people.join(', '))}</span>` : ''}</div>`).join('');
+  const all = fullContacts(co), left = all.length - all.filter(c => !hasLeft(c)).length;
+  const pBody = people.map(p => `<div><b>${escapeHtml(p.nameKo || p.nameEn || '')}</b> <span class="ct-sum-k">${escapeHtml([p.deptKo, p.titleKo].filter(Boolean).join(' '))}</span>${
+    eventsOfPerson(p.id).slice(0, 3).map(e => ` <span class="pill ${e.key === r.event_id ? 'p-blue' : 'p-gray'}">${escapeHtml(e.label)}</span>`).join('')}</div>`).join('')
+    + (left ? `<div class="ct-sum-k">퇴사 ${left}명</div>` : '');
+  const ourBody = kv('우리 담당', escapeHtml(m.assignee || '없음')) + kv('주의사항', m.caution ? `<span style="color:var(--re)">${escapeHtml(m.caution)}</span>` : '')
+    + kv('통화 가능 시간', escapeHtml(m.call_hours || ''));
+  const notes = newestFirst(CONTACT_ATTEMPTS.filter(a => a.org_id === m.org_id && String(a.note || '').trim())).slice(0, 5);
+  const noteBody = notes.map(a => { const rr = roundById(a.round_id);
+    return `<div class="ct-sum-note"><span class="ct-sum-k">${escapeHtml(String(a.at || '').slice(0, 10))} · ${escapeHtml([rr ? evLabel(rr.event_id) : '', rr?.name || ''].filter(Boolean).join(' '))} · ${escapeHtml(REACTIONS[a.reaction]?.label || a.reaction || '')}${a.by_name ? ` · ${escapeHtml(a.by_name)}` : ''}</span> ${escapeHtml(a.note)}</div>`; }).join('');
+  /* 전시 참가(모든 행사) · 주고받은 메일 수 — 메일 본문은 기업DB·전시 화면에서 */
+  const key = normalizeCompanyKey(co.nameKo || co.nameEn || '');
+  const exs = EXHIBITORS.filter(x => (x.org_id && x.org_id === m.org_id) || (key && (x.company_key === key || normalizeCompanyKey(x.company_name || '') === key)));
+  let mail;
+  if(logsLoaded('mail')){
+    const ids = new Set(exs.map(x => x.id));
+    const n = EXH_LOGS.filter(l => ids.has(l.exhibitor_id) && (l.direction === 'in' || l.direction === 'out')).length;
+    mail = `메일 ${n}통`;
+  } else if(!mailAsked){
+    mailAsked = true;
+    ensureLogs('mail').then(ok => { if(ok) renderToday(); });
+    mail = '메일 기록 불러오는 중…';
+  } else mail = '메일 기록을 아직 못 불러왔어요';
+  const dm = CONTACT_ATTEMPTS.filter(a => a.org_id === m.org_id && a.channel === 'DM').length;
+  const exBody = exs.map(x => `<div><b>${escapeHtml(evLabel(x.event_id))}</b> · ${escapeHtml(x.status || '')}${x.booth_no ? ` · 부스 ${escapeHtml(x.booth_no)}` : ''}</div>`).join('')
+    + `<div class="ct-sum-k">${escapeHtml(mail)}${exs.length ? '(전시)' : ''} · 컨택 DM ${dm}건</div>`;
+  return `<div class="ct-sum">
+    ${blk('기업', coBody || '<span class="ct-sum-k">기업DB에 적힌 것이 없어요</span>')}
+    ${blk('우리 담당 · 주의', ourBody)}
+    ${blk(`참가 이력 ${evs.length}`, evBody || '<span class="ct-sum-k">없음</span>')}
+    ${blk(`소속 연락처 ${people.length}`, pBody || '<span class="ct-sum-k">없음</span>')}
+    ${blk(`지난 대화 요지 — 모든 차수의 메모 최근 ${notes.length}줄`, noteBody || '<span class="ct-sum-k">남긴 메모가 없어요</span>', true)}
+    ${blk(`전시 참가 ${exs.length} · 메일`, exBody, true)}
+  </div>`;
+}
+
 function histLine(co){
   const evs = (co?.events || []).slice().sort((a, b) => String(b.date || b.year).localeCompare(String(a.date || a.year)));
-  if(!evs.length) return co ? `<div style="font-size:var(--fs-11);color:var(--i4);margin-top:4px">참가 이력 없음</div>` : '';
-  return `<div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:var(--fs-11);margin-top:4px">
-    <span style="color:var(--i4)">참가 이력</span>
-    ${evs.map(e => `<span class="pill p-gray" title="${escAttr([e.name, e.roles.join('·'), e.people.join(', ')].filter(Boolean).join(' — '))}">${escapeHtml(e.short || e.name)}${e.roles.length ? ` · ${escapeHtml(e.roles.join('·'))}` : ''}</span>`).join('')}
+  if(!evs.length) return co ? `<div class="ct-hist">참가 이력 없음</div>` : '';
+  return `<div class="ct-hist">
+    <span>참가 이력</span>
+    ${evs.slice(0, 3).map(e => `<span class="pill p-gray" title="${escAttr([e.name, e.roles.join('·'), e.people.join(', ')].filter(Boolean).join(' — '))}">${escapeHtml(e.short || e.name)}${e.roles.length ? ` · ${escapeHtml(e.roles.join('·'))}` : ''}</span>`).join('')}
+    ${evs.length > 3 ? `<span class="pill p-gray" title="${escAttr(evs.slice(3).map(e => e.short || e.name).join(', '))}">+${evs.length - 3}</span>` : ''}
   </div>`;
 }
 export function contactMemo(mid, v){ memoDraft[mid] = v; }
@@ -1141,16 +1434,108 @@ export function markCalling(mid, fromTel){
   return true;
 }
 
-/* 아래 알림 — 6초 뒤 사라진다. 되돌리기를 누르면 방금 기록을 지운다 */
-function contactToast(html, undo){
+/* 아래 알림 — 6초 뒤 사라진다. 되돌리기를 누르면 방금 기록을 지운다.
+   aid를 주면 «메모 더 쓰기» — 카드가 목록에서 빠진 뒤에도 방금 기록의 메모를 그 자리에서 고친다 */
+function contactToast(html, undo, aid){
+  /* «메모 더 쓰기» 칸에 저장 안 한 글이 있으면 새 알림이 덮기 전에 같은 길(contactAttemptMemo)로 저장한다 —
+     다음 곳을 기록하면 쓰던 글이 조용히 사라졌다(12-02 리뷰). 실패하면 저장 함수가 빨간 알림을 띄운다 */
+  const ta = document.getElementById('ct-toast-memo');
+  const pa = ta && CONTACT_ATTEMPTS.find(x => x.id === ta.dataset.aid);
+  if(pa && ta.value.trim() !== String(pa.note || '').trim()){
+    window.contactAttemptMemo(pa.id, ta.value);
+    html += ` · <span style="opacity:.8">앞 기록(${escapeHtml(memberNameOfAttempt(pa))})에 쓰던 메모는 저장함</span>`;
+  }
   document.getElementById('contact-toast')?.remove();
   const el = document.createElement('div');
   el.id = 'contact-toast';
-  el.style.cssText = 'position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:1100;background:var(--i1);color:var(--on);border-radius:var(--r);padding:9px 14px;font-size:var(--fs-12);display:flex;gap:12px;align-items:center;box-shadow:var(--shl);max-width:calc(100vw - 32px)';
-  el.innerHTML = `<span>${html}</span>${undo ? `<a href="javascript:void(0)" onclick="${undo}" style="color:#9DB4FF;font-weight:700;white-space:nowrap">되돌리기</a>` : ''}`;
+  el.style.cssText = 'position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:1100;background:var(--i1);color:var(--on);border-radius:var(--r);padding:9px 14px;font-size:var(--fs-12);display:flex;gap:12px;align-items:center;flex-wrap:wrap;box-shadow:var(--shl);max-width:calc(100vw - 32px)';
+  el.innerHTML = `<span>${html}</span>${aid ? `<a href="javascript:void(0)" onclick="contactToastMemo('${escAttr(aid)}')" style="color:#9DB4FF;font-weight:700;white-space:nowrap">메모 더 쓰기</a>` : ''}${undo ? `<a href="javascript:void(0)" onclick="${undo}" style="color:#9DB4FF;font-weight:700;white-space:nowrap">되돌리기</a>` : ''}`;
   document.body.appendChild(el);
-  setTimeout(() => { if(el.isConnected) el.remove(); }, 6000);
+  el._t = setTimeout(() => { if(el.isConnected) el.remove(); }, 6000);
 }
+/* «메모 더 쓰기» — 알림을 메모 칸으로 펼친다(닫을 때까지 안 사라짐).
+   저장은 연락처 상세의 기록 메모 고치기(contact-mails.js contactAttemptMemo)와 같은 길 — contact_attempts.note */
+export function contactToastMemo(aid){
+  const el = document.getElementById('contact-toast');
+  const a = CONTACT_ATTEMPTS.find(x => x.id === aid);
+  if(!el || !a) return;
+  clearTimeout(el._t);
+  const id = escAttr(aid);
+  el.innerHTML = `<div style="display:flex;flex-direction:column;gap:6px">
+    <span>${escapeHtml(memberNameOfAttempt(a))} — ${escapeHtml(REACTIONS[a.reaction]?.label || a.reaction || '')} 기록의 메모</span>
+    <textarea id="ct-toast-memo" data-aid="${id}" class="ct-toast-memo" rows="6" placeholder="통화 내용·관심 분야·다음에 할 말">${escapeHtml(a.note || '')}</textarea>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button class="btn bs bp" onclick="saveContactToastMemo('${id}')">메모 저장</button>
+      <button class="btn bs" onclick="document.getElementById('contact-toast')?.remove()">닫기</button>
+      <span id="cm-msg-${id}" style="font-size:var(--fs-11)"></span></div></div>`;
+  const ta = document.getElementById('ct-toast-memo');
+  ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+const memberNameOfAttempt = (a) => { const m = ROUND_MEMBERS.find(x => x.id === a.member_id); return m ? memberName(m) : ''; };
+export async function saveContactToastMemo(aid){
+  const v = document.getElementById('ct-toast-memo')?.value ?? '';
+  await window.contactAttemptMemo(aid, v);   // 실패하면 그쪽이 «저장 못 함»을 cm-msg-에 띄우고 값을 되돌린다
+  const a = CONTACT_ATTEMPTS.find(x => x.id === aid);
+  if(a && a.note === String(v).trim()){
+    renderToday();
+    setTimeout(() => document.getElementById('contact-toast')?.remove(), 900);
+  }
+}
+
+/* ══════════════════════════════════════════
+   단축키 1~5 — 반응 단추(mainReactions 순서). 누르는 곳은 «지금 카드»:
+   마지막으로 누른 카드, 없거나 목록에서 빠졌으면 맨 위 카드(테두리로 보인다).
+   입력칸(메모·날짜·고르기)에 손이 가 있거나 창이 떠 있으면 동작하지 않는다 — 치던 글자로 기록되지 않게.
+══════════════════════════════════════════ */
+let activeMid = null;
+const cardOf = (mid) => (mid ? document.getElementById('rm-' + mid) : null);
+function curCard(){
+  const a = cardOf(activeMid);
+  if(a && a.querySelector('.ct-acts')) return a;
+  return [...document.querySelectorAll('#v-today [id^="rm-"]')].find(el => el.querySelector('.ct-acts')) || null;
+}
+function markCur(){
+  document.querySelectorAll('#v-today .ct-cur').forEach(el => el.classList.remove('ct-cur'));
+  curCard()?.classList.add('ct-cur');
+}
+/* 컨택 창(차수·명단·메일·기업 정보)은 이름으로, 그 밖의 드로어(연락처 상세 등)·전역 모달·덮개 창은
+   overlay-nav.js anyOverlayOpen으로 막는다 — 기업명 → 기업 정보 → 담당자를 누르면 연락처 서랍이 떠 있는데
+   숫자 키가 서랍 뒤 카드에 기록됐다(12-02 리뷰) */
+const OVERLAYS = ['round-ed', 'round-fill', 'round-import', 'round-assign', 'round-move', 'round-remove', 'round-send', 'round-mail', 'co-peek'];
+const shortcutsOn = () => curApp === 'crm' && crmV === 'today' && !evAll && !!document.getElementById('v-today')?.offsetParent
+  && !OVERLAYS.some(id => document.getElementById(id)) && !anyOverlayOpen();
+document.addEventListener('mousedown', (e) => {
+  const c = e.target.closest?.('#v-today [id^="rm-"]');
+  if(c){ activeMid = c.id.slice(3); markCur(); }
+  // 열어 둔 «⋯» 메뉴는 밖을 누르면 닫는다
+  document.querySelectorAll('details.ct-more[open]').forEach(d => { if(!d.contains(e.target)) d.removeAttribute('open'); });
+});
+document.addEventListener('keydown', (e) => {
+  // 메모를 쓰다 Esc — 칸에서 나와 바로 숫자 키로 기록한다
+  if(e.key === 'Escape' && document.activeElement?.classList?.contains('ct-memo')){ document.activeElement.blur(); return; }
+  // 다음 연락일 칩이 떠 있으면 Enter = 기본 칩, Esc = 취소
+  if((e.key === 'Enter' || e.key === 'Escape') && !e.ctrlKey && !e.metaKey && !e.altKey){
+    const a0 = document.activeElement;
+    if(a0 && /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(a0.tagName)) return;
+    const b = shortcutsOn() && curCard()?.querySelector(e.key === 'Enter' ? '.ct-next [data-def]' : '.ct-next [data-cancel]');
+    if(b){ e.preventDefault(); b.click(); }
+    return;
+  }
+  if(e.ctrlKey || e.metaKey || e.altKey || e.repeat || !/^[1-9]$/.test(e.key)) return;
+  const a = document.activeElement;
+  if(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return;
+  if(!shortcutsOn()) return;
+  const card = curCard();
+  const btn = card?.querySelector(`.ct-acts [data-sc="${e.key}"]`);
+  if(!btn) return;
+  e.preventDefault();
+  /* 끝내는 반응(부정)을 키로 누르면 한 번 묻는다 — 고르지 않았으면 맨 위 카드가 대상이라
+     잘못 눌러 엉뚱한 곳을 끝낼 수 있었다(12-02 리뷰). 마우스로 누를 때는 그대로 */
+  const R = REACTIONS[btn.dataset.k];
+  const name = card.querySelector('a')?.textContent.trim() || '';
+  if(R?.close && !confirm(`«${name}»을(를) ${R.label}(으)로 기록하고 끝낼까요?`)) return;
+  btn.click();
+});
 
 /* ══════════════════════════════════════════
    팀원 기록 받아 오기 — 여럿이 같은 명단을 동시에 돌린다.
@@ -1269,8 +1654,7 @@ export function openRoundEditor(id){
     ${fld('re-script', '스크립트 링크 — 통화하면서 열어 볼 문서', r?.script_url || '', { ph: 'https://claude.ai/artifact/…' })}
     <div style="display:flex;gap:8px">
       <label style="flex:1;display:flex;flex-direction:column;gap:3px;font-size:var(--fs-11);color:var(--i3);margin-bottom:9px">분야 — 이 분야로 기업DB에 들어오는 기업이 이 차수에 자동으로 붙어요
-        <input id="re-sector" list="re-sectors" value="${escapeHtml(r?.sector || '')}" placeholder="비우면 자동으로 안 붙어요" style="font-size:var(--fs-12_5);padding:6px 8px;border:1px solid var(--i6);border-radius:var(--rs)">
-        <datalist id="re-sectors">${COMPANY_SECTORS.map(x => `<option value="${escapeHtml(x.name || x.label || x.id || '')}">`).join('')}</datalist></label>
+        ${roundSectorSelect(r)}</label>
       <label style="flex:1;display:flex;flex-direction:column;gap:3px;font-size:var(--fs-11);color:var(--i3);margin-bottom:9px">분야 담당자 — 새로 붙는 기업의 담당이 돼요
         <input id="re-owner" list="ct-owners" value="${escapeHtml(r?.owner || '')}" placeholder="이름" style="font-size:var(--fs-12_5);padding:6px 8px;border:1px solid var(--i6);border-radius:var(--rs)">
         ${ownerList(r || { event_id: evSel })}</label>
@@ -1895,13 +2279,14 @@ export async function sendCommit(){
 }
 
 Object.assign(window, {
+  openContactCat, filterContactCat, reclassifyContactCommit, undoContactReclassify,
   fillMode, fillPickSec, openSendToRound, openAssign, assignCommit, setContactOwner, sendRoundInfo, sendCommit, setContactNotToday, openMoveMember, moveMemberCommit,
   moveToDnc, restoreFromDnc, setContactInt,
   pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setEvAllView, toggleNavClosed, exportRoundList, exportEvAllCoXlsx, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactEdit, askContactPitch, closeContactPitch,
   pickContactPerson, pickContactChannel, recordContact, undoContactAttempt, setContactNext,
   toggleContactGoal, closeContactMember, reopenContactMember, saveContactMemberEdit, removeContactMember,
   openContactCo, openRoundMember, openPersonForm, savePersonForm,
-  setContactSrc, setContactMiss, contactMemo, markCalling, syncContactNow, openRoundEditor, saveRoundEditor, toggleRoundClosed, removeRound,
+  setContactSrc, setContactMiss, cancelContactNext, toggleContactCoSum, contactMemo, contactToastMemo, saveContactToastMemo, markCalling, syncContactNow, openRoundEditor, saveRoundEditor, toggleRoundClosed, removeRound,
   openFillRound, fillAddNew, fillPickEv, fillToggleRole, fillToggle, fillAll, fillCommit, fillSearch, fillAddOne,
   removeOrCloseMembers, openBulkRemove, bulkRemoveFilter, bulkRemoveAll, bulkRemoveCount, bulkRemoveCommit,
 });

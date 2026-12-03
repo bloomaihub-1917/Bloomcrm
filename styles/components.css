@@ -131,7 +131,113 @@ tr.row-sel{background:var(--ad)}
 .klb{font-size:var(--fs-11);font-weight:700;color:var(--i2)}.kct{font-size:var(--fs-10);color:var(--i4);background:var(--i7);padding:1px 6px;border-radius:var(--rd-pill);font-weight:600}
 .kcs{display:flex;flex-direction:column;gap:6px;flex:1;min-height:0;overflow-y:auto;padding-bottom:4px}
 /* 컨택 반응 단추 — «부정»은 옆 단추와 떼어 둔다(잘못 누르면 그 기업이 끝난다) */
-.ct-acts .ct-neg{margin-left:8px}
+/* 결과 단추 5개는 크게, 숫자는 단축키(contact-tab.js mainReactions) */
+/* 컨택 메모 — 전체 폭, 반응 단추 위. 평소 2줄로 작게 두고, 누르거나 쓰기 시작하면 5줄로 늘고
+   쓰는 만큼 더 늘어난다(카드 2~3장이 한 화면에 보이게) */
+.ct-memo{order:-1;flex:1 1 100%;width:100%;box-sizing:border-box;field-sizing:content;resize:vertical;
+  min-height:calc(1.5em * 2 + 14px);max-height:calc(1.5em * 20 + 14px);font-family:inherit;font-size:var(--fs-13);line-height:1.5;
+  padding:6px 8px;margin-bottom:0;border:1px solid var(--i6);border-radius:var(--rs)}
+.ct-memo:focus{min-height:calc(1.5em * 5 + 14px)}
+/* 기록 알림의 «메모 더 쓰기» */
+.ct-toast-memo{width:min(560px,calc(100vw - 64px));box-sizing:border-box;field-sizing:content;min-height:calc(1.5em * 6 + 14px);max-height:50vh;
+  font-family:inherit;font-size:var(--fs-13);line-height:1.5;padding:6px 8px;border:0;border-radius:var(--rs);resize:vertical}
+/* 반응 뒤 다음 연락일 칩(contact-tab.js nextChips) — 결과 단추 자리에 뜬다 */
+.ct-next{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:var(--fs-12);color:var(--i2)}
+.ct-next .btn{min-height:32px}
+.ct-next-d{font-size:var(--fs-10);opacity:.75}
+.ct-next input[type=date]{font-size:var(--fs-11);border:0;background:none;padding:0}
+/* 컨택 카드 «기업 요약» — 통화 전에 한 화면으로(contact-tab.js coSummary, 읽기만) */
+.ct-sum-tg{display:inline-block;margin-top:2px;font-size:var(--fs-11);color:var(--a)}
+.ct-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px 18px;margin-top:5px;padding:9px 11px;
+  background:var(--i9);border-radius:var(--rs);font-size:var(--fs-11_5);line-height:1.55;color:var(--i2)}
+.ct-sum-wide{grid-column:1/-1}
+.ct-sum-h{font-size:var(--fs-11);font-weight:700;color:var(--i3);margin-bottom:2px}
+.ct-sum-k{color:var(--i4)}
+.ct-sum-note{padding:2px 0;border-bottom:1px solid var(--i8)}
+.ct-sum .pill{padding:0 6px}
+/* 단축키가 가는 카드 */
+.ct-cur{box-shadow:0 0 0 2px var(--a)}
+/* ── 컨택 카드 틀(시안) ── 머리(기업·분류·상태) → 담당자 → 최근 기록 → 메모·단추.
+   글자는 본문 12px·보조 11px 두 가지만, 단추는 «결과 5개»(테두리)와 «보조»(테두리 없음) 두 가지만 */
+.ct-card{background:var(--W);border:1px solid var(--ct-bd,var(--i6));border-left:4px solid var(--ct-stripe,var(--i6));border-radius:var(--r);padding:8px 14px;
+  font-size:var(--fs-12);line-height:1.45;color:var(--i2);display:flex;flex-direction:column;gap:6px}
+.ct-card-neg{background:var(--rb)}.ct-card-done{background:var(--i8)}
+.ct-h{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}
+.ct-h .pill{padding:0 7px}
+.ct-card .ct-name{font-size:var(--fs-14);font-weight:700;color:var(--i1)}
+.ct-sub{font-size:var(--fs-11);color:var(--i4)}
+.ct-h-r{margin-left:auto;display:flex;align-items:center;gap:8px}
+.ct-info{display:flex;flex-direction:column;gap:6px}
+.ct-ppl{display:flex;flex-direction:column;gap:2px}
+.ct-p{display:flex;align-items:center;flex-wrap:wrap;gap:0 8px;cursor:pointer}
+.ct-ppl.ct-solo{flex-direction:row;flex-wrap:wrap;align-items:center;gap:0 12px}
+.ct-p input{margin:0}.ct-solo .ct-p input{display:none}
+.ct-p-n{font-weight:600;color:var(--i1)}.ct-p-d{color:var(--i3)}.ct-p-pick{font-size:var(--fs-11);font-weight:600;color:var(--a)}
+.ct-p-c a,.ct-add,.ct-last a,.ct-meta a{color:var(--a)}.ct-p-no{color:var(--re)}.ct-p-ed{color:var(--i4)}
+.ct-last{display:flex;align-items:center;flex-wrap:wrap;gap:0 6px;color:var(--i3)}.ct-last b{color:var(--i2)}.ct-last-n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}.ct-last-none{color:var(--i4)}
+.ct-meta{display:flex;align-items:center;flex-wrap:wrap;gap:0 12px;font-size:var(--fs-11);color:var(--i4)}
+.ct-hist{display:flex;align-items:center;flex-wrap:wrap;gap:4px;max-width:100%;font-size:var(--fs-11);color:var(--i4)}
+.ct-notes{display:flex;flex-direction:column;gap:2px;font-size:var(--fs-11);color:var(--i3)}.ct-notes:empty{display:none}
+.ct-note-am{color:var(--am)}.ct-note-re{color:var(--re)}
+.ct-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,30rem);gap:6px 16px;align-items:stretch}
+.ct-act-area{display:flex;flex-wrap:wrap;align-content:flex-start;align-items:center;gap:6px;padding-left:14px;border-left:1px solid var(--i7)}
+.ct-acts{display:contents}
+.ct-r-grp{flex:1 1 100%;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.ct-acts .ct-r{white-space:nowrap}
+@media(max-width:480px){.ct-r-grp{grid-template-columns:repeat(auto-fit,minmax(5.5rem,1fr))}}
+.ct-acts .ct-r{min-height:32px;padding:5px 4px;justify-content:center;font-size:var(--fs-12);font-weight:600;color:var(--i1)}
+.ct-acts .ct-neg{color:var(--re)}
+.ct-r .ct-key{font-size:var(--fs-10);font-weight:600;color:var(--i4);border:1px solid var(--i6);border-radius:var(--rd-4);padding:0 4px;margin-left:2px}
+.ct-side{flex:1 1 auto;display:flex;gap:2px}
+.ct-g{border-color:transparent;background:none;color:var(--i3);padding:5px 8px;font-size:var(--fs-11_5)}
+.ct-foot{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:var(--fs-11);color:var(--i4)}
+.ct-foot input[type=date]{font-size:var(--fs-11);border:1px solid var(--i6);border-radius:var(--rd-4);padding:1px 3px}
+.ct-ok{color:var(--g)}
+.ct-next{flex:1 1 auto}
+/* 두 칸 카드 — 왼쪽은 읽을 것(담당자·최근 기록·이력), 오른쪽은 할 것(메모·단추·다음 연락). 좁은 화면은 한 칸 */
+@media (max-width:900px){
+  .ct-body{grid-template-columns:minmax(0,1fr)}
+  .ct-act-area{padding-left:0;border-left:0}
+}
+/* «⋯» 메뉴 — 드물게 쓰는 일 */
+.ct-more{position:relative;margin-left:auto}
+.ct-more>summary{list-style:none;cursor:pointer;font-size:var(--fs-15);font-weight:700;color:var(--i3);padding:0 10px;border:1px solid var(--i6);border-radius:var(--rs);line-height:1.4}
+.ct-more>summary::-webkit-details-marker{display:none}
+.ct-more[open]>summary{background:var(--ad);color:var(--a);border-color:var(--a)}
+.ct-more-menu{position:absolute;right:0;bottom:calc(100% + 4px);z-index:20;min-width:220px;display:flex;flex-direction:column;gap:1px;padding:5px;background:var(--W);border:1px solid var(--i6);border-radius:var(--r);box-shadow:var(--shl)}
+.ct-more-i{display:flex;align-items:center;gap:6px;text-align:left;background:none;border:0;border-radius:var(--rs);padding:6px 9px;font-size:var(--fs-12);color:var(--i2);cursor:pointer}
+.ct-more-i:hover{background:var(--i8)}
+.ct-more-i select{font-size:var(--fs-11);padding:2px 4px;border:1px solid var(--i6);border-radius:var(--rs)}
+/* 카드 분류 칩 «🏷 분류 ▾»과 «분류 바꾸기» 목록(contact-tab.js catChip·openContactCat) — ct-more 틀을 아래로 펼친다 */
+.ct-cat{margin-left:0}
+.ct-cat>summary{font-size:var(--fs-11);font-weight:600;color:var(--a);background:var(--ad);border-color:var(--a);border-radius:var(--rd-pill);padding:1px 9px}
+.ct-cat>summary.ct-cat-none{color:var(--am);background:var(--ab);border-color:var(--am)}
+.ct-cat>summary.ct-cat-flat{color:var(--i3);background:var(--i8);border-color:var(--i6)}
+.ct-cat .ct-cat-menu{left:0;right:auto;top:calc(100% + 4px);bottom:auto;width:min(380px,calc(100vw - 48px));max-height:min(480px,70vh);overflow-y:auto;gap:4px;padding:10px 12px}
+.ct-cat-h{font-size:var(--fs-13);font-weight:700;color:var(--i1)}
+.ct-cat-k{font-size:var(--fs-11);color:var(--i4)}
+.ct-cat-q{font-size:var(--fs-12);padding:5px 8px;border:1px solid var(--i6);border-radius:var(--rs)}
+.ct-cat-list{display:flex;flex-direction:column;gap:1px;border-top:1px solid var(--i7);border-bottom:1px solid var(--i7);padding:4px 0}
+.ct-cat-g{font-size:var(--fs-10_5);font-weight:700;color:var(--i3);padding:6px 4px 2px}
+.ct-cat-i{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 6px;border-radius:var(--rs);font-size:var(--fs-12);color:var(--i2);cursor:pointer}
+.ct-cat-i:hover{background:var(--i8)}
+.ct-cat-i input{margin:0}
+.ct-cat-i.on{background:var(--ad)}
+.ct-cat-i.off,.ct-cat-loose{opacity:.55}
+.ct-cat-i.off{cursor:not-allowed}
+.ct-cat-nm{font-weight:600}
+.ct-cat-now{font-size:var(--fs-10_5);font-weight:700;color:var(--a)}
+.ct-cat-n{margin-left:auto;font-size:var(--fs-11);color:var(--i4)}
+.ct-cat-opt{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:var(--fs-11_5);color:var(--i2);cursor:pointer}
+.ct-cat-opt input{margin:0}
+.ct-cat-acts{display:flex;justify-content:flex-end;gap:6px}
+.ct-cat-warn{font-size:var(--fs-11_5);font-weight:600;color:var(--am);background:var(--ab);border-radius:var(--rs);padding:4px 8px}
+/* 좁은 화면(아래 탭 바가 보이는 768px 이하) — 칩 자리에서 펼치면 화면 밖·아래로 넘쳤다(390px에서 9px, 601~768px에서 목록이 아래로).
+   화면 아래에 좌우 --pad-x만 두고 붙이되, 아래 탭 바(--mob-nav-h)를 가리지 않게 그 위에 둔다 */
+@media(max-width:768px){.ct-cat .ct-cat-menu{position:fixed;left:var(--pad-x);right:var(--pad-x);top:auto;bottom:calc(var(--mob-nav-h) + env(safe-area-inset-bottom,0px) + var(--gap-sec));width:auto;max-height:calc(100dvh - var(--mob-nav-h) - 8rem);z-index:1050}}
+/* 명단출처 — 분류가 아니라 명단을 채운 날 적은 이름(round_members.source) */
+/* 차수 편집창 «분야» — 섹터 목록에서만 고른다 */
+.ct-re-sector{font-size:var(--fs-12_5);padding:6px 8px;border:1px solid var(--i6);border-radius:var(--rs)}
 .kcard{background:var(--W);border:1px solid var(--i6);border-radius:var(--rl);padding:10px 10px 9px;cursor:pointer;box-shadow:var(--sh);transition:all .15s}
 .kcard:hover{border-color:var(--a);box-shadow:0 4px 14px rgba(59,91,219,.12);transform:translateY(-1px)}
 .kct2{display:flex;align-items:flex-start;gap:7px;margin-bottom:6px}
@@ -796,3 +902,25 @@ tr.row-sel{background:var(--ad)}
 .g2b-ul{font-size:var(--fs-11);color:var(--i2);line-height:1.8;padding-left:18px;margin:4px 0 0}
 .g2b-tag{font-size:var(--fs-10_5);color:var(--i4)}
 #g2b-out .stat-grid{margin-top:var(--gap-sec)}
+/* 컨택 «메일 보내기» 창(contact-mail.js) — 창 높이를 고정하고 왼쪽(받는 사람·문구)·오른쪽(미리보기)으로 나눈다.
+   창 자체는 스크롤하지 않고, 왼쪽이 길면 왼쪽만·미리보기는 안쪽에서만 넘긴다. 좁은 화면은 한 칸 */
+.rm-win{display:flex;flex-direction:column;gap:var(--gap-sec);box-sizing:border-box;width:min(1800px,100%);height:min(92vh,60rem);padding:var(--pad-x);
+  background:var(--W);border-radius:var(--rd-12);overflow:hidden}
+.rm-h{display:flex;align-items:center;gap:8px}
+.rm-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,28rem));gap:8px}
+.rm-main{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:minmax(0,36rem) minmax(0,1fr);gap:var(--pad-x)}
+.rm-left{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:var(--gap-sec)}
+.rm-right{min-height:0;min-width:0;display:flex}
+.rm-pv{flex:1 1 auto;min-width:0;overflow:auto;padding:9px 11px;box-sizing:border-box;background:var(--i8);border:1px solid var(--i6);border-radius:var(--rd-7);
+  font-size:var(--fs-11_5);white-space:pre-wrap;line-height:1.55}
+.rm-tplbar{display:flex;align-items:center;gap:8px;margin-bottom:4px;font-size:var(--fs-11);color:var(--i4)}
+.rm-tplbar .btn{margin-left:auto;flex:0 0 auto}
+.rm-ta{width:100%;box-sizing:border-box;height:5rem;overflow:hidden;resize:vertical;font-size:var(--fs-11_5);line-height:1.45}
+.rm-ta-open{height:clamp(14rem,48vh,34rem);overflow:auto}
+.rm-f{flex:0 0 auto;display:flex;align-items:center;gap:8px}
+@media (max-width:900px){
+  .rm-main{display:block;overflow:auto}
+  .rm-left{overflow:visible;margin-bottom:var(--gap-sec)}
+  .rm-pv{min-height:14rem}
+  .rm-right{display:block}
+}

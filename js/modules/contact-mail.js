@@ -36,7 +36,7 @@ const enOf = (m) => (cm.lang === 'en' ? true : cm.lang === 'ko' ? false : isEn(m
 
    1) 담당자 메일이 있으면 담당자에게 — 한 명(최근 연락한 사람 먼저) 또는 «모두»
    2) 메일 있는 담당자가 없으면 기업DB «대표 메일»로 — 담당자 이름을 몰라 {담당자}는
-      «담당자»(영문 Sir/Madam)로 채워지고, 기록에는 «대표 메일»로 남는다(contact_id 없음)
+      기업명으로 채워지고(기업명도 없으면 «담당자»·영문 Sir/Madam), 기록에는 «대표 메일»로 남는다(contact_id 없음)
    3) 둘 다 없으면 못 보낸다
    대표 메일은 담당자가 있을 때 덧붙이지 않는다 — 같은 회사에 두 통이 간다. 꼭 같이 보내야 하면
    «이 기업에 메일»(한 기업) 창에서 대표 메일을 함께 체크한다.
@@ -73,18 +73,21 @@ function addDays(n){
 /* html이면 채우는 값도 HTML 글자로 바꾼다 — 기업명의 & < 가 태그로 읽히지 않게 */
 function fill(t, m, person, en, html){
   const ev = EVENT_LIST.find(e => e.key === roundById(cm.rid)?.event_id) || {};
-  // 대표 메일로 가는 곳은 이름이 없다 — {담당자}는 «담당자»/Sir/Madam
+  // 받는 사람 이름이 없으면(대표 메일·이름 없는 연락처) {담당자}는 기업명만 나간다 — «담당자»/Sir/Madam은 기업명도 없을 때만
   const nm = person ? (en ? person.nameEn : person.name) : '';
   const co = coOf(m.org_id);
+  const corp = en ? (co?.nameEn || memberName(m)) : memberName(m);
   const vars = {
     ...eventVarValues(ev.key, en),   // {행사일}·{장소}·{주최}… 행사 칸(mail-vars.js)
     ...senderVarValues(en),          // {보내는사람}·{보내는사람전화} — 내 계정(mail-vars.js)
-    기업: en ? (co?.nameEn || memberName(m)) : memberName(m),
-    담당자: nm || (en ? 'Sir/Madam' : '담당자'),
+    기업: corp,
+    담당자: nm || corp || (en ? 'Sir/Madam' : '담당자'),
     직함: nm ? ((en ? person.titleEn : person.title) || '') : '',
     행사: (en ? (ev.name_en || ev.name) : ev.name) || evLabel(ev.key),
   };
-  return dropEmptyTitle(String(t || ''), vars.직함).replace(varPattern('contact'), (_, k) => html ? escapeHtml(vars[k] ?? '') : (vars[k] ?? ''));
+  // 이름이 없어 {담당자}가 기업명으로 채워지면 «{기업} {담당자}님»이 «기업 기업님»이 된다 — 같은 값이면 한 번만
+  const src = String(t || '').replace(/{기업}[ 	]+{담당자}/g, (x) => vars.기업 && vars.기업 === vars.담당자 ? '{담당자}' : x);
+  return dropEmptyTitle(src, vars.직함).replace(varPattern('contact'), (_, k) => html ? escapeHtml(vars[k] ?? '') : (vars[k] ?? ''));
 }
 /* 본문 — 문구가 태그로 시작하면 HTML로 보낸다(docs/html-mail-guide.md). text는 HTML을 못 보는 프로그램용 */
 function bodyOf(m, person, en){
@@ -101,6 +104,7 @@ export function openRoundMail(rid, mid, preIds){
   const r = roundById(rid);
   if(!r) return;
   cm = { rid, ids: new Set(), who: 'one', lang: 'auto', sending: false, only: null, toIds: new Set(),
+    open: { ko: false, en: false },
     tpl: { subject_ko: r.mail_subject_ko || '', body_ko: r.mail_body_ko || '', subject_en: r.mail_subject_en || '', body_en: r.mail_body_en || '' } };
   const m = mid && membersOf(rid).find(x => x.id === mid);
   if(m){
@@ -123,16 +127,55 @@ function pickTurn(){
   cm.ids = new Set(membersOf(cm.rid).filter(m => isTurn(m) && peopleTo(m, cm.who).length).map(m => m.id));
 }
 
+/* 오른쪽 미리보기 — 문구를 고치는 동안에도 이 칸만 다시 그린다(왼쪽 입력칸은 그대로) */
+function pvHtml(){
+  const r = roundById(cm.rid);
+  const list = cm.only ? membersOf(cm.rid).filter(m => m.id === cm.only)
+    : membersOf(cm.rid).slice().sort((a, b) => isTurn(b) - isTurn(a) || memberName(a).localeCompare(memberName(b), 'ko'));
+  const sample = list.filter(m => cm.ids.has(m.id))[0];
+  const sp = sample && peopleTo(sample, cm.who)[0];
+  const prev = sample ? { s: fill(cm.tpl[enOf(sample) ? 'subject_en' : 'subject_ko'], sample, sp, enOf(sample)),
+    b: bodyOf(sample, sp, enOf(sample)) } : null;
+  return prev ? `<div class="rm-pv"><div style="font-size:var(--fs-10);color:var(--i4);margin-bottom:4px">미리보기 — ${escapeHtml(memberName(sample))}</div><b>${escapeHtml(prev.s)}</b>${prev.b.html ? `<div class="rm-pvhtml" style="white-space:normal;background:#fff;padding:6px;margin-top:8px;overflow:hidden;border-radius:var(--rs)"><div style="font-size:var(--fs-10);color:var(--i4);margin-bottom:4px">HTML로 보냄</div><iframe class="rm-pvframe" title="HTML 메일 미리보기" style="display:block;border:0;background:#fff;transform-origin:0 0" srcdoc="${escapeHtml(`<!doctype html><meta charset=utf-8><style>html,body{margin:0;background:#fff}</style>${prev.b.html}`)}"></iframe></div>` : `
+
+${escapeHtml(prev.b.text)}`}</div>` : '';
+}
+/* HTML 메일은 iframe 안에 그린다 — 화면 안에 바로 넣으면 CRM의 표·칸 스타일이 덮어써 칸이 늘어나고 줄이 생긴다.
+   본문 표 폭(보통 1000px)으로 그린 뒤 칸 너비에 맞춰 줄인다 */
+function bindPvFrame(el){
+  const fr = el.querySelector('.rm-pvframe');
+  if (fr) fr.addEventListener('load', () => {
+    const d = fr.contentDocument; if(!d) return;
+    const box = fr.parentElement.clientWidth - 12;
+    const fixed = Math.max(0, ...[...d.querySelectorAll('table[width], td[width]')].map(t => /%/.test(t.getAttribute('width')) ? 0 : parseInt(t.getAttribute('width'), 10) || 0));
+    const w = Math.max(box, fixed), k = w > box ? box / w : 1;
+    fr.style.width = w + 'px';
+    const fit = () => {
+      const h = d.documentElement.scrollHeight;
+      fr.style.height = h + 'px';
+      fr.style.transform = k < 1 ? `scale(${k})` : '';
+      fr.style.marginBottom = k < 1 ? `${-h * (1 - k)}px` : '';
+    };
+    fit();
+    d.querySelectorAll('img').forEach(im => { if(!im.complete) im.addEventListener('load', fit); });
+  });
+}
+let pvTimer = null;
+function refreshPv(){
+  const box = document.querySelector('#round-mail .rm-right');
+  if(!cm || !box) return;
+  const top = box.firstElementChild?.scrollTop || 0;
+  box.innerHTML = pvHtml();
+  if(box.firstElementChild) box.firstElementChild.scrollTop = top;
+  bindPvFrame(box);
+}
+
 function render(){
   if(!cm) return;
   const r = roundById(cm.rid);
   const list = cm.only ? membersOf(cm.rid).filter(m => m.id === cm.only)
     : membersOf(cm.rid).slice().sort((a, b) => isTurn(b) - isTurn(a) || memberName(a).localeCompare(memberName(b), 'ko'));
   const picked = list.filter(m => cm.ids.has(m.id));
-  const sample = picked[0];
-  const sp = sample && peopleTo(sample, cm.who)[0];
-  const prev = sample ? { s: fill(cm.tpl[enOf(sample) ? 'subject_en' : 'subject_ko'], sample, sp, enOf(sample)),
-    b: bodyOf(sample, sp, enOf(sample)) } : null;
   const opt = (v, cur, l) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`;
   const ST = { todo: '보낼 차례', again: '다시 보낼 차례', wait: '기다림', done: '끝남' };
   let el = document.getElementById('round-mail');
@@ -142,20 +185,21 @@ function render(){
     el.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px';
     document.body.appendChild(el);
   }
-  el.innerHTML = `<div style="background:var(--W);border-radius:var(--rd-12);width:min(1800px,100%);max-height:92vh;overflow:auto;padding:16px 18px">
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+  el.innerHTML = `<div class="rm-win">
+    <div class="rm-h">
       <div style="font-size:var(--fs-14);font-weight:700">메일 보내기 — ${cm.only && list[0] ? `${escapeHtml(memberName(list[0]))} <span style="font-weight:400;color:var(--i4)">· ${escapeHtml(r.name)}</span>` : escapeHtml(r.name)}</div>
       <span style="font-size:var(--fs-11);color:var(--i4)">${cm.only ? '이 기업에 한 통 — 컨택 기록에 «DM · 보냄»으로 남깁니다' : '기업마다 한 통씩 따로 보내고 그 기업 컨택 기록에 «DM · 보냄»으로 남깁니다'}</span>
       <button class="drcls" style="margin-left:auto" onclick="closeRoundMail()">✕</button>
     </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
+    <div class="rm-opts">
       <div><div class="mlbl">언어</div><select class="fi" onchange="rmSet('lang',this.value)">${opt('auto', cm.lang, '기업별 자동 (해외는 영문)')}${opt('ko', cm.lang, '모두 국문')}${opt('en', cm.lang, '모두 영문')}</select></div>
       ${cm.only ? '<div></div>' : `<div><div class="mlbl">받는 사람</div><select class="fi" onchange="rmSet('who',this.value)">${opt('one', cm.who, '한 명 (카드에서 고른 받을 사람)')}${opt('all', cm.who, '메일 있는 담당자 모두')}</select></div>`}
     </div>
-    <div style="display:grid;grid-template-columns:minmax(0,.7fr) minmax(0,.9fr) minmax(0,2.4fr);gap:14px">
+    <div class="rm-main">
+      <div class="rm-left">
       ${cm.only && list[0] ? `<div>
         <div class="mlbl" style="margin:0 0 4px">받는 사람 — 체크한 사람 모두가 한 통의 받는 사람이 돼요</div>
-        <div style="border:1px solid var(--i6);border-radius:var(--r);max-height:360px;overflow:auto">
+        <div style="border:1px solid var(--i6);border-radius:var(--r);max-height:30vh;overflow:auto">
           ${peopleOf(list[0]).map(p => { const mail = mailOfPerson(p), has = !!mail; return `<label style="display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--i8);font-size:var(--fs-11_5);opacity:${has ? 1 : .5}">
             <input type="checkbox" ${cm.toIds.has(String(p.id)) ? 'checked' : ''} ${has ? '' : 'disabled'} onchange="rmTo('${escAttr(String(p.id))}',this.checked)">
             <b>${escapeHtml(p.nameKo || p.nameEn || '')}</b><span style="color:var(--i4)">${escapeHtml([p.deptKo, p.titleKo].filter(Boolean).join(' '))}</span>
@@ -174,7 +218,7 @@ function render(){
           <button class="btn" style="font-size:var(--fs-10)" onclick="rmAll(true)">전체</button>
           <button class="btn" style="font-size:var(--fs-10)" onclick="rmAll(false)">해제</button>
         </div>
-        <div style="border:1px solid var(--i6);border-radius:var(--r);max-height:360px;overflow:auto">
+        <div style="border:1px solid var(--i6);border-radius:var(--r);max-height:30vh;overflow:auto">
           ${list.map(m => { const ps = peopleTo(m, cm.who); const st = memberState(m); return `<label style="display:flex;gap:6px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--i8);font-size:var(--fs-11_5);opacity:${ps.length ? 1 : .5}">
             <input type="checkbox" ${cm.ids.has(m.id) ? 'checked' : ''} ${ps.length ? '' : 'disabled'} onchange="rmPick('${escAttr(m.id)}',this.checked)">
             <b style="flex:0 0 auto">${escapeHtml(memberName(m))}</b>
@@ -198,43 +242,27 @@ function render(){
             onclick="openMailTemplates('contact','${escAttr(r.event_id || '')}')">양식 보관함</button></div>`; })()}
         <details${cm.lang !== 'en' ? ' open' : ''}><summary style="cursor:pointer;font-size:var(--fs-11_5);font-weight:700;margin-bottom:4px">국문 문구</summary>
           <input class="fi" style="font-size:var(--fs-11_5);margin-bottom:4px" placeholder="[{행사}] 비즈니스 상담회 주선신청 안내" value="${escapeHtml(cm.tpl.subject_ko)}" oninput="rmTpl('subject_ko',this.value)">
-          <textarea class="fi" rows="7" style="font-size:var(--fs-11_5);width:100%" placeholder="{기업} {담당자}님, 안녕하세요." oninput="rmTpl('body_ko',this.value)">${escapeHtml(cm.tpl.body_ko)}</textarea></details>
+          ${tplBar('ko')}<textarea class="fi rm-ta${cm.open.ko ? ' rm-ta-open' : ''}" data-k="ko" onfocus="rmEdit('ko',true)" placeholder="{기업} {담당자}님, 안녕하세요." oninput="rmTpl('body_ko',this.value)">${escapeHtml(cm.tpl.body_ko)}</textarea></details>
         <details${cm.lang === 'en' ? ' open' : ''} style="margin-top:6px"><summary style="cursor:pointer;font-size:var(--fs-11_5);font-weight:700;margin-bottom:4px">영문 문구</summary>
           <input class="fi" style="font-size:var(--fs-11_5);margin-bottom:4px" value="${escapeHtml(cm.tpl.subject_en)}" oninput="rmTpl('subject_en',this.value)">
-          <textarea class="fi" rows="7" style="font-size:var(--fs-11_5);width:100%" placeholder="Dear {담당자}," oninput="rmTpl('body_en',this.value)">${escapeHtml(cm.tpl.body_en)}</textarea></details>
+          ${tplBar('en')}<textarea class="fi rm-ta${cm.open.en ? ' rm-ta-open' : ''}" data-k="en" onfocus="rmEdit('en',true)" placeholder="Dear {담당자}," oninput="rmTpl('body_en',this.value)">${escapeHtml(cm.tpl.body_en)}</textarea></details>
         ${varChipsHtml('contact', { ev: r.event_id })}
         <div style="font-size:var(--fs-10_5);color:var(--i4);margin-top:4px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <span>칸은 기업마다 채워집니다. 본문을 &lt;table&gt; 같은 태그로 시작하면 HTML로 보내요(<a href="https://github.com/bloomaihub-1917/Bloomcrm/blob/master/docs/html-mail-guide.md" target="_blank" rel="noopener" style="color:var(--a)">작성 가이드</a>).</span>
           <a href="javascript:void(0)" onclick="saveRoundMailTpl()" style="color:var(--a)">이 문구를 차수 양식으로 저장</a>
           <span id="rm-saved" style="color:var(--g)"></span></div>
       </div>
-      <div style="min-width:0">
-        ${prev ? `<div style="padding:9px 11px;background:var(--i8);border:1px solid var(--i6);border-radius:var(--rd-7);font-size:var(--fs-11_5);white-space:pre-wrap;line-height:1.55;height:calc(92vh - 150px);overflow:auto"><div style="font-size:var(--fs-10);color:var(--i4);margin-bottom:4px">미리보기 — ${escapeHtml(memberName(sample))}</div><b>${escapeHtml(prev.s)}</b>${prev.b.html ? `<div class="rm-pvhtml" style="white-space:normal;background:#fff;padding:6px;margin-top:8px;overflow:hidden;border-radius:var(--rs)"><div style="font-size:var(--fs-10);color:var(--i4);margin-bottom:4px">HTML로 보냄</div><iframe class="rm-pvframe" title="HTML 메일 미리보기" style="display:block;border:0;background:#fff;transform-origin:0 0" srcdoc="${escapeHtml(`<!doctype html><meta charset=utf-8><style>html,body{margin:0;background:#fff}</style>${prev.b.html}`)}"></iframe></div>` : `\n\n${escapeHtml(prev.b.text)}`}</div>` : ''}
+      </div>
+      <div class="rm-right">
+        ${pvHtml()}
       </div>
     </div>
-    <div style="display:flex;gap:8px;align-items:center;margin-top:12px">
+    <div class="rm-f">
       <button class="btn bp" onclick="sendRoundMail()" ${picked.length && !cm.sending ? '' : 'disabled'}>${cm.only ? '보내기' : `${picked.length}곳에 보내기`}</button>
       <span id="rm-msg" style="font-size:var(--fs-11);color:var(--i4)"></span>
     </div>
   </div>`;
-  /* HTML 메일은 iframe 안에 그린다 — 화면 안에 바로 넣으면 CRM의 표·칸 스타일이 덮어써 칸이 늘어나고 줄이 생긴다.
-     본문 표 폭(보통 1000px)으로 그린 뒤 칸 너비에 맞춰 줄인다 */
-  const fr = el.querySelector('.rm-pvframe');
-  if (fr) fr.addEventListener('load', () => {
-    const d = fr.contentDocument; if(!d) return;
-    const box = fr.parentElement.clientWidth - 12;
-    const fixed = Math.max(0, ...[...d.querySelectorAll('table[width], td[width]')].map(t => /%/.test(t.getAttribute('width')) ? 0 : parseInt(t.getAttribute('width'), 10) || 0));
-    const w = Math.max(box, fixed), k = w > box ? box / w : 1;
-    fr.style.width = w + 'px';
-    const fit = () => {
-      const h = d.documentElement.scrollHeight;
-      fr.style.height = h + 'px';
-      fr.style.transform = k < 1 ? `scale(${k})` : '';
-      fr.style.marginBottom = k < 1 ? `${-h * (1 - k)}px` : '';
-    };
-    fit();
-    d.querySelectorAll('img').forEach(im => { if(!im.complete) im.addEventListener('load', fit); });
-  });
+  bindPvFrame(el);
 }
 
 export function rmSet(k, v){
@@ -257,7 +285,32 @@ export function rmAll(on){
   render();
 }
 // 문구는 다시 그리지 않고 담아만 둔다 — 그리면 입력 중인 칸이 초기화된다
-export function rmTpl(k, v){ if(cm) cm.tpl[k] = v; }
+export function rmTpl(k, v){
+  if(!cm) return;
+  cm.tpl[k] = v;
+  const lg = k.slice(-2);
+  const c = document.querySelector(`#round-mail .rm-cnt[data-k="${lg}"]`);
+  if(c && k.startsWith('body')) c.textContent = cntText(v);
+  clearTimeout(pvTimer);
+  pvTimer = setTimeout(refreshPv, 250);   // 고치는 동안 오른쪽 미리보기만 따라간다
+}
+/* 긴 문구(뉴스레터)는 평소 앞 3줄만 보이게 접어 두고, 칸을 누르거나 «펼쳐서 고치기»를 누르면 커진다.
+   칸은 접어도 화면에 그대로 있어 칸 넣기·알림·발송 본문은 그대로다 */
+const cntText = (v) => `${looksHtml(v) ? 'HTML 뉴스레터 · ' : ''}${String(v || '').length.toLocaleString()}자 — 확인은 오른쪽 미리보기`;
+const tplBar = (lg) => `<div class="rm-tplbar"><span class="rm-cnt" data-k="${lg}">${cntText(cm.tpl['body_' + lg])}</span>
+  <button type="button" class="btn bs" data-k="${lg}" onclick="rmEdit('${lg}')">${cm.open[lg] ? '▴ 접기' : '✎ 펼쳐서 고치기'}</button></div>`;
+export function rmEdit(lg, on){
+  if(!cm) return;
+  const open = on === undefined ? !cm.open[lg] : !!on;
+  cm.open[lg] = open;
+  const ta = document.querySelector(`#round-mail .rm-ta[data-k="${lg}"]`);
+  const b = document.querySelector(`#round-mail .rm-tplbar .btn[data-k="${lg}"]`);
+  if(b) b.textContent = open ? '▴ 접기' : '✎ 펼쳐서 고치기';
+  if(!ta) return;
+  ta.classList.toggle('rm-ta-open', open);
+  if(open && on === undefined) ta.focus();
+  if(!open){ ta.scrollTop = 0; ta.blur(); }
+}
 
 /* 양식 보관함에서 불러오기 — 이번 창의 문구만 바꾼다. 차수 양식으로 남기려면 «차수 양식으로 저장» */
 export function rmLib(id){
@@ -352,4 +405,4 @@ export async function sendRoundMail(){
   window.renderCrm?.(); renderRoundNav();
 }
 
-Object.assign(window, { openRoundMail, rmLib, refreshRoundMail, rmTo, closeRoundMail: close, rmSet, rmPick, rmAll, rmTpl, saveRoundMailTpl, sendRoundMail });
+Object.assign(window, { openRoundMail, rmLib, refreshRoundMail, rmTo, closeRoundMail: close, rmSet, rmPick, rmAll, rmTpl, rmEdit, saveRoundMailTpl, sendRoundMail });
