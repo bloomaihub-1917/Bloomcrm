@@ -882,6 +882,10 @@ tr.row-sel{background:var(--ad)}
 .rm-right{min-height:0;min-width:0;display:flex}
 .rm-pv{flex:1 1 auto;min-width:0;overflow:auto;padding:9px 11px;box-sizing:border-box;background:var(--i8);border:1px solid var(--i6);border-radius:var(--rd-7);
   font-size:var(--fs-11_5);white-space:pre-wrap;line-height:1.55}
+.rm-tplbar{display:flex;align-items:center;gap:8px;margin-bottom:4px;font-size:var(--fs-11);color:var(--i4)}
+.rm-tplbar .btn{margin-left:auto;flex:0 0 auto}
+.rm-ta{width:100%;box-sizing:border-box;height:5rem;overflow:hidden;resize:vertical;font-size:var(--fs-11_5);line-height:1.45}
+.rm-ta-open{height:clamp(14rem,48vh,34rem);overflow:auto}
 .rm-f{flex:0 0 auto;display:flex;align-items:center;gap:8px}
 @media (max-width:900px){
   .rm-main{display:block;overflow:auto}
