@@ -72,8 +72,10 @@ registerAiDraft('ex', () => {
       const body = fillExhTemplate(en ? tpl.body_en : tpl.body_ko, x, st, en, ctx);
       if(exhDrUi.exhReply){
         // 회신은 제목을 두고, 처음 회신 초안(인용된 원래 메일) 위에 새 글을 얹는다 — 다시 눌러도 겹치지 않게
-        exhDrUi.exhReply.curBody = `${body}\n\n${String(exhDrUi.exhReply.body || '').replace(/^\s+/, '')}`;
-        if(bEl){ bEl.value = exhDrUi.exhReply.curBody; bEl.dataset.touched = '1'; }
+        const quoted = String(exhDrUi.exhReply.body || '').replace(/^\s+/, '');
+        // HTML 양식이면 인용한 원본을 HTML 글자로 바꾸고 줄바꿈은 <br> — «이름 <주소>»가 태그로 읽혀 사라지지 않게
+        exhDrUi.exhReply.curBody = looksHtml(body) ? `${body}<br><br>${escapeHtml(quoted).replace(/\n/g, '<br>')}` : `${body}\n\n${quoted}`;
+        if(bEl){ bEl.value = exhDrUi.exhReply.curBody; bEl.dataset.touched = '1'; renderExhBodyPreview(x.id); }
         return;
       }
       if(sEl && subj) sEl.value = subj;
@@ -315,7 +317,7 @@ async function sendExhMailNow(exhId){
     id: res.logId, exhibitor_id: x.id, kind, ts: nowStamp(), direction: 'out', channel: '이메일',
     counterpart: [to.join(', '), cc.length ? `(cc) ${cc.join(', ')}` : ''].filter(Boolean).join(' '),
     category, subject, answered_at: '', answer: '', status: 'done',
-    body: text + ((attachments.length || fileIds.length) ? `\n\n[첨부] ${[...mailFilesOf(x.event_id).filter(f => fileIds.includes(f.id)).map(f => f.filename), ...attachments.map(a => a.filename)].join(', ')}` : ''),
+    body: body.text + ((attachments.length || fileIds.length) ? `\n\n[첨부] ${[...mailFilesOf(x.event_id).filter(f => fileIds.includes(f.id)).map(f => f.filename), ...attachments.map(a => a.filename)].join(', ')}` : ''),
     author_email: currentUser?.email || '', author_name: currentUser?.name || '',
   });
   trackAction('add', '참가사 메일', x.event_id, `${exhNames(x).ko || x.id} — ${subject}`, { kind: 'exhibitor', id: x.id, tab: 'mail' });
