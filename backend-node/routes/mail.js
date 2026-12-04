@@ -28,7 +28,7 @@ const crypto = require('crypto');
 const MailComposer = require('nodemailer/lib/mail-composer');
 const { suggestOwners } = require('./mail-suggest');
 const { closedReason, MSG: CLOSED_MSG } = require('../lib/mail/closed-member');
-const { pendingWhere, pendingMessage } = require('../lib/mail/pending-mark');
+const { pendingCheck, pendingMessage } = require('../lib/mail/pending-mark');
 const { parseCandidate, findDuplicate, isPromo } = require('../lib/mail/org-candidate');
 const { contactIdAllocator } = require('../db/contact-ids');
 const { isOurs, domainOf: domOf, domainList, parseForward, forwardOf, forwardCandidates, fmtAddr } = require('./mail-forward');
@@ -243,8 +243,9 @@ router.post('/send', async (req, res) => {
     crm_target_id, memo, no_footer } = req.body || {};
 
   /* «[확인 필요]»가 남은 초안은 시험 발송까지 막는다 — 메일 계정 조회·발송 전에 끊는다 */
-  const pending = pendingWhere({ subject, text, html });
-  if (pending.length) return res.status(409).json({ ok: false, pending: true, where: pending, error: pendingMessage(pending) });
+  const real = !!(exhibitor_id || speaker_id || round_member_id || crm_target_id);   // 기록 대상이 있으면 실제 발송 — «[호수]»도 막는다
+  const pending = pendingCheck({ subject, text, html }, { real });
+  if (pending.where.length) return res.status(409).json({ ok: false, pending: true, where: pending.where, error: pendingMessage(pending) });
 
   /* 어느 행사 사람인지는 서버가 상대 기록에서 찾는다 — 화면이 보낸 event_id만
      믿으면 다른 행사 주소로 나가는 실수를 막을 수 없다 */

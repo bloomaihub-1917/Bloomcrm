@@ -641,13 +641,13 @@ const say = (t, ok) => { const m = document.getElementById('bm-msg'); if(m){ m.s
    exhibitor_id를 안 넘겨 기록에 남지 않는다 */
 const TEST_GAP = 2;   // 내 주소로만 가니 짧게 쉰다
 /* 양식 초안의 «[확인 필요]»가 남았는지(국문·영문 모두) — 있으면 안내 문구. 보내기·시험 발송 앞에서 막는다 */
-const pendingMsg = (xs) => pendingMarkMsg([...(xs.some(x => !enOf(x)) ? [['국문 제목', bm.tpl.subject_ko], ['국문 본문', bm.tpl.body_ko]] : []),
-  ...(xs.some(x => enOf(x)) ? [['영문 제목', bm.tpl.subject_en], ['영문 본문', bm.tpl.body_en]] : [])]);
+const pendingMsg = (xs, test = false) => pendingMarkMsg([...(xs.some(x => !enOf(x)) ? [['국문 제목', bm.tpl.subject_ko], ['국문 본문', bm.tpl.body_ko]] : []),
+  ...(xs.some(x => enOf(x)) ? [['영문 제목', bm.tpl.subject_en], ['영문 본문', bm.tpl.body_en]] : [])], false, test);
 export async function sendExhTestMail(all){
   if(!bm || bm.sending) return;
   { // 시험 발송은 미리보기 중인 기업(전체 시험이면 고른 기업 모두)의 언어 문구만 본다 — 받을 주소를 묻기 전에
     const pk = shownList().filter(x => bm.ids.has(x.id));
-    const pend = pk.length ? pendingMsg(all ? pk : [pk[((bm.pi % pk.length) + pk.length) % pk.length]]) : '';
+    const pend = pk.length ? pendingMsg(all ? pk : [pk[((bm.pi % pk.length) + pk.length) % pk.length]], true) : '';
     if(pend){ say(pend); return; } }
   // 받을 주소는 기본이 내 주소 — 행사 공용 메일함 등 다른 곳에서 보고 싶으면 바꾼다
   const me = (prompt('시험 메일을 받을 주소 (기록에 남지 않아요)', currentUser?.email || '') || '').trim();

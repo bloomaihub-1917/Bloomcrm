@@ -333,7 +333,7 @@ const say = (t, ok) => { const m = document.getElementById('sbm-msg'); if(m){ m.
 
 /* 시험 발송 — 미리보기 중인 연사의 메일을 내 주소로. speaker_id를 안 넘겨 기록에 남지 않는다 */
 /* 연사에게 실제로 나갈 제목·본문에 «[확인 필요]»가 남았는지 — 연사마다 나가는 글(mailFor)을 보고 안내 문구를 돌려준다 */
-const pendingMsgFor = (sps) => pendingMarkMsg(sps.flatMap(sp => { const m = mailFor(sp); return m ? [['제목', m.subject], [isEn(sp) ? '영문 본문' : '국문 본문', m.body]] : []; }));
+const pendingMsgFor = (sps, test = false) => pendingMarkMsg(sps.flatMap(sp => { const m = mailFor(sp); return m ? [['제목', m.subject], [isEn(sp) ? '영문 본문' : '국문 본문', m.body]] : []; }), false, test);
 export async function sendSpTestMail(){
   if(!bm || bm.sending) return;
   const me = currentUser?.email;
@@ -343,7 +343,7 @@ export async function sendSpTestMail(){
   const sp = picked[((bm.pi % picked.length) + picked.length) % picked.length];
   const m = mailFor(sp);
   if(!m) return;
-  { const pend = pendingMsgFor([sp]); if(pend){ say(pend); return; } }   // 시험 발송도 막는다
+  { const pend = pendingMsgFor([sp], true); if(pend){ say(pend); return; } }   // [확인 필요]는 시험 발송도 막는다([호수]는 시험 허용)
   const fileIds = mailFilesOf(bm.evKey).filter(f => f.step === bm.step).map(f => f.id);
   say(`${me}로 보내는 중…`, true);
   const res = await sendMail({ to: [me], subject: `[시험] ${m.subject}`, text: m.body, event_id: bm.evKey, file_ids: fileIds });

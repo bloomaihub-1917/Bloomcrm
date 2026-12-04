@@ -51,11 +51,25 @@ test('제목·본문·html 여러 곳이면 모두 알려 준다', async () => {
   const r = await post({ ...base, subject: '[확인 필요]', text: '[확인 필요]', html: '<p>[확인 필요]</p>' });
   assert.strictEqual(r.status, 409); assert.deepStrictEqual(r.json.where, ['제목', '본문', '본문(HTML)']);
 });
-test('없으면 이 검사에 안 막힌다 — 다른 자리표시([호수])도 이번 범위 아님', async () => {
+test('없으면 이 검사에 안 막힌다', async () => {
+  queries = [];
+  const r = await post({ ...base, subject: '뉴스레터 Vol.12', html: '<p>안녕</p>' });
+  assert.ok(!(r.status === 409 && r.json.pending), '검사에 걸리면 안 됨');
+  assert.ok(queries.length > 0, '다음 단계(행사 조회 등)로 넘어가야 함');
+});
+test('실제 발송(기록 대상 있음)은 [호수]도 409 — 남은 표시 이름을 알려 준다', async () => {
   queries = [];
   const r = await post({ ...base, subject: '뉴스레터 Vol.[호수]', html: '<p>안녕</p>' });
-  assert.ok(!(r.status === 409 && r.json.pending), '확인 필요 검사에 걸리면 안 됨');
-  assert.ok(queries.length > 0, '다음 단계(행사 조회 등)로 넘어가야 함');
+  assert.strictEqual(r.status, 409); assert.deepStrictEqual(r.json.where, ['제목']);
+  assert.match(r.json.error, /\[호수\]가 남아 있어요/); assert.strictEqual(queries.length, 0);
+});
+test('시험 발송(기록 대상 없음)은 [호수]만 있으면 통과, [확인 필요]는 여전히 409', async () => {
+  const { exhibitor_id, ...test } = base;
+  queries = [];
+  const ok = await post({ ...test, subject: '뉴스레터 Vol.[호수]' });
+  assert.ok(!(ok.status === 409 && ok.json.pending), '시험 발송은 [호수]에 안 막힘');
+  const no = await post({ ...test, subject: '[확인 필요] Vol.[호수]' });
+  assert.strictEqual(no.status, 409); assert.match(no.json.error, /\[확인 필요\]가 남아 있어요/);
 });
 test('시험 계정(isTest)은 기존대로 403 — 이 검사와 별개', async () => {
   const app = express(); app.use(express.json()); app.use((req, res, next) => { req.user = { isTest: true }; next(); }); app.use('/api/mail', router);
