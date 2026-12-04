@@ -80,6 +80,7 @@ export const MAIL_VARS = {
     { key: '사진',     group: '부스·비용', desc: '여러 기업에 메일 › 기업별 사진 폴더의 그 기업 사진이 본문 이 자리에 들어감 (없으면 맨 끝)' },
     ...EVENT_DEFS,
     { key: '보내는사람', group: '보내는 쪽', desc: '우리 사무국 담당자 — 보내는 사람 이름' },
+    { key: '보내는사람전화', group: '보내는 쪽', desc: '보내는 사람 자리 번호(내선) — 설정 key staff_ext, 없으면 대표번호 ' + REP_PHONE },
   ],
   contact: [
     { key: '기업',   group: '받는 곳', desc: '명단 기업 이름 (영문 메일은 영문명)' },

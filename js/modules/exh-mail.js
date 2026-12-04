@@ -9,9 +9,9 @@
    마감일은 따로 적지 않는다 — 설정 › 행사 › 일정의 마감(due)을 그대로 읽는다.
    한 사실을 두 곳에 적으면 갈라진다.
 ══════════════════════════════════════════════════════════════ */
-import { EVENT_LIST, EXH_CFG, EXH_LOGS, getOrgById, currentUser, logsFor, isFlowV2 } from '../state.js';
+import { EVENT_LIST, EXH_CFG, EXH_LOGS, getOrgById, logsFor, isFlowV2 } from '../state.js';
 import { countryName } from '../utils.js';
-import { varTokens, varPattern, eventVarValues } from '../shared/mail/mail-vars.js';
+import { varTokens, varPattern, eventVarValues, senderVarValues } from '../shared/mail/mail-vars.js';
 import { resolveDue } from '../shared/mail/follow-up.js';
 
 /* due: 설정 › 일정의 마감 키(exh-tab.js DUE_STEPS) */
@@ -206,7 +206,6 @@ export function fillExhTemplate(text, x, step, en, ctx = {}){
   const evName = ev ? ((en && ev.name_en) || ev.name || ev.short || ev.key) : x.event_id;
   const due = step && step.due_date ? String(step.due_date)
     : step && step.due ? resolveDue(x.event_id, ((EXH_CFG[x.event_id] || {}).due || {})[step.due]) : '';
-  const me = currentUser?.name || '';
   const names = ctx.names || {};
   const vars = {
     ...eventVarValues(x.event_id, en),   // {행사일}·{장소}·{주최}… 행사 칸(mail-vars.js)
@@ -224,7 +223,7 @@ export function fillExhTemplate(text, x, step, en, ctx = {}){
     // 사진은 여러 기업에 메일(exh-bulkmail.js)만 채운다 — 거기서 표시를 받아 본문 사진 자리로 바꾼다
     사진: ctx.photoMark || '',
     // 영문 메일 서명에 한글 이름은 빼고 «… Secretariat»만 남긴다
-    보내는사람: en && /[가-힣]/.test(me) ? '' : me,
+    ...senderVarValues(en),   // {보내는사람}·{보내는사람전화} — 설정 staff_ext(자리 번호), 없으면 로그인 이름·대표번호
   };
   let t = dropEmptyTitle(String(text || ''), vars.직함);
   if(!due) t = t.replace(/\{마감일\}까지/g, '가급적 빠른 시일 내에').replace(/by \{마감일\}/g, 'at your earliest convenience');

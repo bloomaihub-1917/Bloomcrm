@@ -12,6 +12,7 @@ import { exhContacts, exhFollowOf, exhLockNotice, exhLocked, exhMailCtx, exhName
 import { aiDraftHtml, registerAiDraft } from '../../shared/mail/ai-mail-draft.js';
 import { filterMail, mailActionsHtml, mailFilBar, mailStateHtml, mailToggleAttr, setMailDone } from '../../shared/mail/mail-mark.js';
 import { libItem, libItems } from '../../shared/mail/mail-templates.js';
+import { looksHtml } from '../../shared/mail/html-body.js';
 import { registerVarResolver, varChipsHtml } from '../../shared/mail/var-chips.js';
 import { EVENT_LIST, EXH_LOGS, currentUser, getExhibitorById, logsFor } from '../../state.js';
 import { escAttr, escapeHtml, mailDirPill, nowStamp } from '../../utils.js';
@@ -123,7 +124,7 @@ function dMail(x){
           onclick="openMailTemplates('exh','${escAttr(x.event_id)}');return false">📚 양식 보관함</a></div>
         <select class="fi" id="exm-step-${id}" onchange="fillExhMail('${id}')" style="font-size:var(--fs-12)">
           <optgroup label="메일 단계">${exhMailSteps(x.event_id).map(st => `<option value="${st.key}"${st.key === exhDrUi.exhMailStep ? ' selected' : ''}>${escapeHtml(st.label)}</option>`).join('')}</optgroup>
-          ${libItems('exh', x.event_id).length ? `<optgroup label="양식 보관함">${libItems('exh', x.event_id).map(it =>
+          ${exhLibItems(x.event_id).length ? `<optgroup label="양식 보관함">${exhLibItems(x.event_id).map(it =>
             `<option value="lib:${escAttr(it.id)}"${'lib:' + it.id === exhDrUi.exhMailStep ? ' selected' : ''}>${escapeHtml(it.name)}</option>`).join('')}</optgroup>` : ''}
         </select>
         <div id="exm-var-${id}"></div></div>
@@ -231,6 +232,13 @@ export function toggleExhDefFile(exhId, fid){
   if(exhDrUi.exhSkipDefault.has(fid)) exhDrUi.exhSkipDefault.delete(fid); else exhDrUi.exhSkipDefault.add(fid);
   const x = getExhibitorById(exhId);
   if(x) renderExhDefFiles(x);
+}
+/* 양식 보관함(settings mail_library) — 컨택 «메일 보내기»와 같은 목록. 전시 메일은 글자(text)로만 나가므로
+   HTML 양식(바이어 초청 등)은 빼고, 컨택 쪽 글자 양식도 함께 보여 준다(같은 이름은 전시 것 우선) */
+function exhLibItems(ev){
+  const exh = libItems('exh', ev), names = new Set(exh.map(it => it.name));
+  const contact = libItems('contact', ev).filter(it => !names.has(it.name) && !looksHtml(it.body_ko) && !looksHtml(it.body_en));
+  return [...exh, ...contact];
 }
 window.fillExhMail = fillExhMail;
 window.toggleExhDefFile = toggleExhDefFile;
