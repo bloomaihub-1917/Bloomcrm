@@ -41,6 +41,7 @@ import { trackAction, changed } from '../core/audit-log.js';
 import { postToSheet } from '../api.js';
 import { ensureOrgsForNames } from '../domain/orgs.js';
 import { sendMail, eventMailFrom, loadUnassigned, linkUnassignedCrm } from '../api/mail-send.js';
+import { pendingMarkMsg } from '../shared/mail/pending-mark.js';
 import { varChipsHtml, registerVarResolver } from '../shared/mail/var-chips.js';
 import { eventVarValues } from '../shared/mail/mail-vars.js';
 import '../shared/mail/mail-original.js';   // window.openMailOriginal — 받은 메일 원문 보기
@@ -624,6 +625,8 @@ export async function crmMailSend(id) {
   if (bad) { alert(`메일 주소가 이상해요: ${bad}`); return; }
   if (!v('sub')) { alert('제목을 적어 주세요.'); return; }
   if (!v('txt')) { alert('내용을 적어 주세요.'); return; }
+  const pend = pendingMarkMsg([['제목', v('sub')], ['본문', v('txt')]]);
+  if (pend) { alert(pend); return; }   // «[확인 필요]»가 남은 초안은 막는다(서버 /send도 409)
   if (!confirm(`${to.join(', ')}\n에게 «${v('sub')}» 메일을 보낼까요?`)) return;
   const btn = document.getElementById('cm-send-' + id);
   if (btn) { btn.disabled = true; btn.textContent = '보내는 중…'; }

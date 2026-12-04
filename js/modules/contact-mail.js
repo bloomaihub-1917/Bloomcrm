@@ -357,10 +357,10 @@ export async function sendRoundMail(){
   const msg = (t, ok) => { const m = document.getElementById('rm-msg'); if(m){ m.style.color = ok ? 'var(--g)' : 'var(--re)'; m.textContent = t; } };
   const list = membersOf(cm.rid).filter(m => cm.ids.has(m.id) && !isDone(m));   // 끝난 줄은 어떤 경로로 들어와도 뺀다
   if(!list.length){ msg(onlyDone() ? '끝난 곳이라 보낼 수 없어요.' : '받을 곳을 골라주세요.'); return; }
-  // 양식 초안의 «[확인 필요]»가 남았으면 보내지 않는다(국문·영문 문구 모두) — 확인창이 아니라 막기
-  const pend = pendingMarkMsg([['국문 제목', cm.tpl.subject_ko], ['영문 제목', cm.tpl.subject_en], ['국문 본문', cm.tpl.body_ko], ['영문 본문', cm.tpl.body_en]]);
-  if(pend){ msg(pend); return; }
   const needEn = list.some(m => enOf(m)), needKo = list.some(m => !enOf(m));
+  // 양식 초안의 «[확인 필요]»가 남았으면 보내지 않는다 — 실제로 나가는 언어 문구만 본다(확인창이 아니라 막기)
+  const pend = pendingMarkMsg([...(needKo ? [['국문 제목', cm.tpl.subject_ko], ['국문 본문', cm.tpl.body_ko]] : []), ...(needEn ? [['영문 제목', cm.tpl.subject_en], ['영문 본문', cm.tpl.body_en]] : [])]);
+  if(pend){ msg(pend); return; }
   if((needKo && !cm.tpl.subject_ko.trim() && !cm.tpl.body_ko.trim()) || (needEn && !cm.tpl.subject_en.trim() && !cm.tpl.body_en.trim())){
     msg(`${needKo && needEn ? '국문·영문' : needEn ? '영문' : '국문'} 문구를 채워주세요.`); return;
   }

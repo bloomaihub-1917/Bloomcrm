@@ -19,6 +19,7 @@
 import { EVENT_LIST, SPEAKER_LOGS, currentUser, speakersForEvent, evPartDone, confCfg } from '../state.js';
 import { saveSpeaker } from '../api/conf-save.js';
 import { sendMail, eventMailFrom, loadMailFiles, mailFilesOf } from '../api/mail-send.js';
+import { pendingMarkMsg } from '../shared/mail/pending-mark.js';
 import { escapeHtml, escAttr, nowStamp, td } from '../utils.js';
 import { flowSteps, flowStatus, draftFor, fillTemplate, roundTargets, resentAfter, sameMinuteLogs,
   sessionItems, toldSchedule, stepVariants, autoVariant } from './speaker-flow.js';
@@ -331,6 +332,8 @@ export function sbmTpl(k, v){
 const say = (t, ok) => { const m = document.getElementById('sbm-msg'); if(m){ m.style.color = ok ? 'var(--g)' : 'var(--re)'; m.textContent = t; } };
 
 /* 시험 발송 — 미리보기 중인 연사의 메일을 내 주소로. speaker_id를 안 넘겨 기록에 남지 않는다 */
+/* 연사에게 실제로 나갈 제목·본문에 «[확인 필요]»가 남았는지 — 연사마다 나가는 글(mailFor)을 보고 안내 문구를 돌려준다 */
+const pendingMsgFor = (sps) => pendingMarkMsg(sps.flatMap(sp => { const m = mailFor(sp); return m ? [['제목', m.subject], [isEn(sp) ? '영문 본문' : '국문 본문', m.body]] : []; }));
 export async function sendSpTestMail(){
   if(!bm || bm.sending) return;
   const me = currentUser?.email;
@@ -340,6 +343,7 @@ export async function sendSpTestMail(){
   const sp = picked[((bm.pi % picked.length) + picked.length) % picked.length];
   const m = mailFor(sp);
   if(!m) return;
+  { const pend = pendingMsgFor([sp]); if(pend){ say(pend); return; } }   // 시험 발송도 막는다
   const fileIds = mailFilesOf(bm.evKey).filter(f => f.step === bm.step).map(f => f.id);
   say(`${me}로 보내는 중…`, true);
   const res = await sendMail({ to: [me], subject: `[시험] ${m.subject}`, text: m.body, event_id: bm.evKey, file_ids: fileIds });
@@ -357,6 +361,7 @@ async function sendSpBulk(){
   if(!list.length){ say('받을 연사를 골라주세요.'); return; }
   const st = curStep();
   if(!st) return;
+  { const pend = pendingMsgFor(list); if(pend){ say(pend); return; } }   // 목록 전체를 보내기 전에 한 번만 — 서버 409가 한 통씩 «실패»로 쌓이지 않게
   /* 문구에 한쪽 말만 있으면 그쪽 연사에게 제목 없는 메일이 나간다 — 참가사 일괄 메일처럼 보내기 전에 막는다.
      초안·보관함 양식·고친 문구 어느 길이든 연사마다 실제로 나갈 제목을 보고 센다 */
   for(const [en, lang] of [[true, '영문'], [false, '국문']]){

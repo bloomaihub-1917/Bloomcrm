@@ -283,7 +283,7 @@ async function sendExhMailNow(exhId){
   const subject = (document.getElementById(`exm-sub-${exhId}`)?.value || '').trim();
   const text = (document.getElementById(`exm-body-${exhId}`)?.value || '').trim();
   if(!to.length){ say('받는 사람을 골라주세요.'); return; }
-  const pend = pendingMarkMsg([['제목', subject], ['본문', text]]);
+  const pend = pendingMarkMsg([['제목', subject], ['본문', text]], !!exhDrUi.exhReply);
   if(pend){ say(pend); return; }   // «[확인 필요]»가 남은 초안은 막는다
   if(!subject && !text){ say('제목이나 내용 중 하나는 있어야 해요.'); return; }
   if(exhDrUi.exhMailFiles.reduce((n, f) => n + f.size, 0) > 3 * 1024 * 1024){ say('첨부가 합쳐서 3MB를 넘어요.'); return; }

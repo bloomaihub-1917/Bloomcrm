@@ -7,6 +7,7 @@
 
 import { deleteSpeakerContact, saveSpeakerContact, saveSpeakerLog } from '../../api/conf-save.js';
 import { eventMailFrom, fileToBase64, mailFilesOf, sendMail } from '../../api/mail-send.js';
+import { pendingMarkMsg } from '../../shared/mail/pending-mark.js';
 import { changed, removed, trackAction } from '../../core/audit-log.js';
 import { autoVariant, draftFor, fillTemplate, flowStatus, pendingItems, stepVariants } from '../../modules/speaker-flow.js';
 import { aiDraftHtml } from '../../shared/mail/ai-mail-draft.js';
@@ -517,6 +518,8 @@ export async function sendSpeakerMail(){
   const subject = (document.getElementById('sp-mail-subject')?.value || '').trim();
   const text = (document.getElementById('sp-mail-body')?.value || '').trim();
   if(!subject && !text){ say('제목이나 내용 중 하나는 있어야 해요.', false); return; }
+  const pend = pendingMarkMsg([['제목', subject], ['본문', text]], !!reply);
+  if(pend){ say(pend, false); return; }   // «[확인 필요]»가 남은 초안은 막는다(서버 /send도 409)
   // 회신은 연락 단계 메일이 아니다 — 단계 기록·기본 첨부·날짜 찍기를 하지 않는다
   const pick = document.getElementById('sp-mail-kind')?.value || 'note';
   // 일괄 요청은 «자료 받기» 메일로 남긴다 — 그래야 다음 메일이 «독촉»으로 바뀐다
