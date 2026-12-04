@@ -9,8 +9,7 @@ let rows = {};          // 가짜 DB: 질의 글자에 따라 돌려줄 줄
 let queries = [];
 const fakePool = { query: async (sql, params) => {
   queries.push(sql);
-  if (/FROM round_members m JOIN contact_rounds r/.test(sql)) { if (rows.fail) throw new Error('db down'); return { rows: rows.member ? [rows.member] : [] }; }
-  if (/FROM exhibitors WHERE event_id/.test(sql)) return { rows: rows.exh ? [{}] : [] };
+  if (/SELECT closed_at, goal_at FROM round_members/.test(sql)) { if (rows.fail) throw new Error('db down'); return { rows: rows.member ? [rows.member] : [] }; }
   if (/SELECT event_id FROM round_members|JOIN contact_rounds r ON r\.id = m\.round_id WHERE m\.id/.test(sql)) return { rows: [{ event_id: 'EVK' }] };
   return { rows: [] };
 }, connect: async () => ({ query: fakePool.query, release() {} }), on() {} };
@@ -35,35 +34,35 @@ function post(body) {
 }
 const base = { to: 'a@example.com', subject: 's', text: 't', round_member_id: 'RM-1' };
 
-test('끝냄(closed_at) 줄은 409로 거절 — 발송 단계(메일 계정 조회)까지 가지 않는다', async () => {
-  rows = { member: { closed_at: '2026-12-01', goal_at: '', org_id: 'O1', event_id: 'EVK', goal_exh: '' } }; queries = [];
+test('끝냄(closed_at) 줄은 409로 거절 — 메일 계정 조회 전에 끊기고, 「다시 열기」 안내가 나간다', async () => {
+  rows = { member: { closed_at: '2026-12-01', goal_at: '' } }; queries = [];
   const r = await post(base);
-  assert.strictEqual(r.status, 409); assert.strictEqual(r.json.done, true); assert.match(r.json.error, /끝난 곳/);
+  assert.strictEqual(r.status, 409); assert.strictEqual(r.json.done, true); assert.strictEqual(r.json.reason, 'closed');
+  assert.match(r.json.error, /다시 열기/);
   assert.ok(!queries.some((q) => /event_mailboxes/.test(q)), '메일 계정을 읽기 전에 막혀야 함');
 });
-test('목표 달성(goal_at) 줄도 거절', async () => {
-  rows = { member: { closed_at: '', goal_at: '2026-12-02', org_id: 'O1', event_id: 'EVK', goal_exh: '' } };
-  assert.strictEqual((await post(base)).status, 409);
+test('목표 달성(goal_at) 줄도 409 — 사유 안내가 다르다', async () => {
+  rows = { member: { closed_at: '', goal_at: '2026-12-02' } };
+  const r = await post(base);
+  assert.strictEqual(r.status, 409); assert.strictEqual(r.json.reason, 'goal'); assert.match(r.json.error, /목표를 달성/);
 });
-test('목표가 전시 참가이고 이미 참가 신청한 기업이면 거절', async () => {
-  rows = { member: { closed_at: '', goal_at: '', org_id: 'O1', event_id: 'EVK', goal_exh: 'yes' }, exh: true };
-  assert.strictEqual((await post(base)).status, 409);
+test('전시 참가 신청으로 «끝남»이 된 기업(closed_at·goal_at 없음)은 막지 않는다 — 신청서·인보이스를 보내야 한다', async () => {
+  // 서버는 closed_at·goal_at만 본다. 전시 참가 여부는 질의조차 하지 않는다
+  rows = { member: { closed_at: '', goal_at: '' } }; queries = [];
+  const r = await post(base);
+  assert.notStrictEqual(r.status, 409);
+  assert.ok(!queries.some((q) => /exhibitors/.test(q)), '전시 참가 여부는 보지 않는다');
 });
 test('끝나지 않은 줄(스튜디오블룸·블룸 테스트 줄 포함)은 이 검사에 안 막힌다', async () => {
-  rows = { member: { closed_at: '', goal_at: '', org_id: 'O1', event_id: 'EVK', goal_exh: '' } };
-  const r = await post(base);
-  assert.notStrictEqual(r.status, 409);   // 이후 단계(메일 계정 없음 등)에서 다른 코드로 끝날 수 있다
-});
-test('전시 참가 목표라도 참가 신청이 없으면 막지 않는다', async () => {
-  rows = { member: { closed_at: '', goal_at: '', org_id: 'O1', event_id: 'EVK', goal_exh: 'yes' }, exh: false };
-  assert.notStrictEqual((await post(base)).status, 409);
+  rows = { member: { closed_at: '', goal_at: '' } };
+  assert.notStrictEqual((await post(base)).status, 409);   // 이후 단계(메일 계정 없음 등)에서 다른 코드로 끝날 수 있다
 });
 test('확인 질의가 실패하면 보내지 않는다(500)', async () => {
   rows = { fail: true };
   const r = await post(base); assert.strictEqual(r.status, 500); assert.match(r.json.error, /보내지 않았어요/);
 });
 test('round_member_id 없는 발송(다른 화면)은 이 검사를 건너뛴다', async () => {
-  rows = { member: { closed_at: '2026-12-01' } }; queries = [];
+  rows = { member: { closed_at: '2026-12-01' } };
   const r = await post({ to: 'a@example.com', subject: 's', text: 't' });
   assert.notStrictEqual(r.status, 409);
 });

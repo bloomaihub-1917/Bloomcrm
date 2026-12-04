@@ -65,8 +65,9 @@ function peopleTo(m, who){
 const toOf = (rs) => [...new Set(rs.flatMap(r => r.emails))];
 const rcptLabel = (rs) => rs.map(r => r.rep ? `대표 메일 ${r.emails.join(', ')}` : r.emails.join(', ')).join(', ');
 const isTurn = (m) => ['todo', 'again'].includes(memberState(m));
-/* 끝난 줄(끝냄·목표 달성) — 메일 창에서 어떤 방법으로도 고르지도 보내지도 않는다. 서버(routes/mail.js)도 한 번 더 막는다 */
-const isDone = (m) => memberState(m) === 'done';
+/* 막는 줄 = 끝냄(closed_at)·목표 달성(goal_at). 메일 창에서 어떤 방법으로도 고르지도 보내지도 않고 서버(routes/mail.js)도 한 번 더 막는다.
+   전시 참가 신청으로 «끝남»이 된 기업(memberState 'done'이지만 goal_exh)은 신청서·인보이스를 보내야 해서 막지 않는다 */
+const isDone = (m) => !!(m.closed_at || m.goal_at);
 const onlyDone = () => !!(cm && cm.only && membersOf(cm.rid).some(x => x.id === cm.only && isDone(x)));
 function addDays(n){
   const d = new Date(); d.setDate(d.getDate() + n);
@@ -202,7 +203,7 @@ function render(){
     <div class="rm-main">
       <div class="rm-left">
       ${cm.only && list[0] ? `<div>
-        ${onlyDone() ? '<div style="padding:6px 8px;margin-bottom:6px;border-radius:var(--r);background:var(--i8);font-size:var(--fs-11_5);color:var(--re)">끝난 곳이라 보낼 수 없어요 — 끝냄·목표 달성한 곳은 메일을 보내지 않아요</div>' : ''}
+        ${onlyDone() ? `<div style="padding:6px 8px;margin-bottom:6px;border-radius:var(--r);background:var(--i8);font-size:var(--fs-11_5);color:var(--re)">${list[0].closed_at ? '끝낸 곳이라 보낼 수 없어요 — 차수 명단에서 «다시 열기»로 풀 수 있어요' : '목표를 달성한 곳이라 보낼 수 없어요'}</div>` : ''}
         <div class="mlbl" style="margin:0 0 4px">받는 사람 — 체크한 사람 모두가 한 통의 받는 사람이 돼요</div>
         <div style="border:1px solid var(--i6);border-radius:var(--r);max-height:30vh;overflow:auto">
           ${peopleOf(list[0]).map(p => { const mail = mailOfPerson(p), has = !!mail; return `<label style="display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--i8);font-size:var(--fs-11_5);opacity:${has ? 1 : .5}">
@@ -217,20 +218,20 @@ function render(){
         </div>
       </div>` : `<div>
         <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
-          <div class="mlbl" style="margin:0">받는 곳 ${picked.length}/${list.length}</div>${doneN ? `<span class="pill p-gray" style="font-size:var(--fs-9_5)" title="끝냄·목표 달성한 곳은 메일을 보내지 않아요">끝난 곳 ${doneN}곳은 제외됨</span>` : ''}
+          <div class="mlbl" style="margin:0">받는 곳 ${picked.length}/${list.length}</div>${doneN ? `<span class="pill p-gray" style="font-size:var(--fs-9_5)" title="끝낸 곳·목표 달성한 곳은 메일을 보내지 않아요">끝난 곳 ${doneN}곳은 제외됨</span>` : ''}
           <button class="btn" style="font-size:var(--fs-10);margin-left:auto" onclick="rmAll('turn')" title="걸 차례·다시 걸 차례인 곳만">보낼 차례만</button>
           <button class="btn" style="font-size:var(--fs-10)" onclick="rmAll('miss')" title="부재중·번호 오류·반송이 차수에 정한 횟수 이상 이어진 곳 — 전화로 안 닿는 곳">미연결만</button>
           <button class="btn" style="font-size:var(--fs-10)" onclick="rmAll(true)">전체</button>
           <button class="btn" style="font-size:var(--fs-10)" onclick="rmAll(false)">해제</button>
         </div>
         <div style="border:1px solid var(--i6);border-radius:var(--r);max-height:30vh;overflow:auto">
-          ${list.map(m => { const ps = peopleTo(m, cm.who); const st = memberState(m); return `<label style="display:flex;gap:6px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--i8);font-size:var(--fs-11_5);opacity:${ps.length && st !== 'done' ? 1 : .5}">
-            <input type="checkbox" ${cm.ids.has(m.id) ? 'checked' : ''} ${ps.length && st !== 'done' ? '' : 'disabled'} onchange="rmPick('${escAttr(m.id)}',this.checked)">
+          ${list.map(m => { const ps = peopleTo(m, cm.who); const st = memberState(m); return `<label style="display:flex;gap:6px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--i8);font-size:var(--fs-11_5);opacity:${ps.length && !isDone(m) ? 1 : .5}">
+            <input type="checkbox" ${cm.ids.has(m.id) ? 'checked' : ''} ${ps.length && !isDone(m) ? '' : 'disabled'} onchange="rmPick('${escAttr(m.id)}',this.checked)">
             <b style="flex:0 0 auto">${escapeHtml(memberName(m))}</b>
             <span class="pill p-gray" style="font-size:var(--fs-9_5)">${enOf(m) ? 'EN' : 'KO'}</span>
             <span class="pill ${isTurn(m) ? 'p-blue' : 'p-gray'}" style="font-size:var(--fs-9_5)">${ST[st]}</span>
             ${ps[0]?.rep ? '<span class="pill p-gray" style="font-size:var(--fs-9_5)" title="메일 있는 담당자가 없어 기업DB 대표 메일로 보내요">대표 메일</span>' : ''}
-            <span style="color:var(--i4);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${st === 'done' ? '끝난 곳 — 보내지 않아요' : ps.length ? escapeHtml(toOf(ps).join(', ')) : '메일 없음 — 담당자·대표 메일 모두 없어요'}</span>
+            <span style="color:var(--i4);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${isDone(m) ? (m.closed_at ? '끝낸 곳 — 보내지 않아요' : '목표 달성한 곳 — 보내지 않아요') : ps.length ? escapeHtml(toOf(ps).join(', ')) : '메일 없음 — 담당자·대표 메일 모두 없어요'}</span>
           </label>`; }).join('') || '<div style="padding:12px;font-size:var(--fs-11_5);color:var(--i4)">명단이 비어 있어요</div>'}
         </div>
       </div>`}
