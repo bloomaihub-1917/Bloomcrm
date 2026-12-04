@@ -84,6 +84,7 @@ export function renderGrid(){
     return;
   }
   const data = gridData(cur.event_id);
+  fillExportOwners();
   if(gScope === 'staff') return renderStaffGrid(el, cur, data);
   const part = gScope === 'part';
   const rounds = part ? data.rounds.filter(r => r.id === cur.id) : data.rounds;
@@ -253,8 +254,8 @@ export function setGridStaff(v){ gStaff = v || ''; renderGrid(); }
 const SUM_B = ['관심 상', '관심 중·하', '부정', '미연결'];
 const dOf = (a) => String(a.at || '').slice(0, 10);
 const md = (a) => a ? dOf(a).slice(5).replace('-', '/') : '';
-function staffData(data){
-  const t = new Date(); const p = (v) => String(v).padStart(2, '0');
+function staffData(data, day = ''){
+  const t = day ? new Date(`${day}T00:00:00`) : new Date(); const p = (v) => String(v).padStart(2, '0');
   const ymd = (x) => `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}`;
   const today = ymd(t);
   const w = new Date(t); w.setDate(t.getDate() - ((t.getDay() + 6) % 7));
@@ -300,7 +301,7 @@ function excelCells(c, r){
   const dm = asc.filter(a => ch(a) === 'DM'), tm = asc.filter(a => ch(a) !== 'DM');
   const a0 = c.atts[0];
   return { dm1: md(dm[0]), dm2: md(dm[1]), tm1: md(tm[0]), tm2: md(tm[1]), tm3: md(tm[2]), tmN: tm.length,
-    b: a0 ? BUCKET[a0.reaction] : '', goal: c.m.goal_at || '', note: (c.atts.find(a => a.note) || {}).note || '' };
+    b: a0 ? BUCKET[a0.reaction] : '', goal: c.m.goal_at || '', note: (c.atts.find(a => a.note && !isMailLine(a, r)) || {}).note || '' };
 }
 function renderStaffGrid(el, cur, data){
   const { list, today, mon } = staffData(data);
@@ -452,7 +453,7 @@ function reportRow(row, rounds){
     toDate(tm[0]), toDate(tm[1]), toDate(tm[2]), tm.length || '',
     last === '관심 상' ? 'O' : '', last === '관심 중·하' ? 'O' : '', last === '부정' ? 'O' : '',
     goal ? 'O' : '', ymdDate(goal),
-    items.filter(x => x.a.note).map(x => `${String(x.a.at || '').slice(5, 10).replace('-', '/')} ${x.a.note}`).join('\n'),
+    items.filter(x => x.a.note && !isMailLine(x.a)).map(x => `${String(x.a.at || '').slice(5, 10).replace('-', '/')} ${x.a.note}`).join('\n'),
   ];
 }
 
@@ -486,18 +487,248 @@ function addReportSheet(wb, name, rows, rounds){
   ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: RPT_COLS.length } };
 }
 
-export function buildContactWorkbook(ExcelJS, evKey, stamp){
-  const { rounds, rows } = gridData(evKey);
+/* ── TM 보고용 «요약»·«담당자별 현황»·«기록» (12-04) ──
+   팔로업 한 줄 = 상태(걸 차례·다시 걸 차례·기다림·끝남·목표 달성) + 다음 연락일 + 마지막 반응 + 끝냄 사유.
+   저장되는 값이 아니라 round_members·contact_attempts에서 그때그때 만든다(새 칸 없음). */
+const ownerOfCell = (c) => c.m.assignee || roundById(c.m.round_id)?.owner || '(담당 없음)';
+const SIMPLE_REACTIONS = new Set(['noanswer', 'wrongnum']);   // «기록» 시트에서만 더 뺀다(단순 반응)
+const mdOf = (s) => String(s || '').slice(5, 10).replace('-', '/');
+
+/* ── 엑셀 «진행 내용»·«기록»·«요약»에서 뺄 줄 판정 ──
+   빼는 줄 = DM·메일 발송 쪽 기록. 아래 중 하나라도 맞으면 뺀다.
+     1) 채널이 DM — contact_attempts.channel(비었으면 그 차수의 channel)이 'DM'
+     2) 반응이 메일 발송 결과 — reaction이 sent(보냄) · bounce(반송) · reply(회신)
+        (TM 차수에 잘못 남은 것도 같이 뺀다)
+   남기는 줄 = TM 통화 기록(관심 상·중·하, 부정, 부재중, 번호 오류 …)과 그 메모.
+   «기록» 시트는 거기에 더해 단순 반응(SIMPLE_REACTIONS: 부재중·번호 오류)도 뺀다.
+   ⚠ 엑셀에 쓰는 줄만 거른다. 저장된 기록·화면·숫자 칸(차수별 합계·DM 1·2차 일자·수신 수·요약 숫자)은 그대로. */
+const MAIL_REACTIONS = new Set(['sent', 'bounce', 'reply']);
+function isMailLine(a, r){
+  const ch = String(a.channel || r?.channel || roundById(a.round_id)?.channel || 'TM').toUpperCase();
+  return ch === 'DM' || MAIL_REACTIONS.has(a.reaction);
+}
+
+/* 기업 담당자 — 성명·연락처(전화·휴대폰)·이메일. 모든 시트에 둔다 */
+function personCells(c){
+  const p = peopleOf(c.m)[0];
+  return p ? [p.nameKo || p.nameEn || '', [...new Set([p.phone1, p.phone2].filter(Boolean))].join(' / '), p.email1 || ''] : ['', '', ''];
+}
+
+export function followUpLine(c, r){
+  const m = c.m, a = c.atts.find(x => !isMailLine(x, r));   // 마지막 반응 — DM·메일 줄은 제외
+  const parts = [];
+  const st = memberState(m, c.atts);
+  const dm = r?.channel === 'DM';
+  if(isGoal(m)) parts.push(`목표 달성${m.goal_at ? ' ' + mdOf(m.goal_at) : ''}`);
+  else if(m.closed_at) parts.push(`끝냄${m.closed_reason ? `(${m.closed_reason})` : ''}`);
+  else parts.push(st === 'todo' ? (dm ? '보낼 차례' : '걸 차례') : st === 'again' ? (dm ? '다시 보낼 차례' : '다시 걸 차례') : '기다림');
+  const next = !isGoal(m) && !m.closed_at ? (m.next_at || m.hold_until || '') : '';
+  if(next) parts.push(`다음 연락 ${mdOf(next)}`);
+  if(a) parts.push(`마지막 ${REACTIONS[a.reaction]?.label || a.reaction}`);
+  return parts.join(' · ');
+}
+/* 특이사항 — 메모가 있거나, 관심 상·부정 반응이 있거나, 주의(caution)가 적힌 곳. DM·메일 줄은 보지 않는다 */
+function specialNotes(c){
+  const out = [];
+  const tm = c.atts.filter(a => !isMailLine(a));
+  if(c.m.caution) out.push(`주의: ${c.m.caution}`);
+  const buckets = new Set(tm.map(a => BUCKET[a.reaction]));
+  if(buckets.has('관심 상')) out.push('관심 상 반응');
+  if(buckets.has('부정')) out.push('부정 반응');
+  tm.filter(a => a.note).slice(0, 3).reverse().forEach(a => out.push(`${mdOf(a.at)} ${a.note}`));
+  return out;
+}
+/* 담당자 한 명 몫만 — 맡은 사람(assignee, 없으면 차수 담당)이 그 사람인 줄만 남긴다 */
+function onlyOwner(data, owner){
+  const rows = [];
+  data.rows.forEach(row => {
+    const cells = {};
+    Object.entries(row.cells).forEach(([rid, c]) => { if(ownerOfCell(c) === owner) cells[rid] = c; });
+    if(!Object.keys(cells).length) return;
+    const all = Object.values(cells).flatMap(c => c.atts).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+    rows.push({ ...row, cells, total: all.length, last: all[0] || null });
+  });
+  const rids = new Set(rows.flatMap(r => Object.keys(r.cells)));
+  return { rounds: data.rounds.filter(r => rids.has(r.id)), rows };
+}
+/* 기준일 하루치만 — 그날 기록이 없는 줄은 뺀다 */
+function onlyDay(rows, day){
+  const out = [];
+  rows.forEach(row => {
+    const cells = {};
+    Object.entries(row.cells).forEach(([rid, c]) => {
+      const atts = c.atts.filter(a => dOf(a) === day);
+      if(atts.length) cells[rid] = { ...c, atts };
+    });
+    if(Object.keys(cells).length) out.push({ ...row, cells });
+  });
+  return out;
+}
+const boxOf = () => ({ top: BORDER, left: BORDER, bottom: BORDER, right: BORDER });
+
+/* ── «요약» 위쪽 표 — 화면 현황표(담당자별) 요약과 같은 열·숫자, 열 묶음마다 색을 달리한다.
+   head 묶음 머리글·소계 열 / own 담당자 소계 줄 / part 파트 줄. 글자는 늘 어두운 색(대비). 총계와 진행(전체 수·진행률·목표 달성)이 가장 진하다 */
+const SUM_COLOR = {
+  name: { head: 'FFD0CECE', own: 'FFE7E6E6', part: null },          // 구분 — 회색
+  week: { head: 'FF9DC3E6', own: 'FFDDEBF7', part: 'FFF2F8FC' },    // 주간누적 — 파랑
+  dtm:  { head: 'FFA9D08E', own: 'FFE2EFDA', part: 'FFF3F9EF' },    // 오늘 TM — 초록
+  ddm:  { head: 'FF8ED6CF', own: 'FFDDF3F0', part: 'FFF1FAF9' },    // 오늘 DM — 청록
+  tot:  { head: 'FFFFC000', own: 'FFFFE699', part: 'FFFFF2CC' },    // 총계 — 노랑(강조)
+  prog: { head: 'FFF4B183', own: 'FFF8CBAD', part: 'FFFCE4D6' },    // 진행 — 주황(강조)
+};
+const DARK = { argb: 'FF1F1F1F' };
+const sumHead = (cell, grp, v) => {
+  cell.value = v;
+  cell.font = { ...FONT, bold: true, color: DARK };
+  cell.fill = fillOf(SUM_COLOR[grp].head);
+  cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  cell.border = boxOf();
+};
+function writeStaffSummary(ws, y0, { shown, today, mon, dayLabel }){
+  const sl = (d) => d.slice(5).replace('-', '/');
+  const COLS = [['name', '구분'], ['week', 'TM'], ['week', 'DM'], ['dtm', '진행'], ...SUM_B.map(b => ['dtm', b]), ['ddm', '보낸 수'],
+    ...SUM_B.map(b => ['tot', b]), ['tot', '계'], ['prog', '전체 수'], ['prog', '진행률'], ['prog', '목표 달성']];
+  [[1, 1, 'name', '구분 (담당 › 파트)'], [2, 3, 'week', `주간누적 ${sl(mon)}~`], [4, 8, 'dtm', `${dayLabel} ${sl(today)} TM`], [9, 9, 'ddm', `${dayLabel} DM`],
+    [10, 14, 'tot', '총계 (곳마다 마지막 반응)'], [15, 17, 'prog', '진행']].forEach(([a, b, g, l]) => {
+    if(b > a) ws.mergeCells(y0, a, y0, b);
+    if(g === 'name') ws.mergeCells(y0, 1, y0 + 1, 1);
+    sumHead(ws.getCell(y0, a), g, l);
+    for(let c = a + 1; c <= b; c++){ const x = ws.getCell(y0, c); x.fill = fillOf(SUM_COLOR[g].head); x.border = boxOf(); }
+  });
+  COLS.forEach(([g, l], i) => { if(i) sumHead(ws.getCell(y0 + 1, i + 1), g, l); });
+  ws.getRow(y0).height = 20; ws.getRow(y0 + 1).height = 18;
+  let y = y0 + 2;
+  const put = (label, s, kind) => {
+    const xr = ws.getRow(y++);
+    xr.values = [label, s.week, s.weekDm, s.day, ...SUM_B.map(b => s['d' + b]), s.dayDm, ...SUM_B.map(b => s[b]), s.touched, s.total, s.total ? s.touched / s.total : 0, s.goal];
+    COLS.forEach(([g], i) => {
+      const cell = xr.getCell(i + 1);
+      const fill = SUM_COLOR[g][kind];
+      cell.font = { ...FONT, bold: kind === 'own' || g === 'tot' || g === 'prog', color: DARK };
+      if(fill) cell.fill = fillOf(fill);
+      cell.border = boxOf();
+      if(i === 0 && kind === 'part') cell.alignment = { indent: 1 };
+    });
+    xr.getCell(16).numFmt = '0%';
+  };
+  const tot = { week: 0, weekDm: 0, day: 0, dayDm: 0, touched: 0, total: 0, goal: 0 };
+  SUM_B.forEach(b => { tot[b] = 0; tot['d' + b] = 0; });
+  shown.forEach(g => {
+    put(g.owner, g.s, 'own');
+    g.parts.forEach(x => put(`${x.r?.channel || 'TM'} · ${x.r?.name || ''}`, x.s, 'part'));
+    Object.keys(tot).forEach(k => { tot[k] += g.s[k]; });
+  });
+  if(shown.length > 1) put('합계', tot, 'own');
+  [30, ...Array(16).fill(9)].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  return y;
+}
+
+/* ── 담당자별 현황 — 화면 현황표(담당자별)처럼 담당자 소계 › 파트 소계 › 기업 줄.
+   열: 기업 · 담당자(성명·연락처·이메일) · DM 1·2차 · TM 1~3차 · TM 횟수 · 반응 · 확정 · 진행 내용.
+   진행 내용 = TM 통화 메모(MM/DD 메모)와 마지막 줄 «▶ 팔로업». DM·메일 줄은 isMailLine으로 뺀다 */
+function addStaffSheet(wb, name, { shown, title }){
+  const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 4, xSplit: 2 }] });
+  const box = boxOf();
+  const H = [['No', 5], ['기업', 26], ['성명', 10], ['연락처', 20], ['이메일', 26], ['1차', 7], ['2차', 7], ['1차', 7], ['2차', 7], ['3차', 7], ['TM 횟수', 8],
+    ...SUM_B.map(b => [b, 9]), ['확정', 11], ['진행 내용', 56]];
+  H.forEach(([, w], i) => { ws.getColumn(i + 1).width = w; });
+  ws.getCell(1, 1).value = title; ws.getCell(1, 1).font = { ...FONT, size: 13, bold: true };
+  const G = [[1, 2, '기업'], [3, 5, '담당자'], [6, 7, 'DM 활동'], [8, 11, 'TM 활동'], [12, 15, '반응'], [16, 16, '확정'], [17, 17, '진행 내용']];
+  G.forEach(([a, b, l]) => {
+    if(a >= 16) ws.mergeCells(3, a, 4, b);
+    else if(b > a) ws.mergeCells(3, a, 3, b);
+    headCell(ws.getCell(3, a), C_GROUP, l);
+  });
+  H.forEach(([h], i) => { if(i >= 2 && i <= 14) headCell(ws.getCell(4, i + 1), C_HEAD, h); });
+  headCell(ws.getCell(4, 1), C_HEAD, 'No'); headCell(ws.getCell(4, 2), C_HEAD, '기업');
+  ws.getRow(3).height = 18; ws.getRow(4).height = 18;
+  let y = 5, no = 0;
+  const sub = (label, s, items, fill) => {
+    const xr = ws.getRow(y);
+    ws.mergeCells(y, 1, y, 10);
+    xr.getCell(1).value = label;
+    xr.getCell(11).value = items.reduce((n, { c, r }) => n + excelCells(c, r).tmN, 0) || '';
+    SUM_B.forEach((b, i) => { xr.getCell(12 + i).value = s[b] || ''; });
+    xr.getCell(16).value = s.goal || '';
+    xr.getCell(17).value = `연락 ${s.touched}/${s.total}곳`;
+    for(let c = 1; c <= 17; c++){ const cell = xr.getCell(c); cell.font = { ...FONT, bold: true }; cell.fill = fillOf(fill); cell.border = box; if(c >= 11) cell.alignment = { horizontal: c === 17 ? 'left' : 'center' }; }
+    y++;
+  };
+  shown.forEach(g => {
+    sub(g.owner, g.s, g.parts.flatMap(x => x.items.map(({ c }) => ({ c, r: x.r }))), C_CUR);
+    g.parts.forEach(x => {
+      sub(`   ${x.r?.channel || 'TM'} · ${x.r?.name || ''}`, x.s, x.items.map(({ c }) => ({ c, r: x.r })), 'FFF2F2F2');
+      x.items.forEach(({ row: o, c }) => {
+        const e = excelCells(c, x.r);
+        const tmAtts = c.atts.filter(a => !isMailLine(a, x.r));
+        const lines = tmAtts.filter(a => a.note).map(a => `${mdOf(a.at)} ${a.note}`);
+        if(tmAtts.length) lines.push(`▶ ${followUpLine(c, x.r)}`);
+        const xr = ws.getRow(y++);
+        xr.values = [++no, o.name, ...personCells(c), e.dm1, e.dm2, e.tm1, e.tm2, e.tm3, e.tmN || '', ...SUM_B.map(b => e.b === b ? 'O' : ''), e.goal, lines.join('\n')];
+        xr.eachCell({ includeEmpty: true }, (cell, col) => { cell.font = FONT; cell.border = box; cell.alignment = { vertical: 'top', horizontal: col >= 6 && col <= 16 ? 'center' : undefined, wrapText: col === 17 || col === 4 }; });
+      });
+    });
+  });
+  return no;
+}
+
+function addSummarySheet(wb, { rounds, rows, title, stamp, asOf }){
+  const ws = wb.addWorksheet('요약');
+  const box = boxOf();
+  ws.getCell(1, 1).value = title;
+  ws.getCell(1, 1).font = { ...FONT, size: 13, bold: true };
+  ws.getCell(2, 1).value = `${stamp.text} 기준${asOf ? ` · 기준일 ${asOf}(주간·오늘 칸과 아래 특이사항은 그날 기준)` : ''}`;
+  ws.getCell(2, 1).font = { ...FONT, color: { argb: 'FF6B6860' } };
+  const sd = staffData({ rounds, rows }, asOf);
+  let y = writeStaffSummary(ws, 4, { shown: sd.list, today: sd.today, mon: sd.mon, dayLabel: asOf ? '기준일' : '오늘' });
+
+  /* 특이사항 있는 기업 — 담당자 성명·연락처·이메일을 함께 */
+  const scoped = asOf ? onlyDay(rows, asOf) : rows;
+  const specials = [];
+  scoped.forEach(row => Object.entries(row.cells).forEach(([rid, c]) => {
+    const notes = specialNotes(c);
+    if(notes.length) specials.push({ owner: ownerOfCell(c), r: roundById(rid), name: row.name, c, notes });
+  }));
+  y += 1;
+  ws.getCell(y, 1).value = `특이사항 있는 기업 ${specials.length}곳 — 메모가 있거나 · 관심 상/부정 반응이 있거나 · 주의 표시가 있는 곳 (DM·메일 줄은 제외)`;
+  ws.getCell(y, 1).font = { ...FONT, bold: true };
+  y += 1;
+  /* 위 표의 좁은 열을 합쳐 쓴다 — 차수 · 담당 · 기업 · 담당자 · 연락처 · 이메일 · 진행 상황 · 특이사항 */
+  const SPAN = [[1, 1], [2, 3], [4, 6], [7, 8], [9, 11], [12, 14], [15, 17], [18, 21]];
+  const put = (row, vals, head) => SPAN.forEach(([c1, c2], i) => {
+    if(c2 > c1) ws.mergeCells(row, c1, row, c2);
+    const cell = ws.getCell(row, c1);
+    if(head){ headCell(cell, C_HEAD, vals[i]); for(let c = c1 + 1; c <= c2; c++){ const x = ws.getCell(row, c); x.fill = fillOf(C_HEAD); x.border = box; } return; }
+    cell.value = vals[i]; cell.font = FONT; cell.alignment = { vertical: 'top', wrapText: true };
+    for(let c = c1; c <= c2; c++) ws.getCell(row, c).border = box;
+  });
+  put(y, ['차수', '담당', '기업', '담당자', '연락처', '이메일', '진행 상황', '특이사항'], true);
+  [12, 12, 12, 12].forEach((w, i) => { ws.getColumn(18 + i).width = w; });
+  specials.sort((a, b) => String(a.r?.name || '').localeCompare(String(b.r?.name || ''), 'ko') || a.owner.localeCompare(b.owner, 'ko') || a.name.localeCompare(b.name, 'ko'))
+    .forEach(x => {
+      const prog = followUpLine(x.c, x.r), note = x.notes.join('\n'), [pn, tel, mail] = personCells(x.c);
+      put(++y, [`${x.r?.channel || 'TM'} · ${x.r?.name || ''}`, x.owner, x.name, pn, tel, mail, prog, note]);
+      ws.getRow(y).height = 12.5 * Math.max(1, Math.ceil(prog.length / 24), note.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 40)), 0));
+    });
+}
+
+/* opts.owner — 그 담당자 몫만 / opts.asOf('YYYY-MM-DD') — «요약»·«기록»에 그날 기록만(나머지 시트는 전체 그대로) */
+export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
+  const { owner = '', asOf = '' } = opts;
+  const { rounds, rows } = owner ? onlyOwner(gridData(evKey), owner) : gridData(evKey);
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Bloom CRM';
   wb.created = new Date();
-  const title = `${evLabel(evKey)} TM/DM 현황`;
+  const title = `${evLabel(evKey)} TM/DM 현황${owner ? ` — ${owner}` : ''}`;
 
   /* 보고 양식 시트가 맨 앞 — 국내·해외로 나눈다(국가가 비면 국내) */
   const isKr = (row) => KR_RE.test(String(coOf(row.org_id)?.country || '').trim());
   const kr = rows.filter(isKr), ov = rows.filter(r => !isKr(r));
   addReportSheet(wb, '기업리스트(국내)', kr, rounds);
   if(ov.length) addReportSheet(wb, '기업리스트(해외)', ov, rounds);
+
+  addSummarySheet(wb, { rounds, rows, title, stamp, asOf });
+  addStaffSheet(wb, '담당자별 현황', { shown: staffData({ rounds, rows }).list, title });
 
   /* ── 현황표 ── 1행 제목, 2행 기준 시각, 3행 묶음 머리(차수), 4행 머리글 */
   const ws = wb.addWorksheet('현황표', { views: [{ state: 'frozen', ySplit: 4, xSplit: 4 }] });
@@ -535,7 +766,7 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp){
         c.atts.length || '',
         c.m.goal_at ? `달성 ${c.m.goal_at}` : '',
         // 엑셀에 손으로 적던 순서대로 — 오래된 것이 위
-        c.atts.slice().reverse().map(attLine).join('\n'));
+        c.atts.slice().reverse().filter(a => !isMailLine(a, r)).map(attLine).join('\n'));
     });
     const xr = ws.getRow(5 + i);
     xr.values = vals;
@@ -561,20 +792,27 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp){
     xr.getCell(SH.length).numFmt = '0%';
   });
 
-  /* ── 기록 ── 한 번 걸고 보낸 것 하나가 한 줄 */
+  /* ── 기록 ── TM 통화 중 관심·부정 같은 의미 있는 기록 한 줄씩. 뺄 줄: DM·메일 줄(isMailLine) + 부재중·번호 오류(SIMPLE_REACTIONS).
+     기업 담당자 성명·연락처·이메일은 둔다(그 줄을 건 번호·통화자 칸만 없앴다). 마지막 칸 «팔로업»은 그 기업·차수의 지금 상태 한 줄 — 마지막 기록 줄에만 */
   const ls = wb.addWorksheet('기록', { views: [{ state: 'frozen', ySplit: 1 }] });
-  const LH = [['차수', 22], ['기업명', 24], ['일시', 15], ['담당(우리)', 9], ['채널', 6], ['통화·수신자', 10], ['번호·주소', 18], ['반응', 8], ['메모', 50]];
+  const LH = [['차수', 22], ['기업명', 24], ['담당자', 10], ['연락처', 20], ['이메일', 26], ['일시', 15], ['담당(우리)', 9], ['채널', 6], ['반응', 8], ['메모', 50], ['팔로업', 44]];
   LH.forEach(([h, w], i) => { headCell(ls.getCell(1, i + 1), C_HEAD, h); ls.getColumn(i + 1).width = w; });
   const rIds = new Set(rounds.map(r => r.id));
   const nameOf = new Map(rows.map(r => [r.org_id, r.name]));
-  CONTACT_ATTEMPTS.filter(a => rIds.has(a.round_id))
-    .sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')))
-    .forEach((a, i) => {
-      const xr = ls.getRow(2 + i);
-      xr.values = [roundById(a.round_id)?.name || '', nameOf.get(a.org_id) || '', a.at || '', a.by_name || '', a.channel || '',
-        a.contact_name || '', a.phone || '', REACTIONS[a.reaction]?.label || a.reaction || '', a.note || ''];
-      xr.eachCell({ includeEmpty: true }, (cell) => { cell.font = FONT; cell.border = { top: BORDER, left: BORDER, bottom: BORDER, right: BORDER }; });
-    });
+  const cellOf = new Map();
+  rows.forEach(row => Object.values(row.cells).forEach(c => cellOf.set(c.m.id, c)));
+  const kept = CONTACT_ATTEMPTS.filter(a => rIds.has(a.round_id) && !SIMPLE_REACTIONS.has(a.reaction) && !isMailLine(a)
+      && (!owner || cellOf.has(a.member_id)) && (!asOf || dOf(a) === asOf))
+    .sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+  const lastOf = new Map();
+  kept.forEach(a => lastOf.set(a.member_id, a));
+  kept.forEach((a, i) => {
+    const xr = ls.getRow(2 + i);
+    const c = cellOf.get(a.member_id);
+    xr.values = [roundById(a.round_id)?.name || '', nameOf.get(a.org_id) || '', ...(c ? personCells(c) : ['', '', '']), a.at || '', a.by_name || '', a.channel || '',
+      REACTIONS[a.reaction]?.label || a.reaction || '', a.note || '', c && lastOf.get(a.member_id) === a ? followUpLine(c, roundById(a.round_id)) : ''];
+    xr.eachCell({ includeEmpty: true }, (cell) => { cell.font = FONT; cell.border = { top: BORDER, left: BORDER, bottom: BORDER, right: BORDER }; });
+  });
   ls.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: LH.length } };
   return { wb, rounds, rows };
 }
@@ -588,7 +826,29 @@ function stampNow(){
   };
 }
 
-export async function exportContactGrid(){
+/* 기준일 — 위쪽 줄 날짜 칸(#crm-xl-date). 비우면 전체 기록, 넣으면 «요약»·«기록»에 그날 기록만 */
+function exportDay(){
+  const v = ((document.getElementById('crm-xl-date') || {}).value || '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
+}
+/* 위쪽 줄 «담당자별 받기» — 고른 담당자 한 명 몫만 */
+export function exportOwnerGrid(){
+  const owner = ((document.getElementById('crm-xl-owner') || {}).value || '').trim();
+  if(!owner) return showSaveErrorToast('받을 담당자를 먼저 고르세요');
+  return exportContactGrid({ owner });
+}
+/* 위쪽 줄 담당자 고르기 칸을 이 행사 담당자로 채운다 */
+export function fillExportOwners(){
+  const sel = document.getElementById('crm-xl-owner');
+  const cur = roundById(currentRoundId());
+  if(!sel || !cur) return;
+  const owners = [...new Set(gridData(cur.event_id).rows.flatMap(row => Object.values(row.cells).map(ownerOfCell)))]
+    .sort((a, b) => (a === '(담당 없음)') - (b === '(담당 없음)') || a.localeCompare(b, 'ko'));
+  const keep = sel.value;
+  sel.innerHTML = `<option value="">담당자 고르기</option>${owners.map(o => `<option value="${escAttr(o)}"${o === keep ? ' selected' : ''}>${escapeHtml(o)}</option>`).join('')}`;
+}
+
+export async function exportContactGrid(opts = {}){
   const cur = roundById(currentRoundId());
   if(!cur) return showSaveErrorToast('차수를 먼저 고르세요');
   const lbl = document.getElementById('crm-add-lbl');
@@ -597,17 +857,19 @@ export async function exportContactGrid(){
   try {
     const ExcelJS = await loadExcelJs();
     const stamp = stampNow();
-    const { wb, rows } = buildContactWorkbook(ExcelJS, cur.event_id, stamp);
+    const owner = (opts && opts.owner) || '';
+    const asOf = exportDay();
+    const { wb, rows } = buildContactWorkbook(ExcelJS, cur.event_id, stamp, { owner, asOf });
     if(!rows.length) return showSaveErrorToast('내보낼 명단이 없어요');
     const buf = await wb.xlsx.writeBuffer();
     const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `${evLabel(cur.event_id)}_TM DM 현황_${stamp.file}.xlsx`;
+    a.download = `${evLabel(cur.event_id)}_TM DM 현황${owner ? '_' + owner : ''}${asOf ? '_기준일' + asOf.replace(/-/g, '') : ''}_${stamp.file}.xlsx`.replace(/[\\/:*?"<>|]/g, '');
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-    trackAction('export', '컨택 현황표', cur.event_id, `${escapeHtml(evLabel(cur.event_id))} TM/DM 현황표(${rows.length}곳)를 엑셀로 내려받았어요`);
+    trackAction('export', '컨택 현황표', cur.event_id, `${escapeHtml(evLabel(cur.event_id))} TM/DM 현황표${owner ? `(${escapeHtml(owner)})` : ''}(${rows.length}곳)를 엑셀로 내려받았어요`);
   } catch(err){
     console.error('[contact] 현황표 내보내기 실패:', err);
     showSaveErrorToast(err.message || '엑셀을 만들지 못했어요');
@@ -616,7 +878,7 @@ export async function exportContactGrid(){
   }
 }
 
-/* 담당자별 현황을 엑셀로 — «요약»(TM 현황) + «현황»(담당 › 파트 › 기업), 담당자 하나만 골랐으면 그 사람만 */
+/* 담당자별 현황을 엑셀로 — «요약»(열 묶음별 색 · 담당 › 파트) + «현황»(담당자 소계 › 파트 소계 › 기업), 담당자 하나만 골랐으면 그 사람만 */
 export async function exportStaffGrid(){
   const cur = roundById(currentRoundId());
   if(!cur) return showSaveErrorToast('차수를 먼저 고르세요');
@@ -627,51 +889,13 @@ export async function exportStaffGrid(){
     const shown = list.filter(g => !gStaff || g.owner === gStaff);
     const wb = new ExcelJS.Workbook();
     wb.creator = 'Bloom CRM';
-    const box = (cell) => { cell.font = cell.font || FONT; cell.border = { top: BORDER, left: BORDER, bottom: BORDER, right: BORDER }; };
     const title = `${evLabel(cur.event_id)} TM/DM 현황 — 담당자별${gStaff ? ` (${gStaff})` : ''}`;
 
-    /* 요약 */
     const ss = wb.addWorksheet('요약');
     ss.getCell(1, 1).value = title; ss.getCell(1, 1).font = { ...FONT, size: 13, bold: true };
     ss.getCell(2, 1).value = `${stamp.text} 기준 · 주간 ${mon}~ · 오늘 ${today}`; ss.getCell(2, 1).font = FONT;
-    const SH = ['구분', '주간 TM', '주간 DM', '오늘 TM 진행', ...SUM_B.map(b => `오늘 TM ${b}`), '오늘 DM 보낸 수', ...SUM_B.map(b => `총계 ${b}`), '총계 계', '전체 수', '진행률', '목표 달성'];
-    SH.forEach((h, i) => { headCell(ss.getCell(4, i + 1), C_HEAD, h); ss.getColumn(i + 1).width = i ? 9 : 30; });
-    let y = 5;
-    const sumRow = (label, s, bold) => {
-      const xr = ss.getRow(y++);
-      xr.values = [label, s.week, s.weekDm, s.day, ...SUM_B.map(b => s['d' + b]), s.dayDm, ...SUM_B.map(b => s[b]), s.touched, s.total, s.total ? s.touched / s.total : 0, s.goal];
-      xr.eachCell({ includeEmpty: true }, (c) => { c.font = { ...FONT, bold: !!bold }; box(c); });
-      xr.getCell(SH.length - 1).numFmt = '0%';
-      if(bold) xr.eachCell({ includeEmpty: true }, (c) => { c.fill = fillOf(C_CUR); });
-    };
-    const tot = { week: 0, weekDm: 0, day: 0, dayDm: 0, touched: 0, total: 0, goal: 0 };
-    SUM_B.forEach(b => { tot[b] = 0; tot['d' + b] = 0; });
-    shown.forEach(g => {
-      sumRow(g.owner, g.s, true);
-      g.parts.forEach(x => sumRow(`   ${x.r?.channel || 'TM'} · ${x.r?.name || ''}`, x.s));
-      Object.keys(tot).forEach(k => { tot[k] += g.s[k]; });
-    });
-    if(shown.length > 1) sumRow('합계', tot, true);
-
-    /* 현황 */
-    const ws = wb.addWorksheet('현황', { views: [{ state: 'frozen', ySplit: 2, xSplit: 4 }] });
-    const H = [['담당(우리)', 10], ['파트(차수)', 20], ['No', 5], ['기업', 26], ['성명', 10], ['연락처', 15], ['이메일', 24],
-      ['DM 1차', 8], ['DM 2차', 8], ['TM 1차', 8], ['TM 2차', 8], ['TM 3차', 8], ['TM 횟수', 7],
-      ...SUM_B.map(b => [b, 8]), ['확정', 11], ['진행 내용', 50]];
-    ws.getCell(1, 1).value = title; ws.getCell(1, 1).font = { ...FONT, size: 13, bold: true };
-    H.forEach(([h, w], i) => { headCell(ws.getCell(2, i + 1), C_HEAD, h); ws.getColumn(i + 1).width = w; });
-    let row = 3, no = 0;
-    shown.forEach(g => g.parts.forEach(x => x.items.forEach(({ row: o, c }) => {
-      const e = excelCells(c, x.r);
-      const p = peopleOf(c.m)[0];
-      const xr = ws.getRow(row++);
-      xr.values = [g.owner, `${x.r?.channel || 'TM'} · ${x.r?.name || ''}`, ++no, o.name,
-        p ? (p.nameKo || p.nameEn || '') : '', p ? (p.phone2 || p.phone1 || '') : '', p?.email1 || '',
-        e.dm1, e.dm2, e.tm1, e.tm2, e.tm3, e.tmN || '', ...SUM_B.map(b => e.b === b ? 'O' : ''), e.goal,
-        c.atts.filter(a => a.note).map(a => `${String(a.at).slice(5, 10)} ${a.note}`).join('\n')];
-      xr.eachCell({ includeEmpty: true }, (cell, col) => { cell.font = FONT; box(cell); cell.alignment = { vertical: 'top', wrapText: col === H.length }; });
-    })));
-    ws.autoFilter = { from: { row: 2, column: 1 }, to: { row: 2, column: H.length } };
+    writeStaffSummary(ss, 4, { shown, today, mon, dayLabel: '오늘' });
+    const no = addStaffSheet(wb, '현황', { shown, title });
 
     const buf = await wb.xlsx.writeBuffer();
     const a = document.createElement('a');
@@ -686,4 +910,4 @@ export async function exportStaffGrid(){
   }
 }
 
-Object.assign(window, { renderGrid, setMemberInterest, setGridFil, setGridScope, setGridStaff, setGridB, toggleGridFold, toggleGridPartFold, exportContactGrid, exportStaffGrid });
+Object.assign(window, { renderGrid, setMemberInterest, setGridFil, setGridScope, setGridStaff, setGridB, toggleGridFold, toggleGridPartFold, exportContactGrid, exportStaffGrid, exportOwnerGrid });
