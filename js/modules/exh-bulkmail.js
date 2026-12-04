@@ -22,6 +22,7 @@
 import { EXH_LOGS, EXHIBITORS, EXH_CFG, currentUser, logsFor } from '../state.js';
 import { saveExhCfgToSheet } from '../api/settings-save.js';
 import { sendMail, eventMailFrom, loadMailFiles, mailFilesOf } from '../api/mail-send.js';
+import { pendingMarkMsg } from '../shared/mail/pending-mark.js';
 import { escapeHtml, escAttr, nowStamp } from '../utils.js';
 import { normalizeCompanyKey } from '../domain/org-names.js';
 /* exhFollowOf(리마인더 차례)는 진행 단계(STEPS·cellState)로 정해져 전시 탭에 둔다 — 전시 탭이 이 파일을 import하지 않게 */
@@ -639,8 +640,11 @@ const say = (t, ok) => { const m = document.getElementById('bm-msg'); if(m){ m.s
 /* 시험 발송 — 미리보기 중인 기업(all이면 고른 기업 모두)의 메일을 내 주소로.
    exhibitor_id를 안 넘겨 기록에 남지 않는다 */
 const TEST_GAP = 2;   // 내 주소로만 가니 짧게 쉰다
+/* 양식 초안의 «[확인 필요]»가 남았는지(국문·영문 모두) — 있으면 안내 문구. 보내기·시험 발송 앞에서 막는다 */
+const pendingMsg = () => pendingMarkMsg([['제목(국문)', bm.tpl.subject_ko], ['제목(영문)', bm.tpl.subject_en], ['국문 본문', bm.tpl.body_ko], ['영문 본문', bm.tpl.body_en]]);
 export async function sendExhTestMail(all){
   if(!bm || bm.sending) return;
+  { const pend = pendingMsg(); if(pend){ say(pend); return; } }
   // 받을 주소는 기본이 내 주소 — 행사 공용 메일함 등 다른 곳에서 보고 싶으면 바꾼다
   const me = (prompt('시험 메일을 받을 주소 (기록에 남지 않아요)', currentUser?.email || '') || '').trim();
   if(!me) return;
@@ -680,6 +684,7 @@ async function sendExhBulk(){
   if(exhLocked()){ exhLockNotice(); return; }
   const list = shownList().filter(x => bm.ids.has(x.id));
   if(!list.length){ say('받을 기업을 골라주세요.'); return; }
+  { const pend = pendingMsg(); if(pend){ say(pend); return; } }
   /* 양식에 한쪽 말만 있으면 그쪽 기업에 제목 없는 메일(이미지만)이 나갔다 — 보내기 전에 막는다 */
   for(const [en, lang] of [[true, '영문'], [false, '국문']]){
     const n = list.filter(x => enOf(x) === en).length;

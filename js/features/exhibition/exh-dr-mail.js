@@ -13,6 +13,7 @@ import { aiDraftHtml, registerAiDraft } from '../../shared/mail/ai-mail-draft.js
 import { filterMail, mailActionsHtml, mailFilBar, mailStateHtml, mailToggleAttr, setMailDone } from '../../shared/mail/mail-mark.js';
 import { libItem, exhLibItems } from '../../shared/mail/mail-templates.js';
 import { cleanHtml, htmlToText, looksHtml } from '../../shared/mail/html-body.js';
+import { pendingMarkMsg } from '../../shared/mail/pending-mark.js';
 import { registerVarResolver, varChipsHtml } from '../../shared/mail/var-chips.js';
 import { EVENT_LIST, EXH_LOGS, currentUser, getExhibitorById, logsFor } from '../../state.js';
 import { escAttr, escapeHtml, mailDirPill, nowStamp } from '../../utils.js';
@@ -282,6 +283,8 @@ async function sendExhMailNow(exhId){
   const subject = (document.getElementById(`exm-sub-${exhId}`)?.value || '').trim();
   const text = (document.getElementById(`exm-body-${exhId}`)?.value || '').trim();
   if(!to.length){ say('받는 사람을 골라주세요.'); return; }
+  const pend = pendingMarkMsg([['제목', subject], ['본문', text]]);
+  if(pend){ say(pend); return; }   // «[확인 필요]»가 남은 초안은 막는다
   if(!subject && !text){ say('제목이나 내용 중 하나는 있어야 해요.'); return; }
   if(exhDrUi.exhMailFiles.reduce((n, f) => n + f.size, 0) > 3 * 1024 * 1024){ say('첨부가 합쳐서 3MB를 넘어요.'); return; }
   // 밖으로 나가는 일은 한 번 묻는다 — 받는 사람을 눈으로 확인하게
