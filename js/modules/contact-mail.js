@@ -236,7 +236,9 @@ function render(){
         </div>
       </div>`}
       <div>
-        ${(() => { const libs = libItems('contact', r.event_id);
+        ${(() => { const mine = libItems('contact', r.event_id), mineNames = new Set(mine.map(it => it.name));
+          // 전시(part=exh) 양식도 같은 보관함 — 같은 이름은 컨택 양식 우선. 부스·청구액 같은 전시 칸은 불러올 때 알린다(rmLib)
+          const libs = [...mine, ...libItems('exh', r.event_id).filter(it => !mineNames.has(it.name))];
           // 같은 행사의 전시 메일 단계(설정 › 전시 메일 단계)도 불러올 수 있게
           const steps = r.event_id ? exhMailSteps(r.event_id).filter(s => (s.subject_ko || s.body_ko || s.subject_en || s.body_en)) : [];
           return `<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
