@@ -11,7 +11,7 @@ import { exhIsEnglish, exhMailFileStep, exhMailSteps, exhStepVariants, fillExhTe
 import { exhContacts, exhFollowOf, exhLockNotice, exhLocked, exhMailCtx, exhNames } from '../../modules/exh-tab.js';
 import { aiDraftHtml, registerAiDraft } from '../../shared/mail/ai-mail-draft.js';
 import { filterMail, mailActionsHtml, mailFilBar, mailStateHtml, mailToggleAttr, setMailDone } from '../../shared/mail/mail-mark.js';
-import { libItem, libItems } from '../../shared/mail/mail-templates.js';
+import { libItem, exhLibItems } from '../../shared/mail/mail-templates.js';
 import { cleanHtml, htmlToText, looksHtml } from '../../shared/mail/html-body.js';
 import { registerVarResolver, varChipsHtml } from '../../shared/mail/var-chips.js';
 import { EVENT_LIST, EXH_LOGS, currentUser, getExhibitorById, logsFor } from '../../state.js';
@@ -236,13 +236,6 @@ export function toggleExhDefFile(exhId, fid){
   if(exhDrUi.exhSkipDefault.has(fid)) exhDrUi.exhSkipDefault.delete(fid); else exhDrUi.exhSkipDefault.add(fid);
   const x = getExhibitorById(exhId);
   if(x) renderExhDefFiles(x);
-}
-/* 양식 보관함(settings mail_library) — 컨택 «메일 보내기»와 같은 목록. 컨택 쪽 양식도 함께 보여 준다(같은 이름은 전시 것 우선).
-   HTML 양식(바이어 초청 등)은 HTML 그대로 보낸다 — bodyHtmlOf */
-function exhLibItems(ev){
-  const exh = libItems('exh', ev), names = new Set(exh.map(it => it.name));
-  const contact = libItems('contact', ev).filter(it => !names.has(it.name));
-  return [...exh, ...contact];
 }
 /* 본문이 태그로 시작하면 HTML 메일이다 — 보내는 모습 그대로 미리 보여 준다(스크립트·링크 이동은 막은 칸) */
 const exhMailWrap = (src) => `<div style="font-family:'Malgun Gothic',Arial,sans-serif;font-size:14px;line-height:1.6;color:#222">${cleanHtml(src)}</div>`;

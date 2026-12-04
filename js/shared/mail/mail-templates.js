@@ -168,6 +168,12 @@ export async function tplVarDelete(part, ev, step, id){
 /* hideIn: 공통 양식을 몇몇 행사에서만 빼고 싶을 때 그 행사 key 목록(예: 이벤트 코리아는 자기 양식만 쓴다) */
 export const libItems = (part, ev) => MAIL_LIBRARY.filter(it => it.part === part && (it.scope === 'all' || it.scope === ev)
   && !(ev && Array.isArray(it.hideIn) && it.hideIn.includes(ev)));
+/* 전시 메일(진행관리 메일 탭·여러 기업에 메일)이 고르는 양식 — 전시 양식 + 컨택 양식(같은 이름은 전시 것 우선).
+   HTML 양식도 들어간다: 전시 메일도 본문이 태그로 시작하면 HTML로 보낸다 */
+export const exhLibItems = (ev) => {
+  const exh = libItems('exh', ev), names = new Set(exh.map(it => it.name));
+  return [...exh, ...libItems('contact', ev).filter(it => !names.has(it.name))];
+};
 export const libItem = (id) => MAIL_LIBRARY.find(it => it.id === id) || null;
 async function pushLibrary(fn, label){
   const backup = clone(MAIL_LIBRARY);
