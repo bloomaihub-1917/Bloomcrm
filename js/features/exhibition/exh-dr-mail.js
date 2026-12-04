@@ -12,7 +12,7 @@ import { exhContacts, exhFollowOf, exhLockNotice, exhLocked, exhMailCtx, exhName
 import { aiDraftHtml, registerAiDraft } from '../../shared/mail/ai-mail-draft.js';
 import { filterMail, mailActionsHtml, mailFilBar, mailStateHtml, mailToggleAttr, setMailDone } from '../../shared/mail/mail-mark.js';
 import { libItem, libItems } from '../../shared/mail/mail-templates.js';
-import { looksHtml } from '../../shared/mail/html-body.js';
+import { cleanHtml, htmlToText, looksHtml } from '../../shared/mail/html-body.js';
 import { registerVarResolver, varChipsHtml } from '../../shared/mail/var-chips.js';
 import { EVENT_LIST, EXH_LOGS, currentUser, getExhibitorById, logsFor } from '../../state.js';
 import { escAttr, escapeHtml, mailDirPill, nowStamp } from '../../utils.js';
@@ -142,6 +142,7 @@ function dMail(x){
     <div class="mlbl">내용</div>
     <textarea class="fi" id="exm-body-${id}" rows="9" style="font-size:var(--fs-12);resize:vertical">${escapeHtml(
       `${exhNames(x).ko || ''} 담당자님, 안녕하세요.\n\n\n\n감사합니다.`)}</textarea>
+    <div id="exm-pv-${id}"></div>
     ${varChipsHtml('exh', { resolve: 'exh-drawer', note: '이 기업의 값' })}
     </div>
     <div id="exm-deffiles" style="font-size:var(--fs-11);margin-top:6px"></div>
@@ -209,8 +210,9 @@ export async function fillExhMail(exhId, first){
     const again = exhFollowOf(x, st) ? (en ? '[Reminder] ' : '[리마인더] ') : '';
     sEl.value = again + fillExhTemplate(src[en ? 'subject_en' : 'subject_ko'] || src.subject_ko || st.subject_ko, x, st, en, ctx);
     bEl.value = fillExhTemplate(src[en ? 'body_en' : 'body_ko'] || src.body_ko || st.body_ko, x, st, en, ctx);
-    bEl.oninput = () => { bEl.dataset.touched = '1'; };
+    bEl.oninput = () => { bEl.dataset.touched = '1'; renderExhBodyPreview(exhId); };
   }
+  renderExhBodyPreview(exhId);
   await loadMailFiles(x.event_id);
   renderExhDefFiles(x);
 }
@@ -233,12 +235,20 @@ export function toggleExhDefFile(exhId, fid){
   const x = getExhibitorById(exhId);
   if(x) renderExhDefFiles(x);
 }
-/* 양식 보관함(settings mail_library) — 컨택 «메일 보내기»와 같은 목록. 전시 메일은 글자(text)로만 나가므로
-   HTML 양식(바이어 초청 등)은 빼고, 컨택 쪽 글자 양식도 함께 보여 준다(같은 이름은 전시 것 우선) */
+/* 양식 보관함(settings mail_library) — 컨택 «메일 보내기»와 같은 목록. 컨택 쪽 양식도 함께 보여 준다(같은 이름은 전시 것 우선).
+   HTML 양식(바이어 초청 등)은 HTML 그대로 보낸다 — bodyHtmlOf */
 function exhLibItems(ev){
   const exh = libItems('exh', ev), names = new Set(exh.map(it => it.name));
-  const contact = libItems('contact', ev).filter(it => !names.has(it.name) && !looksHtml(it.body_ko) && !looksHtml(it.body_en));
+  const contact = libItems('contact', ev).filter(it => !names.has(it.name));
   return [...exh, ...contact];
+}
+/* 본문이 태그로 시작하면 HTML 메일이다 — 보내는 모습 그대로 미리 보여 준다(스크립트·링크 이동은 막은 칸) */
+const exhMailWrap = (src) => `<div style="font-family:'Malgun Gothic',Arial,sans-serif;font-size:14px;line-height:1.6;color:#222">${cleanHtml(src)}</div>`;
+function renderExhBodyPreview(exhId){
+  const el = document.getElementById(`exm-pv-${exhId}`), b = document.getElementById(`exm-body-${exhId}`);
+  if(!el || !b) return;
+  el.innerHTML = looksHtml(b.value) ? `<div class="mlbl" style="margin-top:6px">미리보기 — HTML 메일로 나갑니다</div>
+    <iframe sandbox="" style="width:100%;height:480px;border:1px solid var(--i7);border-radius:6px;background:#fff" srcdoc="${escapeHtml(exhMailWrap(b.value))}"></iframe>` : '';
 }
 window.fillExhMail = fillExhMail;
 window.toggleExhDefFile = toggleExhDefFile;
@@ -295,7 +305,9 @@ async function sendExhMailNow(exhId){
   const fileIds = reply ? [...reply.pick] : exhDefFiles(x).filter(f => !exhDrUi.exhSkipDefault.has(f.id)).map(f => f.id);
   const kind = reply ? 'reply' : stepKey === 'note' || lib ? 'note' : `exh-${stepKey}`;
   const category = reply ? '회신' : st ? st.label : '메일';
-  const res = await sendMail({ to, cc, subject, text, exhibitor_id: x.id, category, kind, attachments, file_ids: fileIds });
+  // 태그로 시작하는 본문은 HTML로 보낸다 — text는 HTML을 못 보는 프로그램용(컨택 메일과 같은 필드)
+  const body = looksHtml(text) ? { text: htmlToText(text), html: exhMailWrap(text) } : { text };
+  const res = await sendMail({ to, cc, subject, ...body, exhibitor_id: x.id, category, kind, attachments, file_ids: fileIds });
   if(!res.ok){ say(res.offline ? '테스트 모드에서는 보내지 않아요.' : (res.error || '보내지 못했어요.')); return; }
   // 서버가 기록을 남긴다 — 화면에도 바로 끼워 방금 보낸 게 안 보여 또 보내는 일을 막는다
   /* 서버가 남긴 기록 id를 쓴다 — 임시 id로 두면 이 줄을 지울 때 서버에서 안 지워진다 */

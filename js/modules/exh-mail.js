@@ -10,7 +10,8 @@
    한 사실을 두 곳에 적으면 갈라진다.
 ══════════════════════════════════════════════════════════════ */
 import { EVENT_LIST, EXH_CFG, EXH_LOGS, getOrgById, logsFor, isFlowV2 } from '../state.js';
-import { countryName } from '../utils.js';
+import { countryName, escapeHtml } from '../utils.js';
+import { looksHtml } from '../shared/mail/html-body.js';
 import { varTokens, varPattern, eventVarValues, senderVarValues } from '../shared/mail/mail-vars.js';
 import { resolveDue } from '../shared/mail/follow-up.js';
 
@@ -227,7 +228,9 @@ export function fillExhTemplate(text, x, step, en, ctx = {}){
   };
   let t = dropEmptyTitle(String(text || ''), vars.직함);
   if(!due) t = t.replace(/\{마감일\}까지/g, '가급적 빠른 시일 내에').replace(/by \{마감일\}/g, 'at your earliest convenience');
-  return t.replace(varPattern('exh'), (_, k) => vars[k] ?? '')
+  // HTML 양식이면 채우는 값도 HTML 글자로 바꾼다 — 기업명의 & < 가 태그로 읽히지 않게(컨택 메일과 같은 방식)
+  const html = looksHtml(text);
+  return t.replace(varPattern('exh'), (_, k) => html ? escapeHtml(vars[k] ?? '') : (vars[k] ?? ''))
     .replace(/^\s*드림\s*$/gm, '')
     .replace(/ +\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
