@@ -63,13 +63,19 @@ test('실제 발송(기록 대상 있음)은 [호수]도 409 — 남은 표시 �
   assert.strictEqual(r.status, 409); assert.deepStrictEqual(r.json.where, ['제목']);
   assert.match(r.json.error, /\[호수\]가 남아 있어요/); assert.strictEqual(queries.length, 0);
 });
-test('시험 발송(기록 대상 없음)은 [호수]만 있으면 통과, [확인 필요]는 여전히 409', async () => {
-  const { exhibitor_id, ...test } = base;
-  queries = [];
-  const ok = await post({ ...test, subject: '뉴스레터 Vol.[호수]' });
-  assert.ok(!(ok.status === 409 && ok.json.pending), '시험 발송은 [호수]에 안 막힘');
-  const no = await post({ ...test, subject: '[확인 필요] Vol.[호수]' });
-  assert.strictEqual(no.status, 409); assert.match(no.json.error, /\[확인 필요\]가 남아 있어요/);
+test('시험 발송(test:true)은 [확인 필요]·[호수] 둘 다 통과 — 기록 ID가 붙어 있어도 막히지 않는다', async () => {
+  for (const extra of [{}, { exhibitor_id: 'X-1' }, { speaker_id: 'S-1' }]) {
+    queries = [];
+    const r = await post({ ...base, exhibitor_id: undefined, ...extra, subject: '[시험] [확인 필요] Vol.[호수]', html: '<!-- [확인 필요] -->', test: true });
+    assert.ok(!(r.status === 409 && r.json.pending), '시험 발송은 초안 표시에 안 막힘');
+    assert.ok(r.status !== 409 || !r.json.pending);
+  }
+});
+test('test가 true가 아니면(없음·"true" 문자열) 실제 발송으로 보고 막는다', async () => {
+  for (const test of [undefined, 'true', 1]) {
+    const r = await post({ ...base, subject: '[확인 필요]', test });
+    assert.strictEqual(r.status, 409);
+  }
 });
 test('시험 계정(isTest)은 기존대로 403 — 이 검사와 별개', async () => {
   const app = express(); app.use(express.json()); app.use((req, res, next) => { req.user = { isTest: true }; next(); }); app.use('/api/mail', router);

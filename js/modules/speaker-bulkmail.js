@@ -346,7 +346,7 @@ export async function sendSpTestMail(){
   { const pend = pendingMsgFor([sp], true); if(pend){ say(pend); return; } }   // [확인 필요]는 시험 발송도 막는다([호수]는 시험 허용)
   const fileIds = mailFilesOf(bm.evKey).filter(f => f.step === bm.step).map(f => f.id);
   say(`${me}로 보내는 중…`, true);
-  const res = await sendMail({ to: [me], subject: `[시험] ${m.subject}`, text: m.body, event_id: bm.evKey, file_ids: fileIds });
+  const res = await sendMail({ to: [me], subject: `[시험] ${m.subject}`, text: m.body, event_id: bm.evKey, file_ids: fileIds, test: true });
   say(res.ok ? `${me}로 «${nameOf(sp)}» 메일을 보냈어요 — 받은편지함에서 확인하세요.` : (res.error || '보내지 못했어요.'), !!res.ok);
 }
 

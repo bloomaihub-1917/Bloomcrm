@@ -669,7 +669,7 @@ export async function sendExhTestMail(all){
     say(`${me}로 보내는 중… ${i + 1}/${list.length} ${exhNames(x).ko}`, true);
     const m = await buildMail(x);
     if(m.error){ fails.push(`${exhNames(x).ko}: ${m.error}`); continue; }
-    const res = await sendMail({ to: [me], subject: `[시험${all ? `·${exhNames(x).ko}` : ''}] ${m.subject}`, text: m.body, html: m.html, event_id: bm.evKey, file_ids: fileIds, attachments: m.attachments });
+    const res = await sendMail({ to: [me], subject: `[시험${all ? `·${exhNames(x).ko}` : ''}] ${m.subject}`, text: m.body, html: m.html, event_id: bm.evKey, file_ids: fileIds, attachments: m.attachments, test: true });
     if(res.ok) ok++; else fails.push(`${exhNames(x).ko}: ${res.error || '실패'}`);
   }
   bm.sending = false;

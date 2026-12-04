@@ -240,10 +240,10 @@ router.post('/send', async (req, res) => {
     // 컨택 DM — 차수 명단 한 줄(round_members)과 받는 사람
     round_member_id, contact_id, contact_name,
     // CRM 협의 — crm_targets 한 줄. 기록은 그 줄의 log(JSON)에 붙는다
-    crm_target_id, memo, no_footer } = req.body || {};
+    crm_target_id, memo, no_footer, test } = req.body || {};
 
-  /* «[확인 필요]»가 남은 초안은 시험 발송까지 막는다 — 메일 계정 조회·발송 전에 끊는다 */
-  const real = !!(exhibitor_id || speaker_id || round_member_id || crm_target_id);   // 기록 대상이 있으면 실제 발송 — «[호수]»도 막는다
+  /* «[확인 필요]»·«[호수]»가 남은 초안은 실제 발송을 막는다(시험 발송은 통과) — 메일 계정 조회·발송 전에 끊는다 */
+  const real = test !== true;   // 시험 발송(화면이 test:true를 실음)은 초안 표시가 있어도 통과
   const pending = pendingCheck({ subject, text, html }, { real });
   if (pending.where.length) return res.status(409).json({ ok: false, pending: true, where: pending.where, error: pendingMessage(pending) });
 
