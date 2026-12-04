@@ -302,7 +302,7 @@ function mailFor(x){
   const alt = { top: en ? `${evName} Thank-you letter` : `${evName} 감사 서한`,
     photo: (i) => en ? `${firm} booth photo ${i + 1}` : `${firm} 부스 사진 ${i + 1}` };
   let body = raw.split(PHOTO_MARK).join(note);
-  const asHtml = isHtml();   // 본문이 태그로 시작하면 자동으로 HTML — «HTML로 보내기» 체크 없이도
+  const asHtml = isHtml(en);   // 본문이 태그로 시작하면 자동으로 HTML — «HTML로 보내기» 체크 없이도
   if(asHtml) body = htmlToText(body);
   body = body.replace(/\n{3,}/g, '\n\n').trim();
   // 글 없이 이미지만이면 글자 본문이 비지 않게 — 이미지만 든 메일은 스팸으로 잡히기 쉽다
@@ -312,7 +312,8 @@ function mailFor(x){
 }
 /* HTML로 보낼지 — 손으로 켠 «HTML로 보내기»이거나, 문구가 태그로 시작할 때(전시 메일 탭과 같은 판정 looksHtml) */
 const autoHtml = () => !!bm && (looksHtml(bm.tpl.body_ko) || looksHtml(bm.tpl.body_en));
-const isHtml = () => !!bm && (bm.html || looksHtml(bm.tpl.body_ko) || looksHtml(bm.tpl.body_en));
+/* 한 기업은 한 판정만 — 그 기업이 쓰는 언어 문구(mailFor가 채우는 것과 같은 칸)로 정한다 */
+const isHtml = (en) => !!bm && (bm.html || looksHtml(bm.tpl[en ? 'body_en' : 'body_ko']));
 /* 사진이 든 html 본문 — srcs[i]는 i번째 사진 주소(보낼 때 cid:, 미리보기 때 blob:).
    {사진}이 없으면 본문 맨 끝에 넣는다. alt는 mailFor의 대체 문구 */
 function bodyHtml(raw, srcs, top, alt, asHtml){
@@ -535,7 +536,7 @@ function render(){
           <input class="fi" style="font-size:var(--fs-11_5);margin-bottom:4px" value="${escapeHtml(bm.tpl.subject_en)}" oninput="bmTpl('subject_en',this.value)" ${bm.sending ? 'disabled' : ''}>
           <textarea class="fi" rows="7" style="font-size:var(--fs-11_5);width:100%" oninput="bmTpl('body_en',this.value)" ${bm.sending ? 'disabled' : ''}>${escapeHtml(bm.tpl.body_en)}</textarea></details>
         <label style="display:flex;gap:6px;align-items:center;margin-top:6px;font-size:var(--fs-11)">
-          <input type="checkbox" id="bm-html-chk" ${isHtml() ? 'checked' : ''} onchange="bmSet('html',this.checked)" ${bm.sending || autoHtml() ? 'disabled' : ''}>
+          <input type="checkbox" id="bm-html-chk" ${bm.html || autoHtml() ? 'checked' : ''} onchange="bmSet('html',this.checked)" ${bm.sending || autoHtml() ? 'disabled' : ''}>
           <b>HTML로 보내기</b><span id="bm-html-auto" style="color:var(--g)">${autoHtml() ? '✓ 문구가 태그로 시작해 자동으로 HTML로 보내요 ' : ''}</span><span style="color:var(--i4)">문구 칸을 HTML 소스로 씁니다 — 줄바꿈은 &lt;br&gt;, 표·스타일은 태그 안에. 글만 보는 프로그램용 본문은 자동으로 붙어요</span></label>
         ${varChipsHtml('exh', { ev: bm.evKey })}
         <div style="font-size:var(--fs-10_5);color:var(--i4);margin-top:4px">칸은 기업마다 채워집니다. 여기서 고친 문구는 이번 발송에만 쓰고, 기본 문구와 단계는
@@ -596,7 +597,7 @@ const refreshPrev = () => {
   const el = document.getElementById('bm-prev'); if(el) el.innerHTML = prevHtml(visibleList().filter(x => bm.ids.has(x.id)));
   // 문구를 고치다 태그로 시작하게 되면 체크 칸도 자동 상태로
   const c = document.getElementById('bm-html-chk'), a = document.getElementById('bm-html-auto');
-  if(c){ c.checked = isHtml(); c.disabled = !!bm.sending || autoHtml(); }
+  if(c){ c.checked = !!bm.html || autoHtml(); c.disabled = !!bm.sending || autoHtml(); }
   if(a) a.textContent = autoHtml() ? '✓ 문구가 태그로 시작해 자동으로 HTML로 보내요 ' : '';
 };
 export function bmPrev(d){ if(!bm) return; bm.pi += d; refreshPrev(); }
