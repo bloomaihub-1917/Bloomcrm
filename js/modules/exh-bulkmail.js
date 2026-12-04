@@ -367,6 +367,18 @@ function bannerBlockHtml(){
 }
 const thumbCache = new WeakMap();
 const thumbOf = (f) => { if(!thumbCache.has(f)) thumbCache.set(f, URL.createObjectURL(f)); return thumbCache.get(f); };
+/* HTML 미리보기(iframe sandbox — 출처가 달라 blob: 주소를 못 읽는다)용 사진: 작게 줄인 data: 주소. 미리보기 복사본에만 쓰고
+   보낼 본문은 cid 첨부 그대로. 만드는 동안은 빈 그림, 다 되면 미리보기를 다시 그린다 */
+const dataThumbCache = new WeakMap(), dataThumbBusy = new WeakSet();
+const BLANK_IMG = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+function dataThumbOf(f){
+  if(dataThumbCache.has(f)) return dataThumbCache.get(f);
+  if(!dataThumbBusy.has(f)){
+    dataThumbBusy.add(f);
+    shrink(f, 640, .7).then(a => { dataThumbCache.set(f, `data:${a.content_type};base64,${a.data}`); refreshPrev(); });
+  }
+  return BLANK_IMG;
+}
 /* 보낼 메일 한 통 — 사진이 있으면 본문(html)에 넣고 cid 첨부로 붙인다 */
 async function buildMail(x){
   const m = mailFor(x);
@@ -583,7 +595,7 @@ function prevHtml(picked){
     ${m.asHtml ? `<div style="background:#fff;padding:6px;border-radius:var(--rs)"><b>${escapeHtml(m.subject)}</b>
         <div class="mlbl" style="margin-top:4px">미리보기 — HTML 메일로 나갑니다</div>
         <iframe sandbox="" style="width:100%;height:420px;border:1px solid var(--i7);border-radius:6px;background:#fff" srcdoc="${escapeHtml(
-          bodyHtml(m.raw, photosOf(x.id).map(thumbOf), bannerOf(m.en) && thumbOf(bannerOf(m.en)), m.alt, true))}"></iframe></div>`
+          bodyHtml(m.raw, photosOf(x.id).map(dataThumbOf), bannerOf(m.en) && dataThumbOf(bannerOf(m.en)), m.alt, true))}"></iframe></div>`
     : photosOf(x.id).length || bannerOf(m.en)
       ? `<div style="max-height:420px;overflow:auto;background:#fff;padding:6px;border-radius:var(--rs)"><b>${escapeHtml(m.subject)}</b><br><br>${
           bodyHtml(m.raw, photosOf(x.id).map(thumbOf), bannerOf(m.en) && thumbOf(bannerOf(m.en)), m.alt).replace(/width:640px/g, 'width:320px')}</div>`
