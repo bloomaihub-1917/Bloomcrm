@@ -932,12 +932,12 @@ const dash = '<span style="color:var(--i5)">—</span>';
 
 /* 열 구성의 정본 — 열 순서·접힘 단계는 여기 한 곳(CO_TABLE_COLS)에서만 정한다.
    표는 가로로 밀리지 않는다(table-layout:fixed, 넘치면 «…»). 폭이 모자라면 접는다:
-   fold 1 = 표 폭 900px 아래에서, fold 2 = 620px 아래에서 그 열을 감추고 «기업» 칸 아래 줄로 내려 보여 준다
-   (값은 지우지 않는다 — styles/components.css의 .co-tblw @container). 핵심 열(기업·종류·담당자·참여)은 안 접는다. */
+   fold 1 = 표 폭 900px 아래에서, fold 2 = 620px 아래에서, fold 3 = 480px 아래(휴대폰)에서 그 열을 감추고 «기업» 칸 아래 줄로 내려 보여 준다
+   (값은 지우지 않는다 — styles/components.css의 .co-tblw @container). 핵심 열(기업·담당자·참여)은 안 접고, 종류는 휴대폰 폭에서만 접는다(기업 칸이 찌그러지지 않게). */
 const CO_TABLE_COLS = [
   { key: 'name',    label: '기업' },
   { key: 'sector',  label: '섹터',      fold: 2 },
-  { key: 'kind',    label: '종류' },
+  { key: 'kind',    label: '종류',      fold: 3 },
   { key: 'country', label: '국가',      fold: 1 },
   { key: 'phone',   label: '대표 전화', fold: 2 },
   { key: 'email',   label: '대표 메일', fold: 1 },

@@ -140,7 +140,7 @@ export function renderCoDetail(c){
               <summary>상세 정보 ${more.length} <span style="font-weight:400;color:var(--i5)">${escapeHtml(more.map(f => f[1]).join(' · '))}</span></summary>
               <div class="co-info">${more.map(row).join('')}</div></details>` : ''}
             <div id="co-gaps-${escapeHtml(c.key)}" class="co-info" style="display:none">${gap.map(row).join('')}</div>
-            <div style="display:flex;align-items:center;gap:10px;margin-top:5px">
+            <div class="co-acts" style="display:flex;align-items:center;gap:10px;margin-top:5px">
               ${gap.length ? `<button id="co-gaps-btn-${escapeHtml(c.key)}" class="btn bs" style="font-size:var(--fs-10_5);padding:2px 8px"
                 onclick="toggleCoGaps('${escAttr(c.key)}')">＋ 정보 추가 ${gap.length}</button>` : ''}
               ${c.catCode ? '' : `<button class="btn bs" style="font-size:var(--fs-10_5);padding:2px 8px"
