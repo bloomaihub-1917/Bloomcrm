@@ -968,3 +968,55 @@ tr.row-sel{background:var(--ad)}
   .rm-pv{min-height:14rem}
   .rm-right{display:block}
 }
+
+/* 현황표 › 담당자별 — «담당자 비교 요약»·«구분 요약» 표. 열 묶음 색은 tokens.css --sc-* (엑셀 «요약» 시트와 같은 값) */
+.gs-t th{color:var(--i1);font-weight:700}
+.gs-t td{color:var(--i1)}
+.gs-t th.g-sp{background:var(--i8)}
+.gs-t th.g-name{background:var(--sc-name-head)}
+.gs-t tr.k-own td.g-name{background:var(--sc-name-own)}
+.gs-t th.g-week{background:var(--sc-week-head)}
+.gs-t tr.k-own td.g-week{background:var(--sc-week-own)}
+.gs-t tr.k-part td.g-week{background:var(--sc-week-part)}
+.gs-t th.g-dtm{background:var(--sc-dtm-head)}
+.gs-t tr.k-own td.g-dtm{background:var(--sc-dtm-own)}
+.gs-t tr.k-part td.g-dtm{background:var(--sc-dtm-part)}
+.gs-t th.g-ddm{background:var(--sc-ddm-head)}
+.gs-t tr.k-own td.g-ddm{background:var(--sc-ddm-own)}
+.gs-t tr.k-part td.g-ddm{background:var(--sc-ddm-part)}
+.gs-t th.g-tot{background:var(--sc-tot-head)}
+.gs-t tr.k-own td.g-tot{background:var(--sc-tot-own)}
+.gs-t tr.k-part td.g-tot{background:var(--sc-tot-part)}
+.gs-t th.g-prog{background:var(--sc-prog-head)}
+.gs-t tr.k-own td.g-prog{background:var(--sc-prog-own)}
+.gs-t tr.k-part td.g-prog{background:var(--sc-prog-part)}
+/* 총계·진행은 엑셀처럼 굵게, 담당자 줄도 굵게 */
+.gs-t td.g-tot,.gs-t td.g-prog,.gs-t tr.k-own td{font-weight:700}
+.gs-t tr.k-own td.g-name{font-weight:400}
+.gs-t td.g-sp{background:var(--i9)}
+.gs-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-bottom:6px;font-size:var(--fs-12_5)}
+.gs-sub{font-size:var(--fs-10_5);color:var(--i4);font-weight:400}
+.gs-btns{margin-left:auto;display:inline-flex;gap:4px}
+.gs-own{cursor:pointer}
+.gs-own.sel td.g-name{outline:2px solid var(--a);outline-offset:-2px}
+.gs-car{display:inline-block;width:14px;color:var(--i3)}
+.gs-bar{display:inline-block;width:46px;height:6px;border-radius:var(--rd-pill);background:var(--W);border:1px solid var(--i6);vertical-align:middle;margin-right:5px;overflow:hidden}
+.gs-bar i{display:block;height:100%;background:var(--am)}
+.gs-spn{display:inline-block;padding:1px 7px;border-radius:var(--rd-pill);background:var(--rb);color:var(--re);font-weight:700}
+/* 특이사항 펼침 — 기업 · 마지막 반응 · 메모 한 줄 */
+.gs-spr>td{padding:0;background:var(--i9);border-bottom:1px solid var(--i7)}
+.gs-splist{padding:4px 12px 6px 28px;display:flex;flex-direction:column}
+.gs-spi{display:grid;grid-template-columns:minmax(120px,170px) minmax(100px,170px) 84px 1fr;gap:10px;align-items:baseline;padding:4px 0;border-bottom:1px dashed var(--i7);font-size:var(--fs-11_5);cursor:pointer}
+.gs-spi:last-child{border-bottom:0}
+.gs-spi:hover{background:var(--ad)}
+.gs-spi.gs-none{display:block;color:var(--i4);cursor:default}
+.gs-spi.gs-none:hover{background:none}
+.gs-spp{color:var(--i3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gs-spc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gs-spl{color:var(--a);font-weight:600;white-space:nowrap}
+.gs-spm{color:var(--i3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+@media(max-width:768px){
+  .gs-spi{grid-template-columns:1fr auto;gap:2px 8px}
+  .gs-spp{grid-column:1 / -1}
+  .gs-spm{grid-column:1 / -1;white-space:normal}
+}

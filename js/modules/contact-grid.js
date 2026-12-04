@@ -31,8 +31,12 @@ const BUCKETS = ['관심 상', '관심 중·하', '부정', '미연결', '보냄
 
 /* 파트(차수)별로 본다 — 행사 전체 1천여 곳 × 차수 26열은 한 파트 현황을 보기 어려웠다(11-27).
    part: 왼쪽에서 고른 차수 명단·열만 / event: 행사 전체 / staff: 담당자 › 파트로 묶은 엑셀식 현황(11-30) */
-let gScope = (() => { try { return localStorage.getItem('ct-grid-scope') || 'part'; } catch(e){ return 'part'; } })();
-export function setGridScope(v){ gScope = v; try { localStorage.setItem('ct-grid-scope', v); } catch(e){} renderGrid(); }
+/* 12-04 — 담당자별이 기본·맨 앞(누가 얼마나 했고 어떤 특이사항이 있었는지가 메인). 옛 키(ct-grid-scope)의 «파트별» 저장값이 기본을 가리지 않게 새 키를 쓴다 */
+let gScope = (() => { try { return localStorage.getItem('ct-grid-scope2') || 'staff'; } catch(e){ return 'staff'; } })();
+export function setGridScope(v){ gScope = v; try { localStorage.setItem('ct-grid-scope2', v); } catch(e){} renderGrid(); }
+/* 보기 버튼 줄 — 담당자별 · 파트별 · 행사 전체 */
+const scopeSeg = (on) => `<div class="seg">${[['staff', '담당자별'], ['part', '파트별'], ['event', '행사 전체']]
+  .map(([k, l]) => `<button class="seg-b${on === k ? ' on' : ''}" onclick="setGridScope('${k}')">${l}</button>`).join('')}</div>`;
 let gFil = 'all';   // all | todo(이 차수 연락 전) | goal(목표 달성) | open(아직 안 끝남)
 
 /* ── 이 행사의 차수와 기업별 줄 ── */
@@ -109,7 +113,7 @@ export function renderGrid(){
 
   el.innerHTML = `
     <div class="tbar" style="flex-wrap:wrap;gap:8px">
-      <div class="seg"><button class="seg-b${part ? ' on' : ''}" onclick="setGridScope('part')">파트별</button><button class="seg-b${part ? '' : ' on'}" onclick="setGridScope('event')">행사 전체</button><button class="seg-b" onclick="setGridScope('staff')">담당자별</button></div>
+      ${scopeSeg(part ? 'part' : 'event')}
       <span style="font-size:var(--fs-13);font-weight:700">${escapeHtml(part ? cur.name : evLabel(cur.event_id))}</span>
       <span style="font-size:var(--fs-11);color:var(--i4)">${part ? `${escapeHtml(evLabel(cur.event_id))} · ${rows.length}곳` : `차수 ${rounds.length}개 · ${rows.length}곳`}</span>
       <div class="seg">${seg('all', '전체')}${seg('todo', '연락 전')}${seg('open', '안 끝남')}${seg('goal', '목표 달성')}</div>
@@ -250,7 +254,14 @@ export function setGridB(b, owner, rid){
   else { gB = b || ''; gPart = rid || ''; if(owner !== undefined) gStaff = owner || ''; }
   renderGrid();
 }
-export function setGridStaff(v){ gStaff = v || ''; renderGrid(); }
+export function setGridStaff(v){ gStaff = v || ''; if(gStaff) gSp.add(gStaff); renderGrid(); }
+const gSp = new Set();   // 담당자 비교 요약 — 특이사항을 펼쳐 둔 담당자
+export function toggleGridSpecial(owner){
+  if(owner === '*all') (window.__gAllOwners || []).forEach(o => gSp.add(o));
+  else if(owner === '*none') gSp.clear();
+  else gSp.has(owner) ? gSp.delete(owner) : gSp.add(owner);
+  renderGrid();
+}
 const SUM_B = ['관심 상', '관심 중·하', '부정', '미연결'];
 const dOf = (a) => String(a.at || '').slice(0, 10);
 const md = (a) => a ? dOf(a).slice(5).replace('-', '/') : '';
@@ -312,32 +323,64 @@ function renderStaffGrid(el, cur, data){
   const n = (v) => v ? v : '<span style="color:var(--i5)">-</span>';
   const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
   const sl = (d) => d.slice(5).replace('-', '/');
-  /* 요약 — 엑셀 «3) TM 현황» */
+  /* 요약 — 엑셀 «요약» 위쪽 표와 같은 열·숫자·열 묶음 색(g-week 주간누적 파랑 · g-dtm 오늘 TM 초록 · g-ddm 오늘 DM 청록 · g-tot 총계 노랑 · g-prog 진행 주황, tokens.css --sc-*) */
+  const thS = th.replace('position:sticky;top:0;background:var(--i8);z-index:1;', '');
+  const gth = (g, attrs, html) => `<th class="g-${g}" style="${thS}" ${attrs}>${html}</th>`;
   const bCell = (b, v, owner, rid) => {
     const on = gB === b && gPart === (rid || '') && gStaff === (owner || '');
-    return `<td style="${td};text-align:right;${v ? 'cursor:pointer;color:var(--a);text-decoration:underline' : ''}${on ? ';background:var(--ad);font-weight:700' : ''}"
+    return `<td class="g-tot" style="${td};text-align:right;${v ? 'cursor:pointer;color:var(--a);text-decoration:underline' : ''}${on ? ';outline:2px solid var(--a);outline-offset:-2px' : ''}"
       ${v ? `onclick="setGridB('${escAttr(b)}','${escAttr(owner || '')}','${escAttr(rid || '')}')" title="${escapeHtml(b)}인 곳만 아래 목록에 보기"` : ''}>${n(v)}</td>`;
   };
-  const sumRow = (label, s, style = '', owner = '', rid = '') => `<tr style="${style}"><td style="${td};text-align:left">${label}</td>
-    <td style="${td};text-align:right">${n(s.week)}</td><td style="${td};text-align:right">${n(s.weekDm)}</td>
-    <td style="${td};text-align:right;font-weight:600">${n(s.day)}</td>
-    ${SUM_B.map(b => `<td style="${td};text-align:right">${n(s['d' + b])}</td>`).join('')}
-    <td style="${td};text-align:right;font-weight:600">${n(s.dayDm)}</td>
+  const sumRow = (label, s, kind, owner = '', rid = '') => {
+    const t = (g, html, x = '') => `<td class="g-${g}" style="${td};text-align:right;${x}">${html}</td>`;
+    return `<tr class="k-${kind}"><td class="g-name" style="${td};text-align:left">${label}</td>
+    ${t('week', n(s.week))}${t('week', n(s.weekDm))}
+    ${t('dtm', n(s.day))}${SUM_B.map(b => t('dtm', n(s['d' + b]))).join('')}
+    ${t('ddm', n(s.dayDm))}
     ${SUM_B.map(b => bCell(b, s[b], owner, rid)).join('')}
-    <td style="${td};text-align:right;font-weight:700">${s.touched}</td>
-    <td style="${td};text-align:right">${s.total}</td><td style="${td};text-align:right;color:var(--a);font-weight:600">${pct(s.touched, s.total)}%</td>
-    <td style="${td};text-align:right;color:var(--g);font-weight:600">${n(s.goal)}</td></tr>`;
+    ${t('tot', s.touched)}${t('prog', s.total)}${t('prog', pct(s.touched, s.total) + '%')}${t('prog', n(s.goal))}</tr>`;
+  };
   const tot = { week: 0, weekDm: 0, day: 0, dayDm: 0, touched: 0, total: 0, goal: 0 };
   SUM_B.forEach(b => { tot[b] = 0; tot['d' + b] = 0; });
   shown.forEach(g => Object.keys(tot).forEach(k => { tot[k] += g.s[k]; }));
-  const summary = `<div class="sec" style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;min-width:900px">
-    <thead><tr><th style="${th}" rowspan="2">구분 (담당 › 파트)</th><th style="${th}" colspan="2">주간누적 <span style="font-weight:400;color:var(--i4)">${sl(mon)}~</span></th>
-      <th style="${th}" colspan="5">오늘 ${sl(today)} TM</th><th style="${th}">오늘 DM</th><th style="${th};background:var(--ad)" colspan="5">총계 (곳마다 마지막 반응)</th>
-      <th style="${th}" rowspan="2">전체 수</th><th style="${th}" rowspan="2">진행률</th><th style="${th}" rowspan="2">목표 달성</th></tr>
-    <tr><th style="${th}">TM</th><th style="${th}">DM</th><th style="${th}">진행</th>${SUM_B.map(b => `<th style="${th}">${b}</th>`).join('')}<th style="${th}">보낸 수</th>${SUM_B.map(b => `<th style="${th};background:var(--ad)">${b}</th>`).join('')}<th style="${th};background:var(--ad)">계</th></tr></thead>
-    <tbody>${shown.map(g => sumRow(`<span style="cursor:pointer" onclick="toggleGridFold('${escAttr(g.owner)}')">${gFold.has(g.owner) ? '▸' : '▾'} <b>${escapeHtml(g.owner)}</b></span>`, g.s, 'background:var(--i9)', g.owner) +
-      (gFold.has(g.owner) ? [] : g.parts).map(x => sumRow(`<span style="padding-left:14px;cursor:pointer;color:var(--a)" onclick="pickRound('${escAttr(x.r?.id || '')}')">${escapeHtml(x.r?.channel || 'TM')} · ${escapeHtml(x.r?.name || '')}</span>`, x.s, '', g.owner, x.r?.id)).join('')).join('')}
-      ${shown.length > 1 ? sumRow('<b>합계</b>', tot, 'font-weight:700;background:var(--i8)') : ''}</tbody></table></div>`;
+  const summary = `<div class="sec" style="overflow-x:auto"><table class="gs-t" style="border-collapse:collapse;width:100%;min-width:900px">
+    <thead><tr>${gth('name', 'rowspan="2"', '구분 (담당 › 파트)')}${gth('week', 'colspan="2"', `주간누적 <span style="font-weight:400">${sl(mon)}~</span>`)}
+      ${gth('dtm', 'colspan="5"', `오늘 ${sl(today)} TM`)}${gth('ddm', '', '오늘 DM')}${gth('tot', 'colspan="5"', '총계 (곳마다 마지막 반응)')}
+      ${gth('prog', 'colspan="3"', '진행')}</tr>
+    <tr>${gth('week', '', 'TM')}${gth('week', '', 'DM')}${gth('dtm', '', '진행')}${SUM_B.map(b => gth('dtm', '', b)).join('')}${gth('ddm', '', '보낸 수')}${SUM_B.map(b => gth('tot', '', b)).join('')}${gth('tot', '', '계')}${gth('prog', '', '전체 수')}${gth('prog', '', '진행률')}${gth('prog', '', '목표 달성')}</tr></thead>
+    <tbody>${shown.map(g => sumRow(`<span style="cursor:pointer" onclick="toggleGridFold('${escAttr(g.owner)}')">${gFold.has(g.owner) ? '▸' : '▾'} <b>${escapeHtml(g.owner)}</b></span>`, g.s, 'own', g.owner) +
+      (gFold.has(g.owner) ? [] : g.parts).map(x => sumRow(`<span style="padding-left:14px;cursor:pointer;color:var(--a)" onclick="pickRound('${escAttr(x.r?.id || '')}')">${escapeHtml(x.r?.channel || 'TM')} · ${escapeHtml(x.r?.name || '')}</span>`, x.s, 'part', g.owner, x.r?.id)).join('')).join('')}
+      ${shown.length > 1 ? sumRow('<b>합계</b>', tot, 'own') : ''}</tbody></table></div>`;
+  /* 담당자 비교 요약 — 담당자마다 한 줄. 줄을 누르면 특이사항 기업(기업 · 마지막 반응 · 메모)이 바로 펼쳐진다.
+     특이사항 기준은 엑셀 «요약»과 같은 specialList(). 담당자 드롭다운과 상관없이 모든 담당자를 보여 준다(비교) */
+  const spBy = new Map();
+  specialList(data.rows).sort((x, y) => String(x.r?.name || '').localeCompare(String(y.r?.name || ''), 'ko') || x.name.localeCompare(y.name, 'ko'))
+    .forEach(x => { if(!spBy.has(x.owner)) spBy.set(x.owner, []); spBy.get(x.owner).push(x); });
+  const cmpRow = (g) => {
+    const sp = spBy.get(g.owner) || [], open = gSp.has(g.owner), s = g.s;
+    const t = (gr, html, x = '') => `<td class="g-${gr}" style="${td};text-align:center;${x}">${html}</td>`;
+    const head = `<tr class="k-own gs-own${gStaff === g.owner ? ' sel' : ''}" onclick="toggleGridSpecial('${escAttr(g.owner)}')" title="누르면 특이사항 기업을 펼치거나 접어요">
+      <td class="g-name" style="${td};text-align:left"><span class="gs-car">${open ? '▾' : '▸'}</span><b>${escapeHtml(g.owner)}</b></td>
+      ${t('week', n(s.week))}${t('week', n(s.weekDm))}${t('dtm', n(s.day))}${t('ddm', n(s.dayDm))}
+      ${t('tot', n(s['관심 상']))}${t('tot', n(s['관심 중·하']))}
+      <td class="g-prog" style="${td};text-align:center"><span class="gs-bar"><i style="width:${pct(s.touched, s.total)}%"></i></span>${pct(s.touched, s.total)}% <span class="gs-sub">${s.touched}/${s.total}</span></td>
+      ${t('prog', n(s.goal))}
+      <td class="g-sp" style="${td};text-align:center">${sp.length ? `<span class="gs-spn">${sp.length}건</span>` : '<span style="color:var(--i5)">-</span>'}</td></tr>`;
+    if(!open) return head;
+    const items = sp.length ? sp.map(x => `<div class="gs-spi" onclick="openRoundMember('${escAttr(x.c.m.id)}')" title="이 기업 카드 열기">
+        <span class="gs-spp">${escapeHtml(x.r?.channel || 'TM')} · ${escapeHtml(x.r?.name || '')}</span><b class="gs-spc">${escapeHtml(x.name)}</b>
+        <span class="gs-spl">${escapeHtml(x.last || '-')}</span><span class="gs-spm">${escapeHtml(x.notes.join(' · '))}</span></div>`).join('')
+      : '<div class="gs-spi gs-none">특이사항 있는 기업이 없어요</div>';
+    return head + `<tr class="gs-spr"><td colspan="10"><div class="gs-splist">${items}</div></td></tr>`;
+  };
+  const cmp = `<div class="sec" style="overflow-x:auto">
+    <div class="gs-hd"><b>담당자 비교 요약</b><span class="gs-sub">${list.length}명 · 특이사항 = 메모가 있거나 · 관심 상/부정 반응이 있거나 · 주의 표시가 있는 기업 (DM·메일 줄 제외)</span>
+      <span class="gs-btns"><button class="btn bs" onclick="toggleGridSpecial('*all')">특이사항 모두 펼치기</button><button class="btn bs" onclick="toggleGridSpecial('*none')">모두 접기</button></span></div>
+    <table class="gs-t gs-cmp" style="border-collapse:collapse;width:100%;min-width:760px">
+    <thead><tr>${gth('name', 'rowspan="2"', '담당자')}${gth('week', 'colspan="2"', `주간누적 <span style="font-weight:400">${sl(mon)}~</span>`)}${gth('dtm', 'rowspan="2"', `오늘 ${sl(today)}<br>TM`)}${gth('ddm', 'rowspan="2"', `오늘 ${sl(today)}<br>DM`)}
+      ${gth('tot', 'colspan="2"', '총계 관심')}${gth('prog', 'colspan="2"', '진행')}${gth('sp', 'rowspan="2"', '특이사항')}</tr>
+    <tr>${gth('week', '', 'TM')}${gth('week', '', 'DM')}${gth('tot', '', '상')}${gth('tot', '', '중·하')}${gth('prog', '', '진행률')}${gth('prog', '', '목표 달성')}</tr></thead>
+    <tbody>${list.map(cmpRow).join('') || `<tr><td colspan="10" style="${td};text-align:center;color:var(--i4);padding:20px">담당자가 없어요</td></tr>`}</tbody></table></div>`;
   /* 명단 — 엑셀 TM 현황 시트 */
   let no = 0;
   const hit = (row) => !q || [row.name, ...fullContacts(coOf(row.org_id)).flatMap(p => [p.nameKo, p.nameEn, p.phone1, p.phone2, p.email1])]
@@ -367,13 +410,14 @@ function renderStaffGrid(el, cur, data){
           <td style="${td};white-space:normal;color:var(--i3);min-width:200px">${escapeHtml(e.note)}</td></tr>`;
       }).join('');
   };
+  window.__gAllOwners = list.map(g => g.owner);
   window.__gOwners = shown.map(g => g.owner);
   window.__gParts = shown.flatMap(g => g.parts.map(x => `${g.owner}|${x.r?.id || ''}`));
   const body = shown.map(g => { const fold = gFold.has(g.owner); const inner = g.parts.map(x => partBody(g, x)).join(''); return inner ? `<tr><td colspan="17" style="${td};background:var(--ad);font-weight:700;cursor:pointer" onclick="toggleGridFold('${escAttr(g.owner)}')" title="${fold ? '펼치기' : '접기'}"><span style="display:inline-block;width:14px">${fold ? '▸' : '▾'}</span>${escapeHtml(g.owner)}
       <span style="font-weight:400;color:var(--i3)"> — ${g.s.touched}/${g.s.total}곳 연락 · 목표 ${g.s.goal}</span></td></tr>` + (fold ? '' : inner) : ''; }).join('');
   el.innerHTML = `
     <div class="tbar" style="flex-wrap:wrap;gap:8px">
-      <div class="seg"><button class="seg-b" onclick="setGridScope('part')">파트별</button><button class="seg-b" onclick="setGridScope('event')">행사 전체</button><button class="seg-b on" onclick="setGridScope('staff')">담당자별</button></div>
+      ${scopeSeg('staff')}
       <span style="font-size:var(--fs-13);font-weight:700">${escapeHtml(evLabel(cur.event_id))}</span>
       <select onchange="setGridStaff(this.value)" style="font-size:var(--fs-11_5);border:1px solid var(--i6);border-radius:5px;padding:3px 5px">
         <option value="">담당자 전체</option>${list.map(g => `<option value="${escAttr(g.owner)}"${gStaff === g.owner ? ' selected' : ''}>${escapeHtml(g.owner)}</option>`).join('')}</select>
@@ -382,6 +426,7 @@ function renderStaffGrid(el, cur, data){
       <span style="margin-left:auto;display:inline-flex;gap:4px"><button class="btn bs" onclick="toggleGridFold('*all')">모두 펼치기</button><button class="btn bs" onclick="toggleGridFold('*parts')">파트까지만</button><button class="btn bs" onclick="toggleGridFold('*none')">모두 접기</button></span>
       <button class="btn bs" onclick="exportStaffGrid()">엑셀로 받기</button>
     </div>
+    ${cmp}
     ${summary}
     <div class="tw"><table style="width:100%;border-collapse:collapse;min-width:1200px">
       <thead><tr><th style="${th}" rowspan="2">No</th><th style="${th}" rowspan="2">기업</th><th style="${th}" colspan="3">담당자</th>
@@ -528,7 +573,7 @@ export function followUpLine(c, r){
   return parts.join(' · ');
 }
 /* 특이사항 — 메모가 있거나, 관심 상·부정 반응이 있거나, 주의(caution)가 적힌 곳. DM·메일 줄은 보지 않는다 */
-function specialNotes(c){
+export function specialNotes(c){
   const out = [];
   const tm = c.atts.filter(a => !isMailLine(a));
   if(c.m.caution) out.push(`주의: ${c.m.caution}`);
@@ -536,6 +581,18 @@ function specialNotes(c){
   if(buckets.has('관심 상')) out.push('관심 상 반응');
   if(buckets.has('부정')) out.push('부정 반응');
   tm.filter(a => a.note).slice(0, 3).reverse().forEach(a => out.push(`${mdOf(a.at)} ${a.note}`));
+  return out;
+}
+/* 특이사항 있는 기업 목록 — 화면 «담당자 비교 요약»과 엑셀 «요약»이 같은 함수로 센다.
+   rows = gridData().rows 꼴. 줄마다 { owner, r, name, c, notes, last(마지막 TM 반응 이름) } */
+export function specialList(rows){
+  const out = [];
+  rows.forEach(row => Object.entries(row.cells).forEach(([rid, c]) => {
+    const notes = specialNotes(c);
+    if(!notes.length) return;
+    const r = roundById(rid), a = c.atts.find(x => !isMailLine(x, r));
+    out.push({ owner: ownerOfCell(c), r, name: row.name, c, notes, last: a ? (REACTIONS[a.reaction]?.label || a.reaction) : '' });
+  }));
   return out;
 }
 /* 담당자 한 명 몫만 — 맡은 사람(assignee, 없으면 차수 담당)이 그 사람인 줄만 남긴다 */
@@ -684,11 +741,7 @@ function addSummarySheet(wb, { rounds, rows, title, stamp, asOf }){
 
   /* 특이사항 있는 기업 — 담당자 성명·연락처·이메일을 함께 */
   const scoped = asOf ? onlyDay(rows, asOf) : rows;
-  const specials = [];
-  scoped.forEach(row => Object.entries(row.cells).forEach(([rid, c]) => {
-    const notes = specialNotes(c);
-    if(notes.length) specials.push({ owner: ownerOfCell(c), r: roundById(rid), name: row.name, c, notes });
-  }));
+  const specials = specialList(scoped);
   y += 1;
   ws.getCell(y, 1).value = `특이사항 있는 기업 ${specials.length}곳 — 메모가 있거나 · 관심 상/부정 반응이 있거나 · 주의 표시가 있는 곳 (DM·메일 줄은 제외)`;
   ws.getCell(y, 1).font = { ...FONT, bold: true };
@@ -910,4 +963,4 @@ export async function exportStaffGrid(){
   }
 }
 
-Object.assign(window, { renderGrid, setMemberInterest, setGridFil, setGridScope, setGridStaff, setGridB, toggleGridFold, toggleGridPartFold, exportContactGrid, exportStaffGrid, exportOwnerGrid });
+Object.assign(window, { renderGrid, setMemberInterest, setGridFil, setGridScope, setGridStaff, setGridB, toggleGridSpecial, toggleGridFold, toggleGridPartFold, exportContactGrid, exportStaffGrid, exportOwnerGrid });
