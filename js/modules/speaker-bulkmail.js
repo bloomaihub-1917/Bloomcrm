@@ -343,7 +343,7 @@ export async function sendSpTestMail(){
   const sp = picked[((bm.pi % picked.length) + picked.length) % picked.length];
   const m = mailFor(sp);
   if(!m) return;
-  { const pend = pendingMsgFor([sp], true); if(pend){ say(pend); return; } }   // [확인 필요]는 시험 발송도 막는다([호수]는 시험 허용)
+  { const pend = pendingMsgFor([sp], true); if(pend){ say(pend); return; } }   // 시험 발송은 초안 표시([확인 필요]·[호수])가 남아도 통과 — 실제 발송만 막는다
   const fileIds = mailFilesOf(bm.evKey).filter(f => f.step === bm.step).map(f => f.id);
   say(`${me}로 보내는 중…`, true);
   const res = await sendMail({ to: [me], subject: `[시험] ${m.subject}`, text: m.body, event_id: bm.evKey, file_ids: fileIds, test: true });
