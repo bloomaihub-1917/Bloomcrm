@@ -624,6 +624,10 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
   const bd = calling && !calling.me ? 'var(--am)' : calling ? 'var(--a)' : 'var(--i6)';
   const noMailRel = people.length && !people.some(p => /@/.test(String(p.email1 || '') + String(p.email2 || ''))) && /@/.test(String(co?.email || ''));
   const hasMail = people.some(p => /@/.test(String(p.email1 || '') + String(p.email2 || ''))) || /@/.test(String(co?.email || ''));
+  /* 메일을 막는 줄 = 끝냄(closed_at)·목표 달성(goal_at) — contact-mail.js isDone과 같은 기준(서버 routes/mail.js도 같다).
+     전시 참가 신청으로 «끝남»이 된 곳(exh만)은 신청서·인보이스를 보내야 해서 ✉ 단추·대표 메일을 그대로 보여 준다 */
+  const mailOff = !!(m.closed_at || m.goal_at);
+  const mailBtn = hasMail && !mailOff ? `<button class="btn ct-g" onclick="openRoundMail('${escAttr(r.id)}','${escAttr(m.id)}')" title="이 기업에만 메일 한 통 — 보낸 것은 DM 기록으로 남아요">✉ 이 기업에 메일</button>` : '';
   return `<div id="rm-${escAttr(m.id)}" class="ct-card${neg ? ' ct-card-neg' : st === 'done' ? ' ct-card-done' : ''}" style="--ct-bd:${bd};--ct-stripe:${stripe}">
     <div class="ct-h">
       <a href="javascript:void(0)" class="ct-name" onclick="${String(m.org_id).startsWith('name:') ? '' : `openCoPeekOrg('${escAttr(m.org_id)}')`}" title="기업 정보를 옆에 띄워요 — 컨택 탭을 떠나지 않아요">${escapeHtml(memberName(m))}</a>
@@ -644,7 +648,7 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
           ${people.length > 1 ? `<div class="ct-sub">받을 사람을 골라요 — 반응 기록과 메일(한꺼번에 보내기 포함)이 이 사람에게 가요</div>` : ''}
           ${noMailRel ? `<div class="ct-sub">담당자 메일이 없어 메일은 대표 메일(${escapeHtml(co.email)})로 가요</div>` : ''}
           ${people.length ? people.map(person).join('')
-            : co && (co.phone || co.email) ? repLine(r, m, co, !(m.closed_at || goal))
+            : co && (co.phone || co.email) ? repLine(r, m, co, !mailOff)
             : `<div class="ct-sub">기업DB에 담당자가 없어요</div>`}
           ${personForm[m.id] === 'rep' ? personFormHtml(m, null, co)
             : personForm[m.id] === 'new' ? personFormHtml(m, null)
@@ -677,14 +681,14 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
         </div>
       </div>
       <div class="ct-act-area">
-        ${m.closed_at || goal ? '' : `<div class="ct-acts">
+        ${m.closed_at || goal ? (mailBtn ? `<div class="ct-acts"><span class="ct-side">${mailBtn}</span></div>` : '') : `<div class="ct-acts">
           ${ch !== (r.channel || 'TM') ? `<span class="pill p-amber" title="«⋯»에서 채널을 바꿨어요">${escapeHtml(ch)}</span>` : ''}
           <textarea id="ca-memo-${escAttr(m.id)}" class="ct-memo" rows="2" oninput="contactMemo('${escAttr(m.id)}',this.value)" placeholder="메모 — 통화 내용·관심 분야·다음에 할 말 · Esc로 나오면 단축키 1~5">${escapeHtml(memoDraft[m.id] || '')}</textarea>
           ${pendingReact[m.id] ? nextChips(m, pendingReact[m.id]) : `<span class="ct-r-grp">${mainReactions(ch).map((k, i) => `<button class="btn ct-r${k === 'negative' ? ' ct-neg' : ''}" data-sc="${i + 1}" data-k="${k}" onclick="recordContact('${escAttr(m.id)}','${k}')" title="단축키 ${i + 1} — 입력칸 밖에서 눌러요">${REACTIONS[k].label}<span class="ct-key">${i + 1}</span></button>`).join('')}</span>`}
           <span class="ct-side">
             ${ch === 'TM' ? `<button class="btn ct-g ct-call" onclick="markCalling('${escAttr(m.id)}')" title="다른 사람이 같은 곳에 걸지 않게 «거는 중»으로 보여 줘요 — 반응을 남기면 풀려요"
               style="${calling && calling.me ? 'background:var(--ad);border-color:var(--a);color:var(--a)' : ''}">${calling && calling.me ? '📞 거는 중 · 풀기' : '📞 거는 중'}</button>` : ''}
-            ${hasMail ? `<button class="btn ct-g" onclick="openRoundMail('${escAttr(r.id)}','${escAttr(m.id)}')" title="이 기업에만 메일 한 통 — 보낸 것은 DM 기록으로 남아요">✉ 이 기업에 메일</button>` : ''}
+            ${mailBtn}
           </span>
         </div>`}
         <div class="ct-foot">
