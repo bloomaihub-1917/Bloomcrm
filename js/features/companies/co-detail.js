@@ -15,6 +15,7 @@ import { ensureOrgsForNames, orgIdForName, reloadOrgs, suggestSector } from '../
 import { joinSectors } from '../../domain/sectors.js';
 import { CO_DB, ORGS, contacts, EXHIBITORS, ROUND_MEMBERS, CONTACT_ATTEMPTS, coTab, findOrgByName, orgName, selCo, setCoTab } from '../../state.js';
 import { escAttr, escapeHtml, parseLinks, safeUrl } from '../../utils.js';
+import { coUi } from './co-ui.js';
 import { backToCoList, buildCoCAT, coListLabel, renderCoList, shortDate } from '../../modules/company-tab.js';
 
 /* ══════════════════════════════════════════
@@ -95,7 +96,12 @@ export function renderCoDetail(c){
             ['intro',   '회사소개', c.intro,   `editCoIntro('${escAttr(c.key)}')`, false],
             ['notes',   '메모',     c.notes,   `editCoNotes('${escAttr(c.key)}')`, false],
           ];
-          const has = F.filter(f => String(f[2] || '').trim());
+          /* 위쪽에는 연락할 때 바로 쓰는 넷(웹사이트·국가·대표 전화·대표 메일)만 둔다.
+             나머지 채워진 값은 «상세 정보»에 접는다 — 머리가 커져 아래 탭 본문에 스크롤이 생기던 것을 막는다 */
+          const CORE = new Set(['website', 'country', 'phone', 'email']);
+          const WIDE = new Set(['address', 'intro', 'notes', 'products']);
+          const has = F.filter(f => String(f[2] || '').trim() && CORE.has(f[0]));
+          const more = F.filter(f => String(f[2] || '').trim() && !CORE.has(f[0]));
           const gap = F.filter(f => !String(f[2] || '').trim() && f[3]);
 
           /* 한 칸에 주소가 여럿이면 각각 링크로 그린다 — 통째로 걸면
@@ -111,7 +117,7 @@ export function renderCoDetail(c){
           /* 값 칸은 white-space:pre-line이라(메모의 줄바꿈을 살리려고) 태그 사이
              들여쓰기 줄바꿈까지 그대로 줄이 된다 — 여는 태그 바로 뒤에 붙여 쓴다 */
           const row = ([id, label, val, on, isLink]) => `
-            <div style="display:flex;gap:8px;align-items:baseline;padding:2px 0;font-size:var(--fs-11_5)">
+            <div class="${WIDE.has(id) ? 'co-wide' : ''}" style="display:flex;gap:8px;align-items:baseline;padding:2px 0;font-size:var(--fs-11_5)">
               <span style="flex:0 0 62px;color:var(--i5)">${escapeHtml(label)}</span>
               <span style="flex:1;min-width:0;color:var(--i2);white-space:pre-line;${on ? 'cursor:pointer' : ''}" ${on ? `onclick="${on}"` : ''}><span id="co-${id}-${escapeHtml(c.key)}">${
                   isLink && val ? linksHtml(val)
@@ -120,8 +126,8 @@ export function renderCoDetail(c){
                     : `<span style="color:var(--i5)">입력</span>`}</span></span>
             </div>`;
 
-          return `<div style="margin-top:7px">
-            ${has.map(row).join('')}
+          return `<div>
+            <div class="co-info">${has.map(row).join('')}
             ${[['phone','대표 전화',c.fbPhone],['email','대표 메일',c.fbEmail]].filter(f => f[2]).map(([id, label, fb]) => `
             <div style="display:flex;gap:8px;align-items:baseline;padding:2px 0;font-size:var(--fs-11_5)">
               <span style="flex:0 0 62px;color:var(--i5)">${label}</span>
@@ -129,8 +135,11 @@ export function renderCoDetail(c){
                 <span style="font-size:var(--fs-10)">${escapeHtml(fb.who)} 담당자</span>
                 <button class="btn bs" style="font-size:var(--fs-10);padding:1px 6px;margin-left:4px" title="이 값이 실제 기업 대표 ${label.slice(3)}일 때만 — 기업 칸에 저장해요"
                   onclick="saveCoRepFromContact('${escAttr(c.key)}','${id}')">대표로 저장</button></span>
-            </div>`).join('')}
-            <div id="co-gaps-${escapeHtml(c.key)}" style="display:none">${gap.map(row).join('')}</div>
+            </div>`).join('')}</div>
+            ${more.length ? `<details class="co-more"${coUi.coMoreOpen ? ' open' : ''} ontoggle="setCoMoreOpen(this.open)">
+              <summary>상세 정보 ${more.length} <span style="font-weight:400;color:var(--i5)">${escapeHtml(more.map(f => f[1]).join(' · '))}</span></summary>
+              <div class="co-info">${more.map(row).join('')}</div></details>` : ''}
+            <div id="co-gaps-${escapeHtml(c.key)}" class="co-info" style="display:none">${gap.map(row).join('')}</div>
             <div style="display:flex;align-items:center;gap:10px;margin-top:5px">
               ${gap.length ? `<button id="co-gaps-btn-${escapeHtml(c.key)}" class="btn bs" style="font-size:var(--fs-10_5);padding:2px 8px"
                 onclick="toggleCoGaps('${escAttr(c.key)}')">＋ 정보 추가 ${gap.length}</button>` : ''}
@@ -170,9 +179,12 @@ export function toggleCoGaps(key){
   const btn = document.getElementById('co-gaps-btn-' + key);
   if(!box) return;
   const on = box.style.display === 'none';
-  box.style.display = on ? 'block' : 'none';
+  box.style.display = on ? 'grid' : 'none';
   if(btn) btn.textContent = on ? '접기' : ('＋ 정보 추가 ' + box.children.length);
 }
+
+/* «상세 정보» 접힘 상태 — 기업을 바꾸거나 값을 고쳐 다시 그려도 그대로 둔다(화면 값, 저장 안 함) */
+export function setCoMoreOpen(on){ coUi.coMoreOpen = !!on; }
 
 export function switchCoT(k){
   setCoTab(k);
@@ -281,5 +293,6 @@ export async function deleteCompany(key){
 window.deleteCompany = deleteCompany;
 window.switchCoT = switchCoT;
 window.toggleCoGaps = toggleCoGaps;
+window.setCoMoreOpen = setCoMoreOpen;
 window.createOrg = createOrg;
 window.renderCoDetail = renderCoDetail;   // 탭(company-tab.js)이 window로 부른다
