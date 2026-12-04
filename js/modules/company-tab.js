@@ -930,21 +930,22 @@ const CO_ADD_BTN = `<button class="btn bp bs" style="flex-shrink:0" onclick="ope
    다르게 생기면 같은 일을 두 번 익혀야 한다. */
 const dash = '<span style="color:var(--i5)">—</span>';
 
-/* 좁은 화면에서는 아홉 칸이 다 들어가지 않는다. 국가·대표메일·홈페이지는
-   휴대폰에서 바로 쓸 일이 드문 칸이라 그 셋을 접는다 — 남는 여섯 칸이
-   찌그러지지 않고 제 폭을 갖는다. 기업을 열면 전부 보인다. */
+/* 열 구성의 정본 — 열 순서·접힘 단계는 여기 한 곳(CO_TABLE_COLS)에서만 정한다.
+   표는 가로로 밀리지 않는다(table-layout:fixed, 넘치면 «…»). 폭이 모자라면 접는다:
+   fold 1 = 표 폭 900px 아래에서, fold 2 = 620px 아래에서 그 열을 감추고 «기업» 칸 아래 줄로 내려 보여 준다
+   (값은 지우지 않는다 — styles/components.css의 .co-tblw @container). 핵심 열(기업·종류·담당자·참여)은 안 접는다. */
 const CO_TABLE_COLS = [
   { key: 'name',    label: '기업' },
-  { key: 'sector',  label: '섹터' },
+  { key: 'sector',  label: '섹터',      fold: 2 },
   { key: 'kind',    label: '종류' },
-  { key: 'country', label: '국가',      mobile: false },
-  { key: 'phone',   label: '대표 전화' },
-  { key: 'email',   label: '대표 메일', mobile: false },
-  { key: 'website', label: '홈페이지',  mobile: false },
+  { key: 'country', label: '국가',      fold: 1 },
+  { key: 'phone',   label: '대표 전화', fold: 2 },
+  { key: 'email',   label: '대표 메일', fold: 1 },
+  { key: 'website', label: '홈페이지',  fold: 1 },
   { key: 'people',  label: '담당자',    align: 'right' },
   { key: 'events',  label: '참여',      align: 'right' },
 ];
-const coTableCols = () => CO_TABLE_COLS.filter(c => !(isMobile() && c.mobile === false));
+const coTableCols = () => CO_TABLE_COLS;
 
 function coKindPill(kind){
   const k = ORG_KINDS.find(x => x.key === kind);
@@ -961,16 +962,19 @@ function coTableCell(key, c, i){
         <div style="min-width:0">
           <div class="tdnm">${escapeHtml(c.nameKo || c.nameEn)}</div>
           ${c.nameKo && c.nameEn ? `<div class="tdsb">${escapeHtml(c.nameEn)}</div>` : ''}
+          ${coFoldLine(c, i)}
         </div></div>`;
     }
     case 'sector': {
       const secs = (c.sectors && c.sectors.length ? c.sectors : [c.sector]).filter(Boolean);
-      return secs.length ? secs.map(s => escapeHtml(parseSectorScope(s).plainName)).join(', ') : dash;
+      if(!secs.length) return dash;
+      const txt = secs.map(s => parseSectorScope(s).plainName).join(', ');
+      return `<span title="${escapeHtml(txt)}">${escapeHtml(txt)}</span>`;
     }
     case 'kind':    return coKindPill(c.kind);
     case 'country': return (c.country || c.hq) ? escapeHtml(countryName(c.country || c.hq)) : dash;
-    case 'phone':   return c.phone ? escapeHtml(c.phone) : coFromContact(c.fbPhone, dash);
-    case 'email':   return c.email ? escapeHtml(c.email) : coFromContact(c.fbEmail, dash);
+    case 'phone':   return c.phone ? `<span title="${escapeHtml(c.phone)}">${escapeHtml(c.phone)}</span>` : coFromContact(c.fbPhone, dash);
+    case 'email':   return c.email ? `<span title="${escapeHtml(c.email)}">${escapeHtml(c.email)}</span>` : coFromContact(c.fbEmail, dash);
     case 'website': {
       const site = c.website ? parseLinks(c.website)[0] : null;
       const href = site ? safeUrl(site.url) : '';
@@ -985,24 +989,32 @@ function coTableCell(key, c, i){
   }
 }
 
+/* 접힌 열의 값 — 기업 칸 아래 한 줄. 비어 있는 값은 «—»로 채우지 않고 뺀다 */
+function coFoldLine(c, i){
+  const items = CO_TABLE_COLS.filter(col => col.fold).map(col => {
+    const h = coTableCell(col.key, c, i);
+    return h === dash ? '' : `<span class="f${col.fold}"><em>${col.label.replace('대표 ', '')}</em> ${h}</span>`;
+  }).join('');
+  return items ? `<div class="co-fold">${items}</div>` : '';
+}
+
 function coTableRow(cols, c, i){
   return `<tr onclick="selectCo('${escAttr(c.key)}')"
       draggable="true" ondragstart="onCoDragStart(event,'${escAttr(c.key)}')"
       title="드래그해서 왼쪽 섹터로 옮길 수 있어요">
-    ${cols.map(col => `<td style="font-size:var(--fs-11)${col.align === 'right' ? ';text-align:right' : ''}">${coTableCell(col.key, c, i)}</td>`).join('')}
+    ${cols.map(col => `<td class="c-${col.key}${col.fold ? ' fd' + col.fold : ''}" style="font-size:var(--fs-11)${col.align === 'right' ? ';text-align:right' : ''}">${coTableCell(col.key, c, i)}</td>`).join('')}
   </tr>`;
 }
 
-/* 칸이 화면보다 넓어지면 찌그러뜨리는 대신 옆으로 밀리게 둔다 — 글자가
-   겹쳐서 못 읽는 것보다 낫다. */
+/* 가로 스크롤 없음 — 열 폭은 CSS(.co-tbl .c-*)가 정하고, 모자라면 위 CO_TABLE_COLS의 fold대로 접는다 */
 /* body 칸 id를 주면 tbody를 비워 두고 부른 쪽이 fillCoTableBody로 나눠 그린다 */
 export function coCompanyTableHtml(list, emptyText, bodyId = ''){
   if(!list.length) return `<div style="font-size:var(--fs-12);color:var(--i4);padding:14px 2px">${escapeHtml(emptyText || '해당하는 기업이 없어요')}</div>`;
   const cols = coTableCols();
-  return `<div style="overflow-x:auto;border:1px solid var(--i6);border-radius:var(--r);margin-top:12px;background:var(--W)">
-    <table>
+  return `<div class="co-tblw">
+    <table class="co-tbl">
       <thead><tr>${cols.map(col =>
-        `<th${col.align === 'right' ? ' style="text-align:right"' : ''}>${col.label}</th>`).join('')}</tr></thead>
+        `<th class="c-${col.key}${col.fold ? ' fd' + col.fold : ''}"${col.align === 'right' ? ' style="text-align:right"' : ''}>${col.label}</th>`).join('')}</tr></thead>
       <tbody${bodyId ? ` id="${bodyId}">` : `>${list.map((c, i) => coTableRow(cols, c, i)).join('')}`}</tbody>
     </table></div>`;
 }
