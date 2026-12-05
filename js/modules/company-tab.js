@@ -26,7 +26,7 @@
    나중에 settings-tab.js(섹터트리)를 만들 때 여기 정의를 재사용/통합해야 함.
 ═══════════════════════════════════════════════════════════════ */
 
-import { renderChunked, listKey, moreRow, debounce } from '../shared/chunked-list.js';
+import { renderChunked, listKey, debounce } from '../shared/chunked-list.js';
 import {
   currentUser,
   CO_DB,
@@ -1006,6 +1006,16 @@ function coTableRow(cols, c, i){
   </tr>`;
 }
 
+/* «아래로 내리면 N개 더» 줄 — 칸 수(colspan)가 «지금 보이는 열 수»와 같아야 한다.
+   표가 table-layout:fixed라 보이는 열(접힌 열 빼고)보다 colspan이 크면 그만큼 빈 열이 더 생겨 «기업» 칸이 32px로 쪼개진다
+   (2026-12-05 실기기: 200곳을 넘겨 이 줄이 붙는 순간 터짐 — 16곳짜리 시험 데이터엔 이 줄이 없어 못 잡았다).
+   colspan은 CSS로 못 바꾸니 접힘 단계(0·1·2·3)마다 칸을 하나씩 두고 컨테이너 쿼리로 하나만 보인다. 접는 폭은 components.css의 .co-tblw @container와 같다 */
+const coMoreRow = (cols) => (left) => {
+  const txt = `아래로 내리면 ${left}개 더 보여요 · 눌러도 돼요`;
+  return `<tr data-chunk-more>${[0, 1, 2, 3].map(f =>
+    `<td class="co-sent co-s${f}" colspan="${cols.filter(c => !c.fold || c.fold > f).length}">${txt}</td>`).join('')}</tr>`;
+};
+
 /* 가로 스크롤 없음 — 열 폭은 CSS(.co-tbl .c-*)가 정하고, 모자라면 위 CO_TABLE_COLS의 fold대로 접는다 */
 /* body 칸 id를 주면 tbody를 비워 두고 부른 쪽이 fillCoTableBody로 나눠 그린다 */
 export function coCompanyTableHtml(list, emptyText, bodyId = ''){
@@ -1117,7 +1127,7 @@ export function renderCoDashboard(list = coFilteredList()){
     ${coCompanyTableHtml(list, coUi.coDashQ || coUi.coAi ? '찾는 조건에 맞는 기업이 없어요' : '해당하는 기업이 없어요', 'co-dash-body')}`;
   const cols = coTableCols();
   renderChunked(document.getElementById('co-dash-body'), list, (c, i) => coTableRow(cols, c, i),
-    { key: listKey(list.map(c => c.id || c.name)), sentinel: moreRow(cols.length) });
+    { key: listKey(list.map(c => c.id || c.name)), sentinel: coMoreRow(cols) });
   if(coUi.coDashScroll != null){ el.scrollTop = coUi.coDashScroll; coUi.coDashScroll = null; }
 }
 
