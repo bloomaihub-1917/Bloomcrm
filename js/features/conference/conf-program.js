@@ -216,11 +216,11 @@ function sessionCard(ev, s, days, cfg){
       draggable="true" ondragstart="onAsgDragStart(event,'${escAttr(a.id)}')" ondragend="onAsgDragEnd()"
       ondragover="onAsgDragOver(event,this)" ondragleave="onAsgDragLeave(this)"
       ondrop="onAsgDrop(event,'${escAttr(a.id)}',this)">
-      <div style="display:flex;align-items:center;gap:8px">
+      <div class="asg-line" style="display:flex;align-items:center;gap:8px">
       <span style="cursor:grab;color:var(--i5);font-size:var(--fs-12);line-height:1;user-select:none"
         title="끌어서 순서를 바꿉니다">⠿</span>
       <span class="pill ${roleCls(a.role)}" style="font-size:var(--fs-10)">${escapeHtml(roleLabel(a) || '역할 없음')}</span>
-      <div style="flex:1;min-width:0">
+      <div class="asg-who" style="flex:1;min-width:0">
         <div><span onclick="openSpeakerDr('${escAttr(a.speaker_id)}')" style="font-size:var(--fs-12);cursor:pointer;color:var(--a)">${escapeHtml(speakerName(a.speaker_id))}</span>
           ${!isCo && a.start_at ? `<span style="font-size:var(--fs-10_5);color:var(--i3);margin-left:6px">${
             escapeHtml(timeLabel(a.start_at, a.end_at))}</span>` : ''}</div>
@@ -259,7 +259,7 @@ function sessionCard(ev, s, days, cfg){
   const brk = isBreak(s);
   return `<div style="border:1px solid var(--i6);border-radius:var(--rd-9);padding:10px 12px;margin-bottom:8px;
     background:${brk ? 'var(--i8)' : 'var(--W)'}">
-    <div style="display:flex;align-items:flex-start;gap:9px">
+    <div class="ses-head" style="display:flex;align-items:flex-start;gap:9px">
       <div style="flex:1;min-width:0">
         <div style="font-size:var(--fs-12_5);font-weight:600${brk ? ';color:var(--i4)' : ''}">${
           brk ? `<span class="pill p-gray" style="font-size:var(--fs-9);margin-right:5px">${escapeHtml(s.kind ? (kindOf(s.kind).pill || '세션 아님') : '세션 아님')}</span>` : ''}${
@@ -267,7 +267,7 @@ function sessionCard(ev, s, days, cfg){
         ${s.title_ko && s.title_en ? `<div style="font-size:var(--fs-10_5);color:var(--i4)">${escapeHtml(s.title_en)}</div>` : ''}
         ${meta ? `<div style="font-size:var(--fs-10_5);color:var(--i5);margin-top:2px">${escapeHtml(meta)}</div>` : ''}
       </div>
-      <div style="display:flex;gap:5px;flex-shrink:0">
+      <div class="ses-btns" style="display:flex;gap:5px;flex-shrink:0">
         ${!brk && asg.length && s.start_at ? `<button class="btn" style="font-size:var(--fs-10_5)"
           onclick="autoTalkTimes('${escAttr(s.id)}')" title="세션 시작부터 각 발표의 «분»만큼 이어 붙입니다">시간 배분</button>` : ''}
         <button class="btn" style="font-size:var(--fs-10_5)" onclick="toggleEditSession('${escAttr(s.id)}')">${editing ? '닫기' : '수정'}</button>

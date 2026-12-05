@@ -118,7 +118,7 @@ export function renderSectorTree(){
     return `
     <div class="sector-tree-main" ondragover="event.preventDefault()" ondrop="onSectorDropToMain(event,'${m.id}')"
       style="border:1px solid var(--i6);border-radius:var(--r);padding:10px 12px;margin-bottom:8px;background:var(--W)">
-      <div style="display:flex;align-items:center;gap:8px">
+      <div class="sec-main-row" style="display:flex;align-items:center;gap:8px">
         <span onclick="toggleMainSectorCollapse('${escAttr(m.id)}')"
           style="width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;font-size:var(--fs-14);color:var(--i4);cursor:pointer;border-radius:var(--rd-4)"
           onmouseover="this.style.background='rgba(0,0,0,.08)'" onmouseout="this.style.background='none'" title="서브섹터 접기/펼치기">${collapsed?'▸':'▾'}</span>

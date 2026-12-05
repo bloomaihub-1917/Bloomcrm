@@ -149,6 +149,29 @@ tr.row-sel{background:var(--ad)}
   .co-acts{flex-wrap:wrap}
   .co-acts>*{white-space:nowrap}
 }
+
+/* ── 휴대폰(768px 이하) 세로 글자 막기 — 컨택·연사 Program·연사 요약·설정 섹터 트리 ──
+   단추·이름 칸이 한 줄에 다 들어가려고 줄어들다 «차/수/고/치/기»처럼 한 글자씩 세로로 쪼개졌다(12-05 기획 실측:
+   컨택 차수 단추 8개 폭 34~45px·6줄, 연사 Program 이름·발제명 227곳, 설정 «+ 서브» 23곳).
+   단추 글자는 줄바꿈하지 않고, 넘치는 단추는 다음 줄로 내린다. 데스크톱(769px 이상)은 그대로. */
+@media(max-width:768px){
+  .ct-rbtns{flex-wrap:wrap;margin-left:0 !important}
+  .ct-rbtns>*{white-space:nowrap}
+  /* Program 배정 줄: 손잡이·역할·이름(발제명)이 첫 줄, 공동 발표·역할 고르기·해제는 다음 줄 */
+  .asg-line{flex-wrap:wrap;row-gap:5px}
+  .asg-line>.asg-who{flex:1 1 calc(100% - 110px) !important}
+  .asg-line>button{white-space:nowrap;margin-left:auto}
+  /* 세션 머리: 세션명이 한 줄 통째로, 단추는 그 아래 */
+  .ses-head{flex-wrap:wrap;row-gap:6px}
+  .ses-head>div:first-child{flex:1 1 100% !important}
+  .ses-btns{flex-wrap:wrap}
+  .ses-btns>*,.sp-sum-btns>*{white-space:nowrap}
+  .sp-sum-btns{flex-wrap:wrap;margin-left:0 !important}
+  /* 설정 기업 분류 메인 섹터 줄 */
+  .sec-main-row{flex-wrap:wrap;row-gap:6px}
+  .sec-main-row>*{white-space:nowrap}
+  .sec-main-row>span[draggable]{flex:1 1 120px !important;min-width:0;white-space:normal}
+}
 .btag{font-size:var(--fs-10);padding:2px 7px;border-radius:var(--rd-pill);background:var(--i7);border:1px solid var(--i6);color:var(--i3)}
 .btag.main{background:var(--ad);color:var(--a);border-color:transparent;font-weight:600}
 .cotabs{display:flex;border-bottom:1px solid var(--i6);padding:0 20px;flex-shrink:0;background:var(--W)}

@@ -345,7 +345,7 @@ function peopleHtml(ev){
       return card('갈라디너', `${y}<span style="font-size:var(--fs-11);font-weight:600;color:var(--i4)">명 참석</span>`,
         `불참 ${n} · 미확인 ${live.length - y - n}`); })()}
     ${feeLeft ? card('연사료', `${feeLeft}<span style="font-size:var(--fs-11);font-weight:600;color:var(--i4)">명</span>`, '아직 미지급') : ''}`}
-    <div style="margin-left:auto;align-self:center;display:flex;gap:6px">
+    <div class="sp-sum-btns" style="margin-left:auto;align-self:center;display:flex;gap:6px">
       <button class="btn bs" onclick="openSpeakerBulkMail('${escAttr(ev.key)}')"
         title="연락 단계 메일(일정 변경 안내·자료 요청 등)을 여러 연사에게 한 번에 — 연사마다 한 통씩 따로 나갑니다">📨 여러 연사에게 메일</button>
       <button class="btn bs" id="sp-export-btn" onclick="exportSpeakers('${escAttr(ev.key)}')"

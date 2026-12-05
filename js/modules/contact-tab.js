@@ -363,7 +363,7 @@ export function renderToday(){
         ${goalIsExh(r) ? `<span class="pill p-green" title="목표 달성 = 이 행사 전시 참가기업 등록">목표 전시 참가기업 등록</span>` : r.goal ? `<span class="pill p-green">목표 ${escapeHtml(r.goal)}</span>` : ''}
         ${period ? `<span style="font-size:var(--fs-11);color:var(--i4)">${escapeHtml(period)}${dday !== null ? ` · ${dday >= 0 ? `D-${dday}` : '기간 지남'}` : ''}</span>` : ''}
         ${r.status === 'closed' ? '<span class="pill p-gray">종료된 차수</span>' : ''}
-        <span style="margin-left:auto;display:flex;gap:5px">
+        <span class="ct-rbtns" style="margin-left:auto;display:flex;gap:5px">
           ${/^https?:\/\//.test(r.script_url || '') ? `<a class="btn bs" href="${escapeHtml(r.script_url)}" target="_blank" rel="noopener" title="통화 스크립트를 새 창으로 열어요 — 링크는 «차수 고치기»에서 바꿔요">📄 스크립트</a>` : ''}
           <button class="btn bs" onclick="openRoundEditor('${escAttr(r.id)}')">차수 고치기</button>
           <button class="btn bs" onclick="toggleRoundClosed('${escAttr(r.id)}')" title="${r.status === 'closed' ? '다시 걸 수 있게 열어요' : '이 차수를 끝내요 — 기록은 그대로 남고, 왼쪽 목록에서는 «종료된 차수»로 접혀요'}">${r.status === 'closed' ? '차수 다시 열기' : '차수 종료'}</button>
