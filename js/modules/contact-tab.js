@@ -344,19 +344,26 @@ export function renderToday(){
   const t = today();
   const todayAtts = CONTACT_ATTEMPTS.filter(a => a.round_id === r.id && String(a.at || '').startsWith(t));
   const mine = todayAtts.filter(a => a.by_email === currentUser?.email).length;
-  /* 칸마다 무엇을 세는지 한 줄 설명을 붙인다 — «지금 할 곳»과 «걸 차례»가 겹쳐 헷갈렸다(11-25) */
-  const tile = (k, label, n, color, desc) => `<button onclick="setContactFil('${k}')" title="${escapeHtml(desc)}"
-      style="text-align:left;border:1px solid ${stFil === k ? 'var(--a)' : 'var(--i6)'};background:${stFil === k ? 'var(--ad)' : 'var(--W)'};border-radius:var(--r);padding:7px 10px;cursor:pointer;min-width:0">
-      <div style="font-size:var(--fs-11);color:var(--i2);font-weight:600">${label}</div>
-      <div style="font-size:var(--fs-17);font-weight:700;color:${color || 'var(--i1)'}">${n}</div>
-      <div style="font-size:var(--fs-10);color:var(--i4);line-height:1.35">${desc}</div></button>`;
-  const grp = (label, body, cols) => `<div style="min-width:0"><div style="font-size:var(--fs-10_5);color:var(--i4);font-weight:600;margin-bottom:3px">${label}</div>
-      <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));gap:6px">${body}</div></div>`;
+  /* 숫자 칩 — 전에는 카드 6장(3묶음)이 두세 줄을 차지해 명단이 화면 아래에서 시작했다(12-05 기획: 1440 336px·390 559px).
+     한 줄 칩으로 줄이고, 칸마다의 설명(«지금 할 곳»과 «걸 차례»가 겹쳐 헷갈렸다, 11-25)은 칩에 대면 보이게 둔다 */
+  const chip = (k, label, n, color, desc, on = stFil === k) => `<button type="button" class="ct-chip${on ? ' on' : ''}" onclick="setContactFil('${k}')" title="${escapeHtml(desc)}">
+      ${label} <b${color ? ` style="color:${color}"` : ''}>${n}</b></button>`;
   const period = [r.date_from, r.date_to].filter(Boolean).join(' – ');
   const dday = r.date_to ? Math.round((new Date(r.date_to) - new Date(t)) / 86400000) : null;
+  /* 차수 머리 단추 — 매일 쓰는 «메일»·«명단 채우기»·«스크립트»만 밖에 두고 나머지는 «⋯» 안(12-05 실측: 엑셀 30일 4일·담당 나누기 5일·
+     명단 빼기 7일·고치기 6건·종료 4건). 엑셀을 맨 위에. 메뉴는 카드 «⋯»와 같은 틀(.ct-more) — 밖을 누르면 닫힌다 */
+  const rid = escAttr(r.id);
+  const mi = (on, label, title = '') => `<button type="button" class="ct-more-i" onclick="this.closest('details').removeAttribute('open');${on}"${title ? ` title="${escapeHtml(title)}"` : ''}>${label}</button>`;
+  const roundMore = `<details class="ct-more ct-rmore"><summary title="엑셀로 받기·담당 나누기·명단 빼기·차수 고치기·차수 종료">⋯</summary><div class="ct-more-menu">
+      ${mi(`exportRoundList('${rid}')`, '엑셀로 받기', '이 차수 명단 전체를 엑셀로 — 담당자·연락처·관심도·반응·메모')}
+      ${mi('openAssign()', '담당 나누기', '분야별로 누가 맡을지 정해요')}
+      ${mi('openBulkRemove()', '명단 빼기', '여러 곳을 골라 한 번에 빼요')}
+      ${mi(`openRoundEditor('${rid}')`, '차수 고치기')}
+      ${mi(`toggleRoundClosed('${rid}')`, r.status === 'closed' ? '차수 다시 열기' : '차수 종료', r.status === 'closed' ? '다시 걸 수 있게 열어요' : '이 차수를 끝내요 — 기록은 그대로 남고, 왼쪽 목록에서는 «종료된 차수»로 접혀요')}
+    </div></details>`;
 
   el.innerHTML = `
-    <div style="padding:12px 16px;border-bottom:1px solid var(--i7);background:var(--W)">
+    <div class="ct-rhead">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <div style="font-size:var(--fs-15);font-weight:700">${escapeHtml(r.name)}</div>
         <span class="pill p-gray">${escapeHtml(evLabel(r.event_id))}</span>
@@ -365,27 +372,27 @@ export function renderToday(){
         ${r.status === 'closed' ? '<span class="pill p-gray">종료된 차수</span>' : ''}
         <span class="ct-rbtns" style="margin-left:auto;display:flex;gap:5px">
           ${/^https?:\/\//.test(r.script_url || '') ? `<a class="btn bs" href="${escapeHtml(r.script_url)}" target="_blank" rel="noopener" title="통화 스크립트를 새 창으로 열어요 — 링크는 «차수 고치기»에서 바꿔요">📄 스크립트</a>` : ''}
-          <button class="btn bs" onclick="openRoundEditor('${escAttr(r.id)}')">차수 고치기</button>
-          <button class="btn bs" onclick="toggleRoundClosed('${escAttr(r.id)}')" title="${r.status === 'closed' ? '다시 걸 수 있게 열어요' : '이 차수를 끝내요 — 기록은 그대로 남고, 왼쪽 목록에서는 «종료된 차수»로 접혀요'}">${r.status === 'closed' ? '차수 다시 열기' : '차수 종료'}</button>
-          <button class="btn bs" onclick="openRoundMail('${escAttr(r.id)}')" title="명단에 기업마다 한 통씩 — 보낸 것은 DM 기록으로 남아요">✉ 메일 보내기</button>
-          <button class="btn bs" onclick="openAssign()" title="분야별로 누가 맡을지 정해요">담당 나누기</button>
-          <button class="btn bs" onclick="openBulkRemove()" title="여러 곳을 골라 한 번에 빼요">명단 빼기</button>
-          <button class="btn bs" onclick="exportRoundList('${escAttr(r.id)}')" title="이 차수 명단 전체를 엑셀로 — 담당자·연락처·관심도·반응·메모">엑셀로 받기</button>
+          <button class="btn bs" onclick="openRoundMail('${rid}')" title="명단에 기업마다 한 통씩 — 보낸 것은 DM 기록으로 남아요">✉ 메일 보내기</button>
           <button class="btn bs bp" onclick="openFillRound()">명단 채우기</button>
+          ${roundMore}
         </span>
       </div>
       ${r.purpose ? `<div class="ct-purpose" style="font-size:var(--fs-11_5);color:var(--i3);margin-top:4px">${escapeHtml(r.purpose)}</div>` : ''}
-      <div class="ct-tiles" style="display:grid;grid-template-columns:1fr 2fr 3fr;gap:12px;margin-top:10px">
-        ${grp('명단', tile('all', '전체', all.length, '', `연락함 ${contactedN} · 안 함 ${all.length - contactedN}`), 1)}
-        ${grp(`지금 ${verb} 곳 ${cnt.todo + cnt.again} <a href="javascript:void(0)" onclick="setContactFil('now')" style="color:${stFil === 'now' ? 'var(--a)' : 'var(--i4)'};font-weight:500;margin-left:4px">${stFil === 'now' ? '● 함께 보는 중' : '둘 다 보기'}</a>`,
-          tile('todo', `처음 ${verb} 곳`, cnt.todo, 'var(--a)', '이 차수에서 아직 한 번도 연락 안 함')
-          + tile('again', `다시 ${verb} 곳`, cnt.again, 'var(--am)', '연락했는데 안 끝남 · 다시 할 날이 됨'), 2)}
-        ${grp(`연락한 곳 ${contactedN}`,
-          tile('wait', '기다리는 곳', cnt.wait, '', '다음 연락일·부재중 재시도 시각 전')
-          + tile('done', '끝난 곳', cnt.done, '', `목표 달성 ${goalN} · 부정·끝냄 ${cnt.done - goalN}`)
-          + tile('goal', '목표 달성', `${goalN}<span style="font-size:var(--fs-11);color:var(--i4);font-weight:500"> / ${all.length}</span>`, 'var(--g)', escapeHtml(r.goal || '목표') + ' 이룬 곳'), 3)}
+      <div class="ct-chips">
+        ${chip('all', '전체', `${all.length}<span class="ct-chip-of"> · 연락함 ${contactedN}</span>`, '', `연락함 ${contactedN} · 안 함 ${all.length - contactedN}`)}
+        ${chip('now', `지금 ${verb} 곳`, cnt.todo + cnt.again, '', '처음 걸 곳 + 다시 걸 곳을 함께 봐요')}
+        ${chip('todo', `처음 ${verb} 곳`, cnt.todo, 'var(--a)', `처음 ${verb} 곳 — 이 차수에서 아직 한 번도 연락 안 함`)}
+        ${chip('again', `다시 ${verb} 곳`, cnt.again, 'var(--am)', `다시 ${verb} 곳 — 연락했는데 안 끝남 · 다시 할 날이 됨`)}
+        ${chip('wait', '기다리는 곳', cnt.wait, '', '기다리는 곳 — 다음 연락일·부재중 재시도 시각 전')}
+        ${chip('done', '끝난 곳', cnt.done, '', `끝난 곳 — 목표 달성 ${goalN} · 부정·끝냄 ${cnt.done - goalN}`)}
+        ${chip('goal', '목표 달성', `${goalN}<span class="ct-chip-of"> / ${all.length}</span>`, 'var(--g)', escapeHtml(r.goal || '목표') + ' 이룬 곳')}
+        <span class="ct-sync">
+          <span>오늘 기록 ${todayAtts.length}건 · 내 기록 ${mine}건</span>
+          <span class="ct-keyhint" title="입력칸 밖에서 숫자 키를 누르면 파란 테두리 카드에 그 반응을 남겨요 — 카드를 누르면 그 카드로 바뀌어요">단축키 1~${mainReactions(r.channel || 'TM').length} = 테두리 카드</span>
+          <span title="팀원이 남긴 기록을 30초마다 받아 와요">${lastSync ? `${escapeHtml(lastSync)} 받아 옴` : ''}
+            <a href="javascript:void(0)" onclick="syncContactNow()" style="color:var(--a);margin-left:4px">지금 받기</a></span></span>
       </div>
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:var(--fs-11);color:var(--i4)">
+      <div class="ct-filt" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:var(--fs-11);color:var(--i4)">
         ${sources.length > 1 ? `<select onchange="setContactSrc(this.value)" style="font-size:var(--fs-11);padding:3px 4px;border:1px solid ${srcFil ? 'var(--a)' : 'var(--i6)'};border-radius:var(--rs);color:${srcFil ? 'var(--a)' : 'var(--i2)'}">
           <option value="">명단 전체</option>${sources.map(x => `<option${x === srcFil ? ' selected' : ''}>${escapeHtml(x)}</option>`).join('')}</select>` : ''}
         <select onchange="setContactOwner(this.value)" title="분야별로 나눠 맡은 몫만 봐요 — «담당 나누기»로 정해요" style="font-size:var(--fs-11);padding:3px 4px;border:1px solid ${ownFil ? 'var(--a)' : 'var(--i6)'};border-radius:var(--rs);color:${ownFil ? 'var(--a)' : 'var(--i2)'}">
@@ -393,7 +400,7 @@ export function renderToday(){
           <option value="__me"${ownFil === '__me' ? ' selected' : ''}>내 담당 (${ownN('__me')})</option>
           ${owners.map(o => `<option value="${escapeHtml(o)}"${o === ownFil ? ' selected' : ''}>${escapeHtml(o)} (${ownN(o)})</option>`).join('')}
           <option value="__none"${ownFil === '__none' ? ' selected' : ''}>담당 없음 (${ownN('__none')})</option></select>
-        <span style="display:inline-flex;flex-wrap:wrap;gap:3px;align-items:center" title="마지막으로 남긴 관심 반응으로 거른다(부재중은 마지막 기록이 부재중인 곳 · 관심 기록 없음에는 부재중만 있는 곳도 들어가요) — 누르면 상태와 상관없이 그 기업을 다 봐요. 다시 누르면 풀려요">
+        <span class="ct-ints" style="display:inline-flex;flex-wrap:wrap;gap:3px;align-items:center" title="마지막으로 남긴 관심 반응으로 거른다(부재중은 마지막 기록이 부재중인 곳 · 관심 기록 없음에는 부재중만 있는 곳도 들어가요) — 누르면 상태와 상관없이 그 기업을 다 봐요. 다시 누르면 풀려요">
           ${[...Object.entries(INTEREST), ['none', '관심 기록 없음'], ['noanswer', REACTIONS.noanswer.label]].map(([k, l]) => { const on = intFil === k, neg = k === 'negative';
             return `<button type="button" class="btn bs" onclick="setContactInt('${on ? '' : k}')" style="padding:2px 7px;font-size:var(--fs-11);white-space:nowrap;${on ? `background:${neg ? 'var(--re)' : 'var(--a)'};color:#fff;border-color:transparent` : neg ? 'color:var(--re)' : ''}">${l} <b>${intN(k)}</b></button>`; }).join('')}
         </span>
@@ -402,10 +409,6 @@ export function renderToday(){
         <label title="끝나지 않은 곳 중 오늘 아무도 기록을 남기지 않은 곳 — 켜면 처음·다시·기다리는 곳을 다 봐요" style="display:flex;align-items:center;gap:3px;cursor:pointer;color:${notTodayFil ? 'var(--a)' : 'var(--i3)'};font-weight:${notTodayFil ? 600 : 400}"><input type="checkbox" ${notTodayFil ? 'checked' : ''} onchange="setContactNotToday(this.checked)" style="margin:0">오늘 안 한 곳 ${notTodayN}</label>
         ${missN ? `<label style="display:flex;align-items:center;gap:3px;cursor:pointer;color:${missFil ? 'var(--am)' : 'var(--i3)'}"><input type="checkbox" ${missFil ? 'checked' : ''} onchange="setContactMiss(this.checked)" style="margin:0">미연결 ${limit}번 이상 이어진 곳 ${missN}</label>` : ''}
         ${missFil && list.length ? `<button class="btn bs" onclick="openRoundMail('${escAttr(r.id)}',null,[${list.map(x => `'${escAttr(x.m.id)}'`).join(',')}])" title="전화가 안 닿는 곳 — 메일로 넘긴다">✉ 이 ${list.length}곳에 메일</button>` : ''}
-        <span>오늘 기록 ${todayAtts.length}건 · 내 기록 ${mine}건</span>
-        <span title="입력칸 밖에서 숫자 키를 누르면 파란 테두리 카드에 그 반응을 남겨요 — 카드를 누르면 그 카드로 바뀌어요">단축키 1~${mainReactions(r.channel || 'TM').length} = 테두리 카드</span>
-        <span style="margin-left:auto" title="팀원이 남긴 기록을 30초마다 받아 와요">${lastSync ? `${escapeHtml(lastSync)} 받아 옴` : ''}
-          <a href="javascript:void(0)" onclick="syncContactNow()" style="color:var(--a);margin-left:4px">지금 받기</a></span>
       </div>
     </div>
     <div class="sec-rows" style="display:flex;flex-direction:column;gap:7px">
@@ -683,7 +686,7 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
       <div class="ct-act-area">
         ${m.closed_at || goal ? (mailBtn ? `<div class="ct-acts"><span class="ct-side">${mailBtn}</span></div>` : '') : `<div class="ct-acts">
           ${ch !== (r.channel || 'TM') ? `<span class="pill p-amber" title="«⋯»에서 채널을 바꿨어요">${escapeHtml(ch)}</span>` : ''}
-          <textarea id="ca-memo-${escAttr(m.id)}" class="ct-memo" rows="2" oninput="contactMemo('${escAttr(m.id)}',this.value)" placeholder="메모 — 통화 내용·관심 분야·다음에 할 말 · Esc로 나오면 단축키 1~5">${escapeHtml(memoDraft[m.id] || '')}</textarea>
+          <textarea id="ca-memo-${escAttr(m.id)}" class="ct-memo" rows="5" oninput="contactMemo('${escAttr(m.id)}',this.value)" placeholder="메모 — 통화 내용·관심 분야·다음에 할 말 · Esc로 나오면 단축키 1~5">${escapeHtml(memoDraft[m.id] || '')}</textarea>
           ${pendingReact[m.id] ? nextChips(m, pendingReact[m.id]) : `<span class="ct-r-grp">${mainReactions(ch).map((k, i) => `<button class="btn ct-r${k === 'negative' ? ' ct-neg' : ''}" data-sc="${i + 1}" data-k="${k}" onclick="recordContact('${escAttr(m.id)}','${k}')" title="단축키 ${i + 1} — 입력칸 밖에서 눌러요">${REACTIONS[k].label}<span class="ct-key">${i + 1}</span></button>`).join('')}</span>`}
           <span class="ct-side">
             ${ch === 'TM' ? `<button class="btn ct-g ct-call" onclick="markCalling('${escAttr(m.id)}')" title="다른 사람이 같은 곳에 걸지 않게 «거는 중»으로 보여 줘요 — 반응을 남기면 풀려요"

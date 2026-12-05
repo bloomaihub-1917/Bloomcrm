@@ -217,12 +217,11 @@ tr.row-sel{background:var(--ad)}
 .kcs{display:flex;flex-direction:column;gap:6px;flex:1;min-height:0;overflow-y:auto;padding-bottom:4px}
 /* 컨택 반응 단추 — «부정»은 옆 단추와 떼어 둔다(잘못 누르면 그 기업이 끝난다) */
 /* 결과 단추 5개는 크게, 숫자는 단축키(contact-tab.js mainReactions) */
-/* 컨택 메모 — 전체 폭, 반응 단추 위. 평소 2줄로 작게 두고, 누르거나 쓰기 시작하면 5줄로 늘고
-   쓰는 만큼 더 늘어난다(카드 2~3장이 한 화면에 보이게) */
+/* 컨택 메모 — 전체 폭, 반응 단추 위. 처음부터 5줄(12-05 실측: TM·DM 기록 2,879건 중 86%에 메모 — 2줄 칸은 쓰다 보면 늘어나
+   글이 아래로 밀렸다), 쓰는 만큼 더 늘어난다 */
 .ct-memo{order:-1;flex:1 1 100%;width:100%;box-sizing:border-box;field-sizing:content;resize:vertical;
-  min-height:calc(1.5em * 2 + 14px);max-height:calc(1.5em * 20 + 14px);font-family:inherit;font-size:var(--fs-13);line-height:1.5;
+  min-height:calc(1.5em * 5 + 14px);max-height:calc(1.5em * 20 + 14px);font-family:inherit;font-size:var(--fs-13);line-height:1.5;
   padding:6px 8px;margin-bottom:0;border:1px solid var(--i6);border-radius:var(--rs)}
-.ct-memo:focus{min-height:calc(1.5em * 5 + 14px)}
 /* 기록 알림의 «메모 더 쓰기» */
 .ct-toast-memo{width:min(560px,calc(100vw - 64px));box-sizing:border-box;field-sizing:content;min-height:calc(1.5em * 6 + 14px);max-height:50vh;
   font-family:inherit;font-size:var(--fs-13);line-height:1.5;padding:6px 8px;border:0;border-radius:var(--rs);resize:vertical}
@@ -286,6 +285,30 @@ tr.row-sel{background:var(--ad)}
 @media (max-width:900px){
   .ct-body{grid-template-columns:minmax(0,1fr)}
   .ct-act-area{padding-left:0;border-left:0}
+}
+/* 컨택 «오늘 할 컨택» 차수 머리(contact-tab.js renderToday) — 이름·단추 한 줄, 숫자 칩 한 줄, 거르기 줄 */
+.ct-rhead{padding:var(--gap-sec) var(--pad-x);border-bottom:1px solid var(--i7);background:var(--W)}
+.ct-rbtns{align-items:center}
+/* 차수 «⋯»: 카드 «⋯»(위로 펼침)와 달리 머리에 있으니 아래로 펼친다 */
+.ct-rmore{margin-left:0}
+.ct-rmore>summary{padding:3px 10px;line-height:1.3}
+.ct-rmore>.ct-more-menu{top:calc(100% + 4px);bottom:auto;min-width:180px}
+/* 숫자 칩 한 줄 — 넘치면 옆으로 민다(줄을 바꾸지 않는다) */
+.ct-chips{display:flex;align-items:center;gap:5px;margin-top:8px;overflow-x:auto;scrollbar-width:none}
+.ct-chips::-webkit-scrollbar{display:none}
+.ct-chip{flex:none;white-space:nowrap;display:inline-flex;align-items:baseline;gap:4px;padding:3px 10px;border:1px solid var(--i6);border-radius:var(--rd-pill);
+  background:var(--W);font-size:var(--fs-11_5);color:var(--i2);cursor:pointer}
+.ct-chip b{font-size:var(--fs-13);color:var(--i1)}
+.ct-chip.on{border-color:var(--a);background:var(--ad)}
+.ct-chip-of{font-size:var(--fs-10_5);font-weight:500;color:var(--i4)}
+.ct-sync{flex:none;margin-left:auto;display:flex;gap:8px;align-items:center;white-space:nowrap;font-size:var(--fs-11);color:var(--i4)}
+/* 휴대폰: 관심 칩은 한 줄로 옆으로 밀고(두 줄이던 것), 숫자 키가 없으니 단축키 안내는 감춘다.
+   오늘 기록·지금 받기는 숫자 칩 줄 끝(옆으로 밀면 보임) */
+@media(max-width:768px){
+  .ct-ints{flex-wrap:nowrap !important;overflow-x:auto;max-width:100%;scrollbar-width:none}
+  .ct-ints::-webkit-scrollbar{display:none}
+  .ct-ints>*{flex:none}
+  .ct-keyhint{display:none}
 }
 /* «⋯» 메뉴 — 드물게 쓰는 일 */
 .ct-more{position:relative;margin-left:auto}
