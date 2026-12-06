@@ -60,9 +60,27 @@ export function gridData(evKey){
   return { rounds, rows };
 }
 
-/* 차수 하나의 숫자 — 명단·연락한 곳·최근 반응별·목표 */
+/* ── 진행률은 TM·DM 따로 (12-06 오너 «진행율에 TM이랑 DM은 별도로») ──
+   명단 한 줄(round_members)은 그 차수의 채널(contact_rounds.channel)로 TM 줄·DM 줄로 나눈다.
+     TM 진행률 = TM 차수 줄 중 TM 기록(전화)이 하나라도 있는 줄 / TM 차수 줄
+     DM 진행률 = DM 차수 줄 중 DM 기록(메일)이 하나라도 있는 줄 / DM 차수 줄
+   기록 채널 = contact_attempts.channel(비면 차수 channel). 'DM'이 아니면 TM으로 본다(문자 포함 — 이 파일의 주간·오늘 TM·DM 나눔과 같다).
+   TM 차수에서 보낸 메일(✉ 메일 보내기·«전화 안 닿는 곳 메일로»)은 DM 진행률에 넣지 않는다 — DM 차수 명단만 DM 대상.
+   «연락한 곳(touched)»·«전체 수»·반응별·목표 달성 숫자는 그대로 둔다(진행률만 나눔) */
+const isDmCh = (ch) => String(ch || 'TM').toUpperCase() === 'DM';
+const attIsDm = (a, r) => isDmCh(a.channel || r?.channel);
+function addProg(p, c, r){
+  if(isDmCh(r?.channel)){ p.dmN++; if(c.atts.some(a => attIsDm(a, r))) p.dmT++; }
+  else { p.tmN++; if(c.atts.some(a => !attIsDm(a, r))) p.tmT++; }
+}
+const PROG_KEYS = ['tmT', 'tmN', 'dmT', 'dmN'];
+/* 진행률 숫자 — 대상이 없으면 null(화면 «-», 엑셀 빈칸) */
+const progOf = (t, n) => n ? t / n : null;
+const pctOf = (t, n) => n ? Math.round(t / n * 100) : 0;
+
+/* 차수 하나의 숫자 — 명단·연락한 곳·최근 반응별·목표 (+ 그 차수 채널의 진행 tmT/tmN · dmT/dmN) */
 export function roundStats(r, rows){
-  const st = { members: 0, touched: 0, goal: 0, attempts: 0 };
+  const st = { members: 0, touched: 0, goal: 0, attempts: 0, tmT: 0, tmN: 0, dmT: 0, dmN: 0 };
   BUCKETS.forEach(b => { st[b] = 0; });
   rows.forEach(row => {
     const c = row.cells[r.id];
@@ -71,9 +89,12 @@ export function roundStats(r, rows){
     st.attempts += c.atts.length;
     if(c.atts.length){ st.touched++; const b = BUCKET[c.atts[0].reaction]; if(b) st[b]++; }
     if(isGoal(c.m)) st.goal++;
+    addProg(st, c, r);
   });
   return st;
 }
+/* 차수 한 줄의 진행률 — 그 차수 채널 쪽(TM 차수면 TM, DM 차수면 DM) */
+const roundProg = (r, s) => isDmCh(r.channel) ? [s.dmT, s.dmN] : [s.tmT, s.tmN];
 
 /* ══════════════════════════════════════════
    화면
@@ -122,6 +143,7 @@ export function renderGrid(){
       <span class="tct">${list.length}곳</span>
       ${part && gB ? `<span class="pill p-blue" style="cursor:pointer" onclick="setGridB('')" title="거르기 풀기">${escapeHtml(gB)}만 ✕</span>` : ''}
     </div>
+    ${progLine(allStats)}
     ${part ? partStrip(allStats, cur.id) : ''}
     <div class="tw"><table style="width:100%;border-collapse:collapse;min-width:${part ? 1500 : 360 + rounds.length * 150}px">
       <thead><tr>
@@ -153,20 +175,30 @@ export function renderGrid(){
     </table></div>`;
 }
 
-/* 파트별 한눈에 — 차수마다 명단·연락·진행률·목표, 누르면 그 파트로 */
+/* 행사 전체 진행률 한 줄 — TM 차수 줄끼리, DM 차수 줄끼리 따로 (파트별·행사 전체 보기 위) */
+function progLine(allStats){
+  const p = { tmT: 0, tmN: 0, dmT: 0, dmN: 0 };
+  allStats.forEach(({ s }) => PROG_KEYS.forEach(k => { p[k] += s[k]; }));
+  const one = (label, verb, t, n) => n
+    ? `<span class="gp-it"><b>${label} 진행률</b><span class="gs-bar"><i style="width:${pctOf(t, n)}%"></i></span><b>${pctOf(t, n)}%</b><span class="gs-sub">${label} 차수 ${n}곳 중 ${t}곳 ${verb}</span></span>`
+    : `<span class="gp-it"><b>${label} 진행률</b><span class="gs-sub">${label} 차수 없음</span></span>`;
+  return `<div class="sec gp-sum"><span class="gs-sub">행사 전체</span>${one('TM', '전화함', p.tmT, p.tmN)}${one('DM', '메일 보냄', p.dmT, p.dmN)}</div>`;
+}
+
+/* 파트별 한눈에 — 차수마다 명단·연락·진행률·목표, 누르면 그 파트로. 진행률은 그 차수 채널 기록만(TM 차수=전화, DM 차수=메일) */
 function partStrip(allStats, curId){
   const cell = 'padding:5px 8px;border-bottom:1px solid var(--i7);font-size:var(--fs-11);white-space:nowrap';
   return `<div class="sec" style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;min-width:640px">
     <thead><tr style="background:var(--i8);color:var(--i3)">${['파트(차수)', '명단', '연락함', '진행률', '관심 상', '관심 중·하', '부정', '미연결', '목표 달성']
       .map((h, i) => `<th style="${cell};text-align:${i ? 'right' : 'left'};font-weight:600">${h}</th>`).join('')}</tr></thead>
     <tbody>${allStats.map(({ r, s }) => {
-      const pct = s.members ? Math.round(s.touched / s.members * 100) : 0;
+      const pct = pctOf(...roundProg(r, s));
       const on = r.id === curId;
       return `<tr onclick="pickRound('${escAttr(r.id)}')" style="cursor:pointer;${on ? 'background:var(--ad);font-weight:700;color:var(--a)' : ''}">
         <td style="${cell}">${escapeHtml(r.channel || 'TM')} · ${escapeHtml(r.name)}</td>
         <td style="${cell};text-align:right">${s.members}</td>
         <td style="${cell};text-align:right">${s.touched}</td>
-        <td style="${cell};text-align:right"><span style="display:inline-block;width:50px;height:6px;background:var(--i7);border-radius:3px;vertical-align:middle;margin-right:4px"><span style="display:block;height:6px;width:${pct}%;background:var(--a);border-radius:3px"></span></span>${pct}%</td>
+        <td style="${cell};text-align:right" title="${isDmCh(r.channel) ? 'DM 진행률 — 메일 보낸 곳' : 'TM 진행률 — 전화한 곳'} ${roundProg(r, s).join('/')}"><span style="display:inline-block;width:50px;height:6px;background:var(--i7);border-radius:3px;vertical-align:middle;margin-right:4px"><span style="display:block;height:6px;width:${pct}%;background:var(--a);border-radius:3px"></span></span>${pct}%</td>
         ${['관심 상', '관심 중·하', '부정', '미연결'].map(b => `<td style="${cell};text-align:right;color:${s[b] ? 'var(--a)' : 'var(--i5)'}${s[b] ? ';text-decoration:underline' : ''}${on && gB === b ? ';background:var(--a);color:#fff' : ''}"
           ${s[b] ? `onclick="event.stopPropagation();pickRound('${escAttr(r.id)}');setGridB('${escAttr(b)}',undefined,'${escAttr(r.id)}')" title="${escapeHtml(b)}인 곳만 보기"` : ''}>${s[b] || '·'}</td>`).join('')}
         <td style="${cell};text-align:right;color:var(--g);font-weight:600">${s.goal}</td></tr>`;
@@ -284,9 +316,10 @@ function staffData(data, day = ''){
   }));
   const stat = (items) => {
     /* 오늘·주간은 TM·DM을 나눈다 — DM은 보내기만 하니 보낸 수, 관심도는 TM 반응으로 센다 */
-    const s = { total: items.length, touched: 0, week: 0, weekDm: 0, day: 0, dayDm: 0, goal: 0 };
+    const s = { total: items.length, touched: 0, week: 0, weekDm: 0, day: 0, dayDm: 0, goal: 0, tmT: 0, tmN: 0, dmT: 0, dmN: 0 };
     SUM_B.forEach(b => { s[b] = 0; s['d' + b] = 0; });
     items.forEach(({ c }) => {
+      addProg(s, c, roundById(c.m.round_id));
       const isDm = (a) => String(a.channel || roundById(c.m.round_id)?.channel || 'TM').toUpperCase() === 'DM';
       if(c.atts.length){ s.touched++; const b = BUCKET[c.atts[0].reaction]; if(s[b] !== undefined) s[b]++; }
       c.atts.filter(a => dOf(a) >= mon).forEach(a => { if(isDm(a)) s.weekDm++; else s.week++; });
@@ -316,6 +349,11 @@ function excelCells(c, r){
   return { dm1: md(dm[0]), dm2: md(dm[1]), tm1: md(tm[0]), tm2: md(tm[1]), tm3: md(tm[2]), tmN: tm.length,
     b: a0 ? BUCKET[a0.reaction] : '', goal: c.m.goal_at || '', note: (c.atts.find(a => a.note && !isMailLine(a, r)) || {}).note || '' };
 }
+/* «연락 x/y곳» 옆에 붙이는 TM·DM 진행 — « (TM 전화 a/b · DM 메일 c/d)», 대상 없는 채널은 뺀다 */
+const progText = (s) => {
+  const t = [s.tmN ? `TM 전화 ${s.tmT}/${s.tmN}` : '', s.dmN ? `DM 메일 ${s.dmT}/${s.dmN}` : ''].filter(Boolean);
+  return t.length ? ` (${t.join(' · ')})` : '';
+};
 function renderStaffGrid(el, cur, data){
   const { list, today, mon } = staffData(data);
   const shown = list.filter(g => !gStaff || g.owner === gStaff);
@@ -323,8 +361,10 @@ function renderStaffGrid(el, cur, data){
   const th = 'position:sticky;top:0;background:var(--i8);z-index:1;font-size:var(--fs-11);padding:6px 7px;border-bottom:1px solid var(--i6);white-space:nowrap;text-align:center';
   const td = 'padding:5px 7px;border-bottom:1px solid var(--i7);font-size:var(--fs-11_5);white-space:nowrap';
   const n = (v) => v ? v : '<span style="color:var(--i5)">-</span>';
-  const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+  const pct = pctOf;
   const sl = (d) => d.slice(5).replace('-', '/');
+  /* 진행률 칸 — TM·DM 따로. 그 채널 차수가 없으면 «-» */
+  const pt = (a, b, ch, verb) => `<td class="g-prog" style="${td};text-align:right" title="${b ? `${ch} 차수 ${b}곳 중 ${a}곳 ${verb} 곳` : `${ch} 차수 없음`}">${b ? pct(a, b) + '%' : n(0)}</td>`;
   /* 요약 — 엑셀 «요약» 위쪽 표와 같은 열·숫자·열 묶음 색(g-week 주간누적 파랑 · g-dtm 오늘 TM 초록 · g-ddm 오늘 DM 청록 · g-tot 총계 노랑 · g-prog 진행 주황, tokens.css --sc-*) */
   const thS = th.replace('position:sticky;top:0;background:var(--i8);z-index:1;', '');
   const gth = (g, attrs, html) => `<th class="g-${g}" style="${thS}" ${attrs}>${html}</th>`;
@@ -340,16 +380,16 @@ function renderStaffGrid(el, cur, data){
     ${t('dtm', n(s.day))}${SUM_B.map(b => t('dtm', n(s['d' + b]))).join('')}
     ${t('ddm', n(s.dayDm))}
     ${SUM_B.map(b => bCell(b, s[b], owner, rid)).join('')}
-    ${t('tot', s.touched)}${t('prog', s.total)}${t('prog', pct(s.touched, s.total) + '%')}${t('prog', n(s.goal))}</tr>`;
+    ${t('tot', s.touched)}${t('prog', s.total)}${pt(s.tmT, s.tmN, 'TM', '전화한')}${pt(s.dmT, s.dmN, 'DM', '메일 보낸')}${t('prog', n(s.goal))}</tr>`;
   };
-  const tot = { week: 0, weekDm: 0, day: 0, dayDm: 0, touched: 0, total: 0, goal: 0 };
+  const tot = { week: 0, weekDm: 0, day: 0, dayDm: 0, touched: 0, total: 0, goal: 0, tmT: 0, tmN: 0, dmT: 0, dmN: 0 };
   SUM_B.forEach(b => { tot[b] = 0; tot['d' + b] = 0; });
   shown.forEach(g => Object.keys(tot).forEach(k => { tot[k] += g.s[k]; }));
   const summary = `<div class="sec" style="overflow-x:auto"><table class="gs-t" style="border-collapse:collapse;width:100%;min-width:900px">
     <thead><tr>${gth('name', 'rowspan="2"', '구분 (담당 › 파트)')}${gth('week', 'colspan="2"', `주간누적 <span style="font-weight:400">${sl(mon)}~</span>`)}
       ${gth('dtm', 'colspan="5"', `오늘 ${sl(today)} TM`)}${gth('ddm', '', '오늘 DM')}${gth('tot', 'colspan="5"', '총계 (곳마다 마지막 반응)')}
-      ${gth('prog', 'colspan="3"', '진행')}</tr>
-    <tr>${gth('week', '', 'TM')}${gth('week', '', 'DM')}${gth('dtm', '', '진행')}${SUM_B.map(b => gth('dtm', '', b)).join('')}${gth('ddm', '', '보낸 수')}${SUM_B.map(b => gth('tot', '', b)).join('')}${gth('tot', '', '계')}${gth('prog', '', '전체 수')}${gth('prog', '', '진행률')}${gth('prog', '', '목표 달성')}</tr></thead>
+      ${gth('prog', 'colspan="4"', '진행')}</tr>
+    <tr>${gth('week', '', 'TM')}${gth('week', '', 'DM')}${gth('dtm', '', '진행')}${SUM_B.map(b => gth('dtm', '', b)).join('')}${gth('ddm', '', '보낸 수')}${SUM_B.map(b => gth('tot', '', b)).join('')}${gth('tot', '', '계')}${gth('prog', '', '전체 수')}${gth('prog', '', 'TM 진행률')}${gth('prog', '', 'DM 진행률')}${gth('prog', '', '목표 달성')}</tr></thead>
     <tbody>${shown.map(g => sumRow(`<span style="cursor:pointer" onclick="toggleGridFold('${escAttr(g.owner)}')">${gFold.has(g.owner) ? '▸' : '▾'} <b>${escapeHtml(g.owner)}</b></span>`, g.s, 'own', g.owner) +
       (gFold.has(g.owner) ? [] : g.parts).map(x => sumRow(`<span style="padding-left:14px;cursor:pointer;color:var(--a)" onclick="pickRound('${escAttr(x.r?.id || '')}')">${escapeHtml(x.r?.channel || 'TM')} · ${escapeHtml(x.r?.name || '')}</span>`, x.s, 'part', g.owner, x.r?.id)).join('')).join('')}
       ${shown.length > 1 ? sumRow('<b>합계</b>', tot, 'own') : ''}</tbody></table></div>`;
@@ -358,6 +398,10 @@ function renderStaffGrid(el, cur, data){
   const spBy = new Map();
   specialList(data.rows).sort((x, y) => String(x.r?.name || '').localeCompare(String(y.r?.name || ''), 'ko') || x.name.localeCompare(y.name, 'ko'))
     .forEach(x => { if(!spBy.has(x.owner)) spBy.set(x.owner, []); spBy.get(x.owner).push(x); });
+  /* 비교 요약 진행률 칸 — 막대 + % + 한 곳 수/대상 수, TM·DM 따로 */
+  const cp = (a, b, ch, verb) => b
+    ? `<td class="g-prog" style="${td};text-align:center" title="${ch} 차수 ${b}곳 중 ${a}곳 ${verb} 곳"><span class="gs-bar"><i style="width:${pct(a, b)}%"></i></span>${pct(a, b)}% <span class="gs-sub">${a}/${b}</span></td>`
+    : `<td class="g-prog" style="${td};text-align:center" title="${ch} 차수 없음">${n(0)}</td>`;
   const cmpRow = (g) => {
     const sp = spBy.get(g.owner) || [], open = gSp.has(g.owner), s = g.s;
     const t = (gr, html, x = '') => `<td class="g-${gr}" style="${td};text-align:center;${x}">${html}</td>`;
@@ -365,7 +409,7 @@ function renderStaffGrid(el, cur, data){
       <td class="g-name" style="${td};text-align:left"><span class="gs-car">${open ? '▾' : '▸'}</span><b>${escapeHtml(g.owner)}</b></td>
       ${t('week', n(s.week))}${t('week', n(s.weekDm))}${t('dtm', n(s.day))}${t('ddm', n(s.dayDm))}
       ${t('tot', n(s['관심 상']))}${t('tot', n(s['관심 중·하']))}
-      <td class="g-prog" style="${td};text-align:center"><span class="gs-bar"><i style="width:${pct(s.touched, s.total)}%"></i></span>${pct(s.touched, s.total)}% <span class="gs-sub">${s.touched}/${s.total}</span></td>
+      ${cp(s.tmT, s.tmN, 'TM', '전화한')}${cp(s.dmT, s.dmN, 'DM', '메일 보낸')}
       ${t('prog', n(s.goal))}
       <td class="g-sp" style="${td};text-align:center">${sp.length ? `<span class="gs-spn">${sp.length}건</span>` : '<span style="color:var(--i5)">-</span>'}</td></tr>`;
     if(!open) return head;
@@ -373,16 +417,16 @@ function renderStaffGrid(el, cur, data){
         <span class="gs-spp">${escapeHtml(x.r?.channel || 'TM')} · ${escapeHtml(x.r?.name || '')}</span><b class="gs-spc">${escapeHtml(x.name)}</b>
         <span class="gs-spl">${escapeHtml(x.last || '-')}</span><span class="gs-spm">${escapeHtml(x.notes.join(' · '))}</span></div>`).join('')
       : '<div class="gs-spi gs-none">특이사항 있는 기업이 없어요</div>';
-    return head + `<tr class="gs-spr"><td colspan="10"><div class="gs-splist">${items}</div></td></tr>`;
+    return head + `<tr class="gs-spr"><td colspan="11"><div class="gs-splist">${items}</div></td></tr>`;
   };
   const cmp = `<div class="sec" style="overflow-x:auto">
     <div class="gs-hd"><b>담당자 비교 요약</b><span class="gs-sub">${list.length}명 · 특이사항 = 메모가 있거나 · 관심 상 반응이 있거나 · 주의 표시가 있는 기업 (부정 반응·부정 메모, new DB 같은 출처 메모, DM·메일 줄 제외)</span>
       <span class="gs-btns"><button class="btn bs" onclick="toggleGridSpecial('*all')">특이사항 모두 펼치기</button><button class="btn bs" onclick="toggleGridSpecial('*none')">모두 접기</button></span></div>
     <table class="gs-t gs-cmp" style="border-collapse:collapse;width:100%;min-width:760px">
     <thead><tr>${gth('name', 'rowspan="2"', '담당자')}${gth('week', 'colspan="2"', `주간누적 <span style="font-weight:400">${sl(mon)}~</span>`)}${gth('dtm', 'rowspan="2"', `오늘 ${sl(today)}<br>TM`)}${gth('ddm', 'rowspan="2"', `오늘 ${sl(today)}<br>DM`)}
-      ${gth('tot', 'colspan="2"', '총계 관심')}${gth('prog', 'colspan="2"', '진행')}${gth('sp', 'rowspan="2"', '특이사항')}</tr>
-    <tr>${gth('week', '', 'TM')}${gth('week', '', 'DM')}${gth('tot', '', '상')}${gth('tot', '', '중·하')}${gth('prog', '', '진행률')}${gth('prog', '', '목표 달성')}</tr></thead>
-    <tbody>${list.map(cmpRow).join('') || `<tr><td colspan="10" style="${td};text-align:center;color:var(--i4);padding:20px">담당자가 없어요</td></tr>`}</tbody></table></div>`;
+      ${gth('tot', 'colspan="2"', '총계 관심')}${gth('prog', 'colspan="3"', '진행')}${gth('sp', 'rowspan="2"', '특이사항')}</tr>
+    <tr>${gth('week', '', 'TM')}${gth('week', '', 'DM')}${gth('tot', '', '상')}${gth('tot', '', '중·하')}${gth('prog', '', 'TM 진행률')}${gth('prog', '', 'DM 진행률')}${gth('prog', '', '목표 달성')}</tr></thead>
+    <tbody>${list.map(cmpRow).join('') || `<tr><td colspan="11" style="${td};text-align:center;color:var(--i4);padding:20px">담당자가 없어요</td></tr>`}</tbody></table></div>`;
   /* 명단 — 엑셀 TM 현황 시트 */
   let no = 0;
   const hit = (row) => !q || [row.name, ...fullContacts(coOf(row.org_id)).flatMap(p => [p.nameKo, p.nameEn, p.phone1, p.phone2, p.email1])]
@@ -416,7 +460,7 @@ function renderStaffGrid(el, cur, data){
   window.__gOwners = shown.map(g => g.owner);
   window.__gParts = shown.flatMap(g => g.parts.map(x => `${g.owner}|${x.r?.id || ''}`));
   const body = shown.map(g => { const fold = gFold.has(g.owner); const inner = g.parts.map(x => partBody(g, x)).join(''); return inner ? `<tr><td colspan="17" style="${td};background:var(--ad);font-weight:700;cursor:pointer" onclick="toggleGridFold('${escAttr(g.owner)}')" title="${fold ? '펼치기' : '접기'}"><span style="display:inline-block;width:14px">${fold ? '▸' : '▾'}</span>${escapeHtml(g.owner)}
-      <span style="font-weight:400;color:var(--i3)"> — ${g.s.touched}/${g.s.total}곳 연락 · 목표 ${g.s.goal}</span></td></tr>` + (fold ? '' : inner) : ''; }).join('');
+      <span style="font-weight:400;color:var(--i3)"> — ${g.s.touched}/${g.s.total}곳 연락${progText(g.s)} · 목표 ${g.s.goal}</span></td></tr>` + (fold ? '' : inner) : ''; }).join('');
   el.innerHTML = `
     <div class="tbar" style="flex-wrap:wrap;gap:8px">
       ${scopeSeg('staff')}
@@ -665,9 +709,9 @@ const sumHead = (cell, grp, v) => {
 function writeStaffSummary(ws, y0, { shown, today, mon, dayLabel }){
   const sl = (d) => d.slice(5).replace('-', '/');
   const COLS = [['name', '구분'], ['week', 'TM'], ['week', 'DM'], ['dtm', '진행'], ...SUM_B.map(b => ['dtm', b]), ['ddm', '보낸 수'],
-    ...SUM_B.map(b => ['tot', b]), ['tot', '계'], ['prog', '전체 수'], ['prog', '진행률'], ['prog', '목표 달성']];
+    ...SUM_B.map(b => ['tot', b]), ['tot', '계'], ['prog', '전체 수'], ['prog', 'TM 진행률'], ['prog', 'DM 진행률'], ['prog', '목표 달성']];
   [[1, 1, 'name', '구분 (담당 › 파트)'], [2, 3, 'week', `주간누적 ${sl(mon)}~`], [4, 8, 'dtm', `${dayLabel} ${sl(today)} TM`], [9, 9, 'ddm', `${dayLabel} DM`],
-    [10, 14, 'tot', '총계 (곳마다 마지막 반응)'], [15, 17, 'prog', '진행']].forEach(([a, b, g, l]) => {
+    [10, 14, 'tot', '총계 (곳마다 마지막 반응)'], [15, 18, 'prog', '진행']].forEach(([a, b, g, l]) => {
     if(b > a) ws.mergeCells(y0, a, y0, b);
     if(g === 'name') ws.mergeCells(y0, 1, y0 + 1, 1);
     sumHead(ws.getCell(y0, a), g, l);
@@ -678,7 +722,9 @@ function writeStaffSummary(ws, y0, { shown, today, mon, dayLabel }){
   let y = y0 + 2;
   const put = (label, s, kind) => {
     const xr = ws.getRow(y++);
-    xr.values = [label, s.week, s.weekDm, s.day, ...SUM_B.map(b => s['d' + b]), s.dayDm, ...SUM_B.map(b => s[b]), s.touched, s.total, s.total ? s.touched / s.total : 0, s.goal];
+    /* 진행률 TM·DM 따로 — 그 채널 차수가 없으면 빈칸 */
+    const pv = (t, n) => { const v = progOf(t, n); return v === null ? '' : v; };
+    xr.values = [label, s.week, s.weekDm, s.day, ...SUM_B.map(b => s['d' + b]), s.dayDm, ...SUM_B.map(b => s[b]), s.touched, s.total, pv(s.tmT, s.tmN), pv(s.dmT, s.dmN), s.goal];
     COLS.forEach(([g], i) => {
       const cell = xr.getCell(i + 1);
       const fill = SUM_COLOR[g][kind];
@@ -687,9 +733,9 @@ function writeStaffSummary(ws, y0, { shown, today, mon, dayLabel }){
       cell.border = boxOf();
       if(i === 0 && kind === 'part') cell.alignment = { indent: 1 };
     });
-    xr.getCell(16).numFmt = '0%';
+    xr.getCell(16).numFmt = '0%'; xr.getCell(17).numFmt = '0%';
   };
-  const tot = { week: 0, weekDm: 0, day: 0, dayDm: 0, touched: 0, total: 0, goal: 0 };
+  const tot = { week: 0, weekDm: 0, day: 0, dayDm: 0, touched: 0, total: 0, goal: 0, tmT: 0, tmN: 0, dmT: 0, dmN: 0 };
   SUM_B.forEach(b => { tot[b] = 0; tot['d' + b] = 0; });
   shown.forEach(g => {
     put(g.owner, g.s, 'own');
@@ -697,7 +743,7 @@ function writeStaffSummary(ws, y0, { shown, today, mon, dayLabel }){
     Object.keys(tot).forEach(k => { tot[k] += g.s[k]; });
   });
   if(shown.length > 1) put('합계', tot, 'own');
-  [30, ...Array(16).fill(9)].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  [30, ...Array(17).fill(9)].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
   return y;
 }
 
@@ -728,7 +774,7 @@ function addStaffSheet(wb, name, { shown, title }){
     xr.getCell(11).value = items.reduce((n, { c, r }) => n + excelCells(c, r).tmN, 0) || '';
     SUM_B.forEach((b, i) => { xr.getCell(12 + i).value = s[b] || ''; });
     xr.getCell(16).value = s.goal || '';
-    xr.getCell(17).value = `연락 ${s.touched}/${s.total}곳`;
+    xr.getCell(17).value = `연락 ${s.touched}/${s.total}곳${progText(s)}`;
     for(let c = 1; c <= 17; c++){ const cell = xr.getCell(c); cell.font = { ...FONT, bold: true }; cell.fill = fillOf(fill); cell.border = box; if(c >= 11) cell.alignment = { horizontal: c === 17 ? 'left' : 'center' }; }
     y++;
   };
@@ -861,7 +907,7 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
     const s = roundStats(r, rows);
     const xr = ss.getRow(2 + i);
     xr.values = [r.name, r.channel || 'TM', [r.date_from, r.date_to].filter(Boolean).join(' ~ '), r.goal || '',
-      s.members, s.touched, s.attempts, ...BUCKETS.map(b => s[b]), s.goal, s.members ? s.touched / s.members : 0];
+      s.members, s.touched, s.attempts, ...BUCKETS.map(b => s[b]), s.goal, progOf(...roundProg(r, s)) ?? 0];   // 진행률 = 그 차수 채널 기록만
     xr.eachCell({ includeEmpty: true }, (cell) => { cell.font = FONT; cell.border = { top: BORDER, left: BORDER, bottom: BORDER, right: BORDER }; });
     xr.getCell(SH.length).numFmt = '0%';
   });

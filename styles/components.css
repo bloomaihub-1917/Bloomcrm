@@ -1108,3 +1108,8 @@ tr.row-sel{background:var(--ad)}
   #v-grid.g-staff .gs-cmp .gs-spn{padding:1px 3px}
   #v-grid.g-staff .gs-splist{padding:4px 8px 6px 10px}
 }
+/* 현황표 진행률 TM·DM 따로(12-06) — 파트별·행사 전체 보기 위 «행사 전체 TM 진행률 · DM 진행률» 한 줄(contact-grid.js progLine).
+   막대·작은 글씨는 담당자별 표와 같은 .gs-bar·.gs-sub를 쓴다 */
+.gp-sum{display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;font-size:var(--fs-12)}
+.gp-it{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.gp-it .gs-bar{margin-right:0}
