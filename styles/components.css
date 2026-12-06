@@ -1171,21 +1171,45 @@ tr.row-sel{background:var(--ad)}
 .exh-more-it{border:0;background:none;text-align:left;padding:7px 10px;border-radius:var(--rd-4);font-size:var(--fs-12);color:var(--i2);cursor:pointer;white-space:nowrap}
 .exh-more-it:hover{background:var(--i8)}
 .exh-more-it.on{color:var(--a);font-weight:700}
-.exh-sumline{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;font-size:var(--fs-12);color:var(--i3)}
-.exh-sumline>b{font-size:var(--fs-14);color:var(--i1)}
-.exh-sumline .am{color:var(--am)}
-.exh-sumline .re{color:var(--re)}
-.exh-sum-go{border:0;background:none;color:var(--a);font-size:var(--fs-11_5);cursor:pointer;padding:0}
-.exh-inq{margin:0;padding:8px 12px;border-left:3px solid var(--am)}
-.exh-inq-head{display:flex;align-items:center;gap:8px;cursor:pointer;min-width:0}
-.exh-inq-head>b{font-size:var(--fs-12);white-space:nowrap}
-.exh-inq-sub{flex:1;min-width:0;font-size:var(--fs-11_5);color:var(--i4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.exh-inq-head .btn{flex:none}
+/* 기업리스트 위 정리(필터 정리, 12-06 오너 의견) — «먼저 챙길 것»(급한 순서 목록, 누르면 걸러짐) + 필터 줄 하나
+   (필터 ▾ · 칩 · 몇 곳 보는 중 · 열/엑셀/메일). 숫자 한 줄·미답변 문의 띠·표 위 단추 줄을 여기로 합쳤다 */
+.exh-sum-go{border:0;background:none;color:var(--a);font-size:var(--fs-11_5);cursor:pointer;padding:0;white-space:nowrap}
+.exh-todo{border:1px solid var(--i6);border-radius:var(--r);background:var(--W);overflow:hidden}
+.exh-todo-h{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;padding:9px 14px 7px}
+.exh-todo-h>b,.exh-todo-none>b{font-size:var(--fs-13);color:var(--i1)}
+.exh-todo-h>span{font-size:var(--fs-11_5);color:var(--i3)}
+.exh-todo-it{display:flex;align-items:center;gap:12px;padding:8px 14px;border-top:1px solid var(--i7);cursor:pointer;min-width:0}
+.exh-todo-it:hover{background:var(--i9)}
+.exh-todo-it.on{background:var(--ad);box-shadow:inset 3px 0 0 var(--a)}
+.exh-todo-i{flex:none;width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:var(--fs-11);font-weight:700}
+.exh-todo-i.re{background:var(--rb);color:var(--re)}
+.exh-todo-i.am{background:var(--ab);color:var(--am)}
+.exh-todo-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.exh-todo-t>b{font-size:var(--fs-13);color:var(--i1)}
+.exh-todo-t>span{font-size:var(--fs-11_5);color:var(--i3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exh-todo-n{flex:none;min-width:52px;text-align:right;font-size:var(--fs-16);font-weight:800}
+.exh-todo-n.re{color:var(--re)}
+.exh-todo-n.am{color:var(--am)}
+.exh-todo-n small{font-size:var(--fs-11);font-weight:500;color:var(--i3);margin-left:2px}
+.exh-todo-go{flex:none;min-width:64px;text-align:right;font-size:var(--fs-11_5);color:var(--a);white-space:nowrap}
+.exh-todo-more{flex:none}
+.exh-todo-inq{display:flex;flex-direction:column;gap:1px;padding:0 14px 10px 46px}
+.exh-todo-none{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;padding:9px 14px;font-size:var(--fs-12);color:var(--i3)}
+.exh-ff-ct{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;font-size:var(--fs-12);color:var(--i2)}
+.exh-ff-ct b{color:var(--i1)}
+.exh-ff-ct .am{color:var(--am)}
+.exh-ff-sub{color:var(--i3)}
+.exh-ff-act{margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 @media(max-width:768px){
   .exh-vtabs .seg-b{padding:6px 9px}
   .exh-more-menu{left:auto;right:0}
-  .exh-inq-sub{display:none}
-  .exh-inq-head .btn{margin-left:auto}
+  .exh-todo-it{gap:10px;padding:9px 12px}
+  .exh-todo-h{padding:9px 12px 7px}
+  .exh-ff-sub{display:none}
+  .exh-todo-go{display:none}
+  .exh-todo-n{min-width:0}
+  .exh-todo-inq{padding:0 12px 10px}
+  .exh-ff-act{margin-left:0}
 }
 /* 기업리스트 6열 + «열 더 보기»(안 A) — 기업 칸은 최대 340px, 넘치면 «…»(긴 이름이 표를 2,148px로 밀던 것) */
 .exh-c-name{max-width:340px}

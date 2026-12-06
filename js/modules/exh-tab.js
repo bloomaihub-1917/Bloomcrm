@@ -667,7 +667,7 @@ export function buildExhEvList(){
    것»이라 행사를 고르는 사이드바보다 거를 목록 곁에 있어야 한다. 0건인 칩은
    숨긴다(지금 켜 둔 칩은 0이어도 남겨서 끌 수 있게). */
 function buildExhFilters(){}
-function exhFilterChipsHtml(withSteps){
+function exhFilterChipsHtml(withSteps, shown){
   const list = activeExhibitors(exhEvent);
   const openInq = list.reduce((s, x) => s + openInquiriesFor(x.id).length, 0);
   const incomplete = list.filter(x => progressOf(x) < 100).length;
@@ -701,6 +701,7 @@ function exhFilterChipsHtml(withSteps){
       f('cancelled', '참가 취소', cancelled, '목록과 금액 집계에서 빠진 기업')}${
       f('refund', '환불 확인 필요', refund, '참가 취소했는데 낸 돈이 남아 있는 기업')}`;
   return `<div class="sec sec-bar ff-bar" id="exh-ff">${ffButtonHtml('exh', chips.length)}${ffChipsHtml('exh', chips)}
+    ${withSteps && shown ? exhListCountHtml(list, shown) + (window.exhListActionsHtml?.(shown) || '') : ''}
     ${ffPanelHtml('exh', ffGroup('상태', stat) + (withSteps ? ffGroup('진행', window.stepFilterPillsHtml?.(list) || '') : ''))}</div>`;
 }
 
@@ -891,7 +892,7 @@ export function renderExh(){
     <span style="font-size:var(--fs-11_5);color:var(--i3)">«<b>${escapeHtml(q)}</b>» 검색 결과 ${list.length}곳 —
       검색어를 지우면 ${exhUi.exhView === 'dash' ? '요약' : '파일 감시'}으로 돌아갑니다</span></div>` : '';
 
-  const bodyHtml = searchOverride ? searchNote + renderListHead(all) + renderChecklist(list, all)
+  const bodyHtml = searchOverride ? searchNote + renderChecklist(list, all)
     /* 요약 = 대시보드. 기업리스트 위에 있던 참가 구성 요약(renderExhSummary)을 여기 맨 위로 옮겼다(안 A) */
     : exhUi.exhView === 'dash'    ? `<div class="sec">${renderExhSummary(all)}</div>` + window.renderDashboard(all)
     : exhUi.exhView === 'booth'   ? window.renderBoothView(list)
@@ -903,11 +904,14 @@ export function renderExh(){
     : exhUi.exhView === 'book'    ? window.renderBookView(list)
     : exhUi.exhView === 'onsite'  ? renderOnsiteView(list)
     : exhUi.exhView === 'watch'   ? `<div class="sec-rows">${renderWatchView(exhEvent)}</div>`
-    : renderListHead(all) + renderChecklist(list, all);
+    : renderChecklist(list, all);
   // 거를 목록이 없는 화면(대시보드·파일 감시)에는 필터 칩도 두지 않는다
+  const isList = searchOverride || exhUi.exhView === 'list';
   const chips = (searchOverride || !['dash', 'watch'].includes(exhUi.exhView))
-    ? exhFilterChipsHtml(searchOverride || exhUi.exhView === 'list') : '';
-  el.innerHTML = seg + chips + banner
+    ? exhFilterChipsHtml(isList, list) : '';
+  /* 기업리스트(필터 정리, 12-06 오너 의견): 보기 줄 → «먼저 챙길 것»(급한 순서, 누르면 그 기업만) → 필터 줄
+     (필터 ▾ · 고른 칩 · 몇 곳 보는 중 · 열/엑셀/메일 단추 한 줄 — 기업DB 화면과 같은 모양) → 명단 */
+  el.innerHTML = seg + (isList ? banner + exhTodoHtml() + chips : chips + banner)
     + (exhLocked() ? `<div class="ro">${bodyHtml}</div>` : bodyHtml);
   const vtabs = document.getElementById('exh-vtabs');
   fitOverflow(vtabs?.querySelector('[data-ovf-row]'), { box: vtabs, onFit: (hid) => {
@@ -919,46 +923,87 @@ export function renderExh(){
   } });
 }
 
-/* 기업리스트 머리(안 A) — 숫자 한 줄 + 미답변 문의 띠.
-   전에는 문의 8줄(376px)·구성 요약·단계 알약 12개가 명단 위에 쌓여 첫 기업이 화면 84%(휴대폰 1.5화면) 아래서 시작했다.
-   숫자는 한 줄로 늘 보이고(누르면 «요약» 보기), 구성 요약은 «요약» 보기 맨 위로 옮겼다. */
-function renderListHead(all){
+/* 필터 줄 안의 «몇 곳 보는 중» — 전에는 필터 단추 아래 따로 한 줄(숫자 한 줄)이었다.
+   거르면 «22곳 보는 중 / 전체 268곳», 안 거르면 «전체 268곳 · 528부스 · 9개국 · 미수금». 미수금·부스는 전과 같은 계산 */
+function exhListCountHtml(all, shown){
   const booths = all.reduce((a, x) => a + boothQty(x), 0);
   const countries = new Set(all.map(x => (x.org_id && getOrgById(x.org_id)?.country) || '').filter(Boolean).map(countryName)).size;
   const due = {};
   all.forEach(x => Object.entries(settleByCurrency(x.id)).forEach(([c, v]) => { if(v.billed) due[c] = (due[c] || 0) + v.balance; }));
   const dueTxt = Object.keys(due).sort().filter(c => due[c] > 0).map(c => fmtMoney(due[c], c)).join(' · ');
-  const overdue = all.filter(x => isOverdue(settleState(x))).length;
-  return `<div class="sec exh-sumline">
-      <b>${all.length}곳</b><span>${booths}부스${countries ? ` · ${countries}개국` : ''}</span>
-      ${dueTxt ? `<span>미수금 <b class="am">${dueTxt}</b></span>` : ''}
-      ${overdue ? `<span>입금 기한 지남 <b class="re">${overdue}</b></span>` : ''}
-      <button class="exh-sum-go" onclick="setExhView('dash')" title="참가 구성·단계별 진행·정산·처리 필요를 한 화면에">요약 보기 ›</button>
-    </div>${renderInquiryPanel()}`;
+  const filtered = shown.length !== all.length || ['cancelled', 'refund'].includes(exhUi.exhFilter);
+  return `<span class="exh-ff-ct">${filtered
+      ? `<b>${shown.length}곳</b> 보는 중 <span class="exh-ff-sub">/ 전체 ${all.length}곳</span>`
+      : `전체 <b>${all.length}곳</b> <span class="exh-ff-sub">· ${booths}부스${countries ? ` · ${countries}개국` : ''}${
+          dueTxt ? ` · 미수금 <b class="am">${dueTxt}</b>` : ''}</span>`}
+    <button class="exh-sum-go" onclick="setExhView('dash')" title="참가 구성·단계별 진행·정산·처리 필요를 한 화면에">요약 보기 ›</button></span>`;
 }
 
-/* 미답변 문의 띠 — 프로세스와 무관하게 들어오는 문의를 놓치지 않는 게 목적이라
-   명단 바로 위에 건수·가장 오래된 날을 늘 보이게 두고, 줄 목록은 «펼치기»로 연다(안 A).
-   하단 배지(updateExhBadge)와 상태 필터 «미답변 문의»는 그대로다. */
-export function toggleExhInq(){ exhUi.inqOpen = !exhUi.inqOpen; renderExh(); }
-function renderInquiryPanel(){
-  // 취소 기업은 사이드바 카운트·하단 배지·필터에서 빠지므로 여기서도 빼서
-  // "패널엔 보이는데 클릭하면 목록에 없는" 상태를 막는다.
+/* ── «먼저 챙길 것» (필터 정리, 12-06 오너 의견: «잘 읽히지 않고, 뭘 먼저 해야 하는지 정리가 안 된다») ──
+   전에는 숫자 한 줄(곳·부스·미수금·기한 지남) + 미답변 문의 띠 + 필터 단추가 따로따로였다.
+   지금 있는 값으로만, 손이 가야 하는 것을 급한 순서로 위에서 아래로 세운다. 줄을 누르면 그 기업만 걸러진다 —
+   거르는 조건은 «필터 ▾» 판의 같은 단추(setExhFilter)·진행 칩(신청서 미완료)과 똑같아서 건수도 같다.
+   순서 근거:
+     1 답을 기다리는 문의 — 상대가 우리 답을 기다리고, 날이 갈수록 나빠진다. 다른 탭에서도 하단 배지로 띄우는 유일한 항목
+     2 입금 기한 지남 — 기한이 이미 지난 돈. 정산 탭이 90일 저장 442건으로 가장 많이 고치는 곳
+     3 환불 확인 — 취소한 기업에게 돌려줄 돈(우리가 줄 돈)
+     4 정산 다시 보기 — 더 들어온 돈·금액 빈 인보이스(틀린 채 두면 인보이스가 잘못 나간다)
+     5 신청서 미접수·확인 — 부스·비품 준비가 시작되는 서류. 신청항목 탭 90일 434건
+   0건인 줄은 숨긴다. */
+const needsBillingCheck = (x) => settleState(x).state === 'over' ||
+  invoicesFor(x.id).some(i => i.status !== 'void' && String(i.amount ?? '').trim() === '');
+const APP_STEP = 'app_received_at';
+const todoOn = (k) => k === 'app'
+  ? (exhUi.stepFil?.key === APP_STEP && exhUi.stepFil.mode === 'todo' && exhUi.exhFilter === 'all')
+  : (exhUi.exhFilter === k && !exhUi.stepFil);
+export function pickExhTodo(k){
+  if(todoOn(k)) return setExhFilter('all');
+  if(k === 'app'){ exhUi.exhFilter = 'all'; exhUi.stepFil = { key: APP_STEP, mode: 'todo' }; return renderExh(); }
+  setExhFilter(k);
+}
+function exhTodoHtml(){
   const list = activeExhibitors(exhEvent);
-  const open = [];
-  list.forEach(x => openInquiriesFor(x.id).forEach(l => open.push({ l, x })));
-  if(!open.length) return '';
-  open.sort((a, b) => String(a.l.ts || '').localeCompare(String(b.l.ts || '')));
-  const oldest = daysSince(open[0].l.ts);
-  const on = !!exhUi.inqOpen;
+  const inq = [];
+  list.forEach(x => openInquiriesFor(x.id).forEach(l => inq.push({ l, x })));
+  inq.sort((a, b) => String(a.l.ts || '').localeCompare(String(b.l.ts || '')));
+  const inqOrgs = list.filter(x => openInquiriesFor(x.id).length).length;
+  const oldest = inq.length ? daysSince(inq[0].l.ts) : 0;
+  const appStep = STEPS.find(s => s.key === APP_STEP);
+  const appTodo = appStep ? list.filter(x => { const st = cellState(x, appStep).state; return st !== 'na' && st !== 'done'; }) : [];
+  const appWarn = appStep ? appTodo.filter(x => cellState(x, appStep).state === 'warn').length : 0;
+  const rows = [
+    { k: 'inquiry', lv: 're', n: inqOrgs, label: '답을 기다리는 문의',
+      sub: `${inq.length}건 · 가장 오래된 것 ${oldest === 0 ? '오늘' : oldest + '일 전'} — «${escapeHtml(String(inq[0]?.l.subject || inq[0]?.l.body || '(내용 없음)').slice(0, 60))}»`, inq: true },
+    { k: 'overdue', lv: 're', n: list.filter(x => isOverdue(settleState(x))).length, label: '입금 기한이 지난 곳',
+      sub: '기한이 지났는데 잔액이 남아 있어요 — 입금 요청' },
+    { k: 'refund', lv: 'am', n: cancelledExhibitors(exhEvent).filter(refundDue).length, label: '돌려줄 돈이 남은 취소 기업',
+      sub: '참가를 취소했는데 받은 돈이 남아 있어요 — 환불 확인' },
+    { k: 'billing', lv: 'am', n: list.filter(needsBillingCheck).length, label: '정산을 다시 봐야 할 곳',
+      sub: '청구보다 더 들어왔거나 인보이스 금액이 비어 있어요' },
+    { k: 'app', lv: 'am', n: appTodo.length, label: '신청서가 아직 안 온 곳',
+      sub: appWarn ? `그중 ${appWarn}곳은 받았지만 반영·확인할 것이 남았어요` : '신청서를 받아야 부스·비품 준비가 시작돼요' },
+  ].filter(r => r.n);
+  const inqOpen = !!exhUi.inqOpen && inq.length > 0;
+  if(!rows.length) return `<div class="sec"><div class="exh-todo exh-todo-none"><b>먼저 챙길 것</b>
+    <span>지금은 없어요 — 답을 기다리는 문의·기한 지난 입금·환불·정산 확인·신청서 모두 0곳</span></div></div>`;
+  return `<div class="sec"><div class="exh-todo">
+    <div class="exh-todo-h"><b>먼저 챙길 것</b><span>급한 것부터 · 누르면 그 기업만 명단에 보여요</span></div>
+    ${rows.map((r, i) => `<div class="exh-todo-it${todoOn(r.k) ? ' on' : ''}" role="button" tabindex="0" onclick="pickExhTodo('${r.k}')"
+        onkeydown="if(event.key==='Enter')pickExhTodo('${r.k}')" title="${todoOn(r.k) ? '한 번 더 누르면 전체로' : '누르면 이 기업들만 명단에'}">
+      <span class="exh-todo-i ${r.lv}">${i + 1}</span>
+      <span class="exh-todo-t"><b>${r.label}</b><span>${r.sub}</span></span>
+      ${r.inq ? `<button class="btn bs exh-todo-more" type="button" onclick="event.stopPropagation();toggleExhInq()">${inqOpen ? '목록 접기 ▴' : '문의 목록 ▾'}</button>` : ''}
+      <span class="exh-todo-n ${r.lv}">${r.n}<small>곳</small></span>
+      <span class="exh-todo-go">${todoOn(r.k) ? '보는 중 ✕' : '보기 ›'}</span>
+    </div>${r.inq && inqOpen ? inquiryListHtml(inq) : ''}`).join('')}
+  </div></div>`;
+}
 
-  return `<div class="sec"><div class="uc exh-inq${on ? ' on' : ''}">
-    <div class="exh-inq-head" onclick="toggleExhInq()">
-      <b>미답변 문의</b><span class="pill p-amber">${open.length}건</span>
-      <span class="exh-inq-sub">가장 오래된 것 ${oldest === 0 ? '오늘' : oldest + '일'} — «${escapeHtml(open[0].l.subject || open[0].l.body || '(내용 없음)')}»</span>
-      <button class="btn bs" type="button">${on ? '접기 ▴' : '펼치기 ▾'}</button>
-    </div>
-    ${on ? `<div style="display:flex;flex-direction:column;gap:1px;margin-top:8px">
+/* 미답변 문의 줄 목록 — «먼저 챙길 것» 첫 줄의 «문의 목록 ▾»로 연다(전에는 띠의 «펼치기»).
+   하단 배지(updateExhBadge)와 상태 필터 «미답변 문의»는 그대로다. 취소 기업은 빼고 센다(사이드바·배지·필터와 같게) */
+export function toggleExhInq(){ exhUi.inqOpen = !exhUi.inqOpen; renderExh(); }
+function inquiryListHtml(open){
+  return `<div class="exh-todo-inq">
       ${open.slice(0, 8).map(({ l, x }) => {
         const d = daysSince(l.ts);
         return `<div onclick="openExhDr('${escAttr(x.id)}','logs')" style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--rd-6);cursor:pointer;background:var(--i9)">
@@ -969,8 +1014,8 @@ function renderInquiryPanel(){
           <span class="pill ${d >= 3 ? 'p-amber' : 'p-gray'}">${d === 0 ? '오늘' : d + '일 경과'}</span>
         </div>`;
       }).join('')}
-      ${open.length > 8 ? `<div style="font-size:var(--fs-11);color:var(--i4);padding:6px 10px">외 ${open.length - 8}건 — 필터 «미답변 문의»로 모두 보기</div>` : ''}
-    </div>` : ''}</div></div>`;
+      ${open.length > 8 ? `<div style="font-size:var(--fs-11);color:var(--i4);padding:6px 10px">외 ${open.length - 8}건 — 위 줄을 누르면 문의 있는 기업만 명단에</div>` : ''}
+    </div>`;
 }
 
 /* ── 지난 행사와 견주기 (신규 · 재참가 · 이탈) ──
@@ -1910,6 +1955,7 @@ window.setExhEvent2 = setExhEvent2;
 window.setExhFilter = setExhFilter;
 window.setExhView = setExhView;
 window.toggleExhInq = toggleExhInq;
+window.pickExhTodo = pickExhTodo;
 /* «더보기 ▾»(보기 줄)·«열 더 보기»는 <details>로 연다 — 밖을 누르거나 Esc면 닫는다 */
 document.addEventListener('click', (e) => {
   document.querySelectorAll('#exh-body details.exh-more[open], #exh-body details.exh-cols[open], #exh-drh details.exh-drmenu[open]').forEach(d => {

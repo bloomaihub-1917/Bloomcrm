@@ -9,7 +9,7 @@ import { unent } from '../../modules/audit-describe.js';
 import { exhMailSteps } from '../../modules/exh-mail.js';
 import { isStale, isUnread, mailCardHtml } from '../../shared/mail/mail-mark.js';
 import { auditLog, exhEvent, invoicesFor, logsFor, openInquiriesFor, taxInvoicesFor } from '../../state.js';
-import { escAttr, escapeHtml, leftPill, td } from '../../utils.js';
+import { escAttr, escapeHtml, leftPill, td, isMobile } from '../../utils.js';
 import { CANCELLED, GRAPHIC_STAGES, boothQtyInfo, TAX_STAGES, billableItems, billedAmount, billedByCategory, currencyOf, daysSince, eventDeadlines, fmtMoney, money, num, paidAmount, settleByCurrency, settleState, stageAge, stageOf, taxNeed } from './exh-calc.js';
 import { exhUi } from './exh-ui.js';
 import { DUE_STEPS, DUE_TAB, STEPS, applyCell, bookOnlyTip, boothAlertHtml, boothTypes, cancelledExhibitors, cellState, dueInfo, exhContacts, exhFollowOf, exhNames, gradeCls, isBookOnly, isReturning, onsiteAddCard, prevOrgKeys, progressBar, progressOf, rawCellState, setBoothTypeFil, setStepFil, shortCell, toggleStepWarn } from '../../modules/exh-tab.js';
@@ -545,11 +545,8 @@ function renderChecklistCards(list, all){
       mark ? mark + ' ' : ''}${escapeHtml(label)}</span>`;
   };
 
+  /* 엑셀·여러 기업에 메일 단추는 필터 줄로 옮겼다(exhListActionsHtml, 필터 정리 12-06) */
   return `<div style="padding:10px 12px 16px">
-    ${list.length ? `<div style="margin-bottom:10px">
-      <button class="btn bs" id="exh-list-export-btn" onclick="exportChecklist()"
-        title="지금 보이는 ${list.length}곳의 진행현황을 엑셀로 받습니다">엑셀 다운로드</button>
-      <button class="btn bs" onclick="openExhBulkMail()" title="지금 보이는 기업 중 골라 같은 안내를 기업마다 한 통씩 보냅니다">✉ 여러 기업에 메일</button></div>` : ''}
     ${boothAlertHtml(all)}
     ${list.map(x => {
       const p = progressOf(x);
@@ -764,14 +761,7 @@ function renderChecklistTable(list, all){
 
   /* 내보내기는 exh-export.js 소관 — 순환 참조를 피해 window 경유로 부른다.
      부스 현황과 같은 자리·같은 이름으로 둔다(화면마다 다른 곳에 있으면 찾는다). */
-  return `<div style="padding:0 16px 16px">
-    <div style="display:flex;gap:6px;margin:12px 0;align-items:center;flex-wrap:wrap">
-      <span style="margin-left:auto;flex:0 0 auto;display:flex;gap:6px;align-items:center">
-        ${exhColsMenuHtml()}
-        ${list.length ? `<button class="btn bs" id="exh-list-export-btn" onclick="exportChecklist()"
-          title="지금 보이는 ${list.length}곳의 진행현황을 엑셀로 받습니다(화면에 안 보이는 열까지 전부)">엑셀 다운로드</button>
-        <button class="btn bs" onclick="openExhBulkMail()" title="지금 보이는 기업 중 골라 같은 안내를 기업마다 한 통씩 보냅니다">✉ 여러 기업에 메일</button>` : ''}</span>
-    </div>
+  return `<div class="sec-rows">
     <div class="tw"><table class="exh-list-tbl"><thead><tr>
       ${cols.map(head).join('')}
     </tr></thead><tbody>
@@ -784,7 +774,16 @@ function renderChecklistTable(list, all){
 
 /* 화면의 onclick이 부르는 것 */
 window.renderDashboard = renderDashboard;   // 탭(exh-tab.js)이 window로 부른다
-window.renderChecklistCards = renderChecklistCards;   // 탭(exh-tab.js)이 window로 부른다
+window.renderChecklistCards = renderChecklistCards;
+/* 기업리스트 단추(열 더 보기·엑셀·여러 기업에 메일) — 표 위에 따로 한 줄이던 것을 필터 줄 오른쪽 끝으로(필터 정리, 12-06).
+   기업DB 화면처럼 «필터 ▾ · 칩 · 몇 곳 · 단추»가 한 줄. 단추·onclick·id(exh-list-export-btn)는 그대로. 휴대폰 카드에는 열 고르기가 없다 */
+function exhListActionsHtml(list){
+  return `<span class="exh-ff-act">${isMobile() ? '' : exhColsMenuHtml()}
+    ${list.length ? `<button class="btn bs" id="exh-list-export-btn" onclick="exportChecklist()"
+      title="지금 보이는 ${list.length}곳의 진행현황을 엑셀로 받습니다(화면에 안 보이는 열까지 전부)">엑셀 다운로드</button>
+    <button class="btn bs" onclick="openExhBulkMail()" title="지금 보이는 기업 중 골라 같은 안내를 기업마다 한 통씩 보냅니다">✉ 여러 기업에 메일</button>` : ''}</span>`;
+}
+window.exhListActionsHtml = exhListActionsHtml;   // 탭(exh-tab.js) 필터 줄이 window로 부른다   // 탭(exh-tab.js)이 window로 부른다
 window.renderChecklistTable = renderChecklistTable;   // 탭(exh-tab.js)이 window로 부른다
 window.toggleExhCol = toggleExhCol;
 window.toggleExhAllSteps = toggleExhAllSteps;
