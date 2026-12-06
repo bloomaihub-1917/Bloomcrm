@@ -674,13 +674,18 @@ function renderCoKindBar(n){
   if(!el) return;
   // 분야 탭 숫자는 분야만 빼고 나머지 거르기를 다 거친 것 — 누르면 그만큼 나온다
   const rest = coFilteredList({ skipDomain: true });
-  const inDomain = (c, id) => {
-    const names = id === UNASSIGNED_DOMAIN
-      ? (() => { const sc = {}; CO_DB.forEach(x => (x.sectors && x.sectors.length ? x.sectors : [x.sector || '미분류']).forEach(s => { sc[s] = 1; })); return new Set(unassignedSectorNames(sc).map(sectorKey)); })()
-      : sectorNamesInDomain(id);
-    return coSecsOf(c).some(s => names.has(sectorKey(s)));
+  /* 분야마다 섹터 이름 집합은 한 번만 만든다 — 전에는 기업 한 곳마다 다시 만들어(미분류는 CO_DB 전체를 돌며)
+     기업 수 × 기업 수만큼 돌았다. 집합을 만드는 재료(CO_DB·섹터·분야)는 이 함수 안에서 안 바뀌니 값은 같다 */
+  const domainNames = (id) => {
+    if(id !== UNASSIGNED_DOMAIN) return sectorNamesInDomain(id);
+    const sc = {};
+    CO_DB.forEach(x => (x.sectors && x.sectors.length ? x.sectors : [x.sector || '미분류']).forEach(s => { sc[s] = 1; }));
+    return new Set(unassignedSectorNames(sc).map(sectorKey));
   };
-  const domCnt = (id) => rest.filter(c => inDomain(c, id)).length;
+  const domCnt = (id) => {
+    const names = domainNames(id);
+    return rest.filter(c => coSecsOf(c).some(s => names.has(sectorKey(s)))).length;
+  };
   const doms = [...DOMAINS.map(d => ({ id: d.id, name: d.name })), { id: UNASSIGNED_DOMAIN, name: '분야 미분류' }]
     .map(d => ({ ...d, cnt: domCnt(d.id) })).filter(d => d.cnt || coDomainF === d.id);
   const kindCnt = {};
