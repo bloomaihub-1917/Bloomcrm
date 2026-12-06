@@ -36,6 +36,17 @@ function stepPill(s, t){
     on ? `<span style="margin-left:3px">${exhUi.stepFil.mode === 'done' ? '완료' : '미완료'} ✕</span>` : ''}</button>`;
 }
 
+/* 진행 칩 묶음 — 기업리스트 위에 있던 것을 «필터 ▾» 판(exh-tab.js exhFilterChipsHtml)이 그린다(레이아웃 2단계).
+   칩·onclick(setStepFil·toggleQtyDiffFil)·숫자는 전과 같다 */
+function stepFilterPillsHtml(all){
+  const steps = STEPS.map(s => ({ step: s, ...stepTally(all, s) })).filter(s => s.of).map(s => stepPill(s.step, s)).join('');
+  const n = all.filter(x => boothQtyInfo(x).differs).length;
+  const qty = n || exhUi.qtyDiffFil ? `<button class="pill ${exhUi.qtyDiffFil ? 'p-amber' : 'p-gray'}" style="border:0;cursor:pointer;font:inherit"
+    title="청구 부스 수가 실제 부스 수와 다른 기업만 보기" onclick="toggleQtyDiffFil()">청구≠실제 ${n}곳${exhUi.qtyDiffFil ? ' ✕' : ''}</button>` : '';
+  return steps + qty;
+}
+window.stepFilterPillsHtml = stepFilterPillsHtml;   // 탭(exh-tab.js)이 window로 부른다
+
 export function stepTally(all, step){
   const live = all.filter(x => cellState(x, step).state !== 'na');
   return { n: live.filter(x => cellState(x, step).state === 'done').length, of: live.length };
@@ -536,9 +547,6 @@ function renderChecklistCards(list, all){
 
   return `<div style="padding:10px 12px 16px">
     ${renderExhSummary(all)}
-    <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px">
-      ${STEPS.map(s => { const t = stepTally(all, s); return t.of ? stepPill(s, t) : ''; }).join('')}
-    </div>
     ${list.length ? `<div style="margin-bottom:10px">
       <button class="btn bs" id="exh-list-export-btn" onclick="exportChecklist()"
         title="지금 보이는 ${list.length}곳의 진행현황을 엑셀로 받습니다">엑셀 다운로드</button>
@@ -616,17 +624,12 @@ function renderChecklistTable(list, all){
       </div></td>`;
   };
 
-  const stats = STEPS.map(s => ({ step: s, ...stepTally(all, s) })).filter(s => s.of);
 
   /* 내보내기는 exh-export.js 소관 — 순환 참조를 피해 window 경유로 부른다.
      부스 현황과 같은 자리·같은 이름으로 둔다(화면마다 다른 곳에 있으면 찾는다). */
   return `<div style="padding:0 16px 16px">
     ${renderExhSummary(all)}
     <div style="display:flex;gap:6px;margin:12px 0;align-items:center;flex-wrap:wrap">
-      ${stats.map(s => stepPill(s.step, s)).join('')}
-      ${(() => { const n = all.filter(x => boothQtyInfo(x).differs).length;
-        return n || exhUi.qtyDiffFil ? `<button class="pill ${exhUi.qtyDiffFil ? 'p-amber' : 'p-gray'}" style="border:0;cursor:pointer;font:inherit"
-          title="청구 부스 수가 실제 부스 수와 다른 기업만 보기" onclick="toggleQtyDiffFil()">청구≠실제 ${n}곳${exhUi.qtyDiffFil ? ' ✕' : ''}</button>` : ''; })()}
       ${list.length ? `<span style="margin-left:auto;flex:0 0 auto">
         <button class="btn bs" id="exh-list-export-btn" onclick="exportChecklist()"
           title="지금 보이는 ${list.length}곳의 진행현황을 엑셀로 받습니다">엑셀 다운로드</button>

@@ -13,6 +13,7 @@
 ═══════════════════════════════════════════════════════════════ */
 
 import { unent } from './audit-describe.js';
+import { ffButtonHtml, ffChipsHtml, ffPanelHtml, ffGroup } from '../shared/filter-fold.js';
 import {
   EXHIBITORS, EXH_ITEMS, EXH_INVOICES, EXH_TAX, EXH_PAYMENTS, EXH_LOGS, EXH_CFG,
   exhEvent, setExhEvent,
@@ -665,7 +666,7 @@ export function buildExhEvList(){
    것»이라 행사를 고르는 사이드바보다 거를 목록 곁에 있어야 한다. 0건인 칩은
    숨긴다(지금 켜 둔 칩은 0이어도 남겨서 끌 수 있게). */
 function buildExhFilters(){}
-function exhFilterChipsHtml(){
+function exhFilterChipsHtml(withSteps){
   const list = activeExhibitors(exhEvent);
   const openInq = list.reduce((s, x) => s + openInquiriesFor(x.id).length, 0);
   const incomplete = list.filter(x => progressOf(x) < 100).length;
@@ -680,16 +681,26 @@ function exhFilterChipsHtml(){
     ? `<button class="btn bs${exhUi.exhFilter === k ? ' bp' : ''}" style="font-size:var(--fs-11);padding:3px 10px;gap:5px"
         title="${escapeHtml(tip)}" onclick="setExhFilter('${k}')">${label}<span style="${exhUi.exhFilter === k ? '' : 'color:var(--i4);'}font-weight:700">${n}</span></button>`
     : '';
-  return `<div class="sec" style="display:flex;flex-wrap:wrap;gap:6px">
-    ${f('all', '전체', list.length, '참가 취소 기업은 빼고 셉니다')}${
+  /* «필터 ▾» 판(레이아웃 2단계) — 상태 단추(아래)와 기업리스트의 진행 칩을 판 안으로, 줄에는 고른 것만 칩으로.
+     단추·onclick(setExhFilter·setStepFil·toggleQtyDiffFil)·exhUi 상태는 그대로라 거르는 조건은 같다 */
+  const STAT_LABEL = { incomplete: '준비 중', ready: '준비 완료', overdue: '입금 기한 지남', waiting: '입금 예정', inquiry: '미답변 문의',
+    billing: '정산 확인 필요', cancelled: '참가 취소', refund: '환불 확인 필요' };
+  const step = withSteps && exhUi.stepFil && STEPS.find(s => s.key === exhUi.stepFil.key);
+  const chips = [
+    exhUi.exhFilter && exhUi.exhFilter !== 'all' && { label: STAT_LABEL[exhUi.exhFilter] || exhUi.exhFilter, clear: () => setExhFilter('all') },
+    step && { label: `${step.label.replace(/<br>/g, '')} ${exhUi.stepFil.mode === 'done' ? '완료' : '미완료'}`, clear: () => { exhUi.stepFil = null; renderExh(); } },
+    withSteps && exhUi.qtyDiffFil && { label: '청구≠실제', clear: () => toggleQtyDiffFil() },
+  ].filter(Boolean);
+  const stat = `${f('all', '전체', list.length, '참가 취소 기업은 빼고 셉니다')}${
       f('incomplete', '준비 중', incomplete, '신청서·부스·그래픽 같은 준비 단계가 아직 다 끝나지 않은 기업')}${
       f('ready', '준비 완료', list.length - incomplete, '준비 단계를 모두 마친 기업')}${
       f('overdue', '입금 기한 지남', overdue, '입금 기한이 지났는데 잔액이 남은 기업 — 챙겨야 할 곳')}${
       f('waiting', '입금 예정', waiting, '잔액이 남았지만 기한 전이거나(행사 후 납부 합의 포함) 기한이 없는 기업')}${
       f('inquiry', '미답변 문의', openInq)}${f('billing', '정산 확인 필요', attention)}${
       f('cancelled', '참가 취소', cancelled, '목록과 금액 집계에서 빠진 기업')}${
-      f('refund', '환불 확인 필요', refund, '참가 취소했는데 낸 돈이 남아 있는 기업')}
-  </div>`;
+      f('refund', '환불 확인 필요', refund, '참가 취소했는데 낸 돈이 남아 있는 기업')}`;
+  return `<div class="sec sec-bar ff-bar" id="exh-ff">${ffButtonHtml('exh', chips.length)}${ffChipsHtml('exh', chips)}
+    ${ffPanelHtml('exh', ffGroup('상태', stat) + (withSteps ? ffGroup('진행', window.stepFilterPillsHtml?.(list) || '') : ''))}</div>`;
 }
 
 /* 하단 네비 배지 — 미답변 문의가 있으면 숫자를 띄운다(놓치지 않는 게 핵심 기능이라
@@ -885,7 +896,8 @@ export function renderExh(){
     : exhUi.exhView === 'watch'   ? `<div class="sec-rows">${renderWatchView(exhEvent)}</div>`
     : renderInquiryPanel() + renderChecklist(list, all);
   // 거를 목록이 없는 화면(대시보드·파일 감시)에는 필터 칩도 두지 않는다
-  const chips = (searchOverride || !['dash', 'watch'].includes(exhUi.exhView)) ? exhFilterChipsHtml() : '';
+  const chips = (searchOverride || !['dash', 'watch'].includes(exhUi.exhView))
+    ? exhFilterChipsHtml(searchOverride || exhUi.exhView === 'list') : '';
   el.innerHTML = seg + chips + banner
     + (exhLocked() ? `<div class="ro">${bodyHtml}</div>` : bodyHtml);
 }
