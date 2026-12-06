@@ -376,7 +376,7 @@ function renderStaffGrid(el, cur, data){
     return head + `<tr class="gs-spr"><td colspan="10"><div class="gs-splist">${items}</div></td></tr>`;
   };
   const cmp = `<div class="sec" style="overflow-x:auto">
-    <div class="gs-hd"><b>담당자 비교 요약</b><span class="gs-sub">${list.length}명 · 특이사항 = 메모가 있거나 · 관심 상 반응이 있거나 · 주의 표시가 있는 기업 (부정 반응·부정 메모, DM·메일 줄 제외)</span>
+    <div class="gs-hd"><b>담당자 비교 요약</b><span class="gs-sub">${list.length}명 · 특이사항 = 메모가 있거나 · 관심 상 반응이 있거나 · 주의 표시가 있는 기업 (부정 반응·부정 메모, new DB 같은 출처 메모, DM·메일 줄 제외)</span>
       <span class="gs-btns"><button class="btn bs" onclick="toggleGridSpecial('*all')">특이사항 모두 펼치기</button><button class="btn bs" onclick="toggleGridSpecial('*none')">모두 접기</button></span></div>
     <table class="gs-t gs-cmp" style="border-collapse:collapse;width:100%;min-width:760px">
     <thead><tr>${gth('name', 'rowspan="2"', '담당자')}${gth('week', 'colspan="2"', `주간누적 <span style="font-weight:400">${sl(mon)}~</span>`)}${gth('dtm', 'rowspan="2"', `오늘 ${sl(today)}<br>TM`)}${gth('ddm', 'rowspan="2"', `오늘 ${sl(today)}<br>DM`)}
@@ -581,10 +581,25 @@ export function followUpLine(c, r){
    끝냄 사유(closed_reason)는 원래 특이사항 판정에 쓰지 않는다 — 부정으로 끝난 곳도 위 기준만 따른다.
    숫자 칸(관심·부정 수, TM·DM 건수)과 저장된 기록은 그대로 */
 const isNegLine = (a) => BUCKET[a.reaction] === '부정';
+/* 12-06 오너 승인 — 주의 칸에 명단 출처만 적힌 것(«new DB»·«crm DB»·«2026 소싱인마켓 참가업체» …)은 특이사항이 아니다.
+   패턴은 이벤트코리아 2027 명단(2,057곳) 주의사항 실제 값 18종에서 출처인 것만 골랐다:
+     new DB · crm DB · «2026 소싱인마켓 참가업체» · «2026 대한민국 ESG 친환경대전 참가업체» · 둘을 쉼표로 이은 것.
+   «연도 + 행사명 + 참가업체»만 출처로 본다. «영업상태: … / 비고: …»·«본사»·«네임택/명패에 소속 노출 x» 같은 것은 그대로 둔다.
+   « / »·«, »로 이어 적은 칸은 출처 조각만 빼고 나머지를 남긴다(뺀 게 없으면 원문 그대로). 저장된 주의 칸은 그대로 */
+const SOURCE_MEMO = [/^(new|crm)\s*db$/i, /^20\d{2}\s+[^,/:]+?(\s*,\s*20\d{2}\s+[^,/:]+?)*\s*참가업체$/];
+const isSourceMemo = (t) => SOURCE_MEMO.some(re => re.test(t));
+export function cautionNote(caution){
+  const raw = String(caution || '').trim();
+  if(!raw || isSourceMemo(raw)) return '';
+  const parts = raw.split(/\s*\/\s*|,\s+/);
+  const kept = parts.filter(t => t && !isSourceMemo(t));
+  return kept.length === parts.length ? raw : kept.join(' / ');
+}
 export function specialNotes(c){
   const out = [];
   const tm = c.atts.filter(a => !isMailLine(a) && !isNegLine(a));
-  if(c.m.caution) out.push(`주의: ${c.m.caution}`);
+  const cau = cautionNote(c.m.caution);
+  if(cau) out.push(`주의: ${cau}`);
   if(tm.some(a => BUCKET[a.reaction] === '관심 상')) out.push('관심 상 반응');
   tm.filter(a => a.note).slice(0, 3).reverse().forEach(a => out.push(`${mdOf(a.at)} ${a.note}`));
   return out;
@@ -749,7 +764,7 @@ function addSummarySheet(wb, { rounds, rows, title, stamp, asOf }){
   const scoped = asOf ? onlyDay(rows, asOf) : rows;
   const specials = specialList(scoped);
   y += 1;
-  ws.getCell(y, 1).value = `특이사항 있는 기업 ${specials.length}곳 — 메모가 있거나 · 관심 상 반응이 있거나 · 주의 표시가 있는 곳 (부정 반응·부정 메모, DM·메일 줄은 제외)`;
+  ws.getCell(y, 1).value = `특이사항 있는 기업 ${specials.length}곳 — 메모가 있거나 · 관심 상 반응이 있거나 · 주의 표시가 있는 곳 (부정 반응·부정 메모, new DB 같은 출처 메모, DM·메일 줄은 제외)`;
   ws.getCell(y, 1).font = { ...FONT, bold: true };
   y += 1;
   /* 위 표의 좁은 열을 합쳐 쓴다 — 차수 · 담당 · 기업 · 담당자 · 연락처 · 이메일 · 진행 상황 · 특이사항 */
