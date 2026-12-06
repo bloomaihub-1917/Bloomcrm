@@ -164,7 +164,8 @@
     </div>
     <!-- Audit sidebar -->
     <div class="sbp" id="sbp-audit">
-      <div class="sbs s-v"><div class="sbs-h"><div class="sbs-bar"></div><div class="sbs-lbl">활동 필터</div></div>
+      <!-- 활동 필터·팀원별 — 본문 «필터 ▾» 판의 종류(filterAudit)·팀원 선택과 같은 거르기라 숨긴다(레이아웃 2단계). 칸·숫자는 그대로 그려진다 -->
+      <div class="sbs s-v ff-dup-hidden"><div class="sbs-h"><div class="sbs-bar"></div><div class="sbs-lbl">활동 필터</div></div>
       <div class="sbi">
         <button class="nr on" onclick="filterAudit('all',this)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/></svg>
@@ -199,7 +200,7 @@
           로그인<span class="nbg" id="act-login">0</span>
         </button>
       </div></div>
-      <div class="sbs s-e"><div class="sbs-h"><div class="sbs-bar"></div><div class="sbs-lbl">팀원별</div></div>
+      <div class="sbs s-e ff-dup-hidden"><div class="sbs-h"><div class="sbs-bar"></div><div class="sbs-lbl">팀원별</div></div>
       <div class="sbi"><div id="audit-user-list"></div></div></div>
     </div>
 
@@ -1091,24 +1092,36 @@
       내보내기
     </button>
   </div>
-  <div class="audit-filters">
-    <div class="seg">
-      <button class="seg-b on" id="af-all" onclick="filterAudit('all',this)">전체</button>
-      <button class="seg-b" id="af-exh" onclick="filterAudit('exh',this)">전시</button>
-      <button class="seg-b" id="af-conf" onclick="filterAudit('conf',this)">연사</button>
-      <button class="seg-b" id="af-crm" onclick="filterAudit('crm',this)">CRM</button>
-      <button class="seg-b" id="af-db" onclick="filterAudit('db',this)">연락처·기업</button>
-      <button class="seg-b" id="af-set" onclick="filterAudit('set',this)">설정</button>
-      <button class="seg-b" id="af-del" onclick="filterAudit('del',this)">삭제</button>
-      <button class="seg-b" id="af-login" onclick="filterAudit('login',this)">로그인</button>
-    </div>
-    <select id="audit-ev-sel" onchange="renderAudit()" style="font-size:12px;padding:6px 10px;border:1px solid var(--i6);border-radius:var(--r);background:var(--i8);color:var(--i1);outline:none;max-width:170px">
-      <option value="">전체 행사</option>
-    </select>
-    <select id="audit-user-sel" onchange="renderAudit()" style="font-size:12px;padding:6px 10px;border:1px solid var(--i6);border-radius:var(--r);background:var(--i8);color:var(--i1);outline:none">
-      <option value="">전체 팀원</option>
-    </select>
+  <!-- «필터 ▾» + 고른 필터 칩 + 건수 (레이아웃 2단계 · js/shared/filter-fold.js). 판 안 칸은 예전 줄의 종류·행사·팀원을 같은 id·onclick 그대로 옮긴 것 -->
+  <div class="audit-filters ff-bar" id="audit-ff">
+    <button type="button" class="btn bs ff-btn" id="audit-ff-btn" aria-expanded="false" aria-controls="audit-ff-panel" onclick="toggleFilterFold('audit')" title="필터 열기·닫기">필터<span class="ff-n" id="audit-ff-n"></span><span class="ff-caret" aria-hidden="true">▾</span></button>
+    <span class="ff-chips" id="audit-ff-chips"></span>
     <span class="audit-ct" id="audit-ct"></span>
+    <div class="ff-panel" id="audit-ff-panel" role="dialog" aria-label="필터" hidden>
+      <div class="ff-head"><b>필터</b><button type="button" class="btn bs" onclick="toggleFilterFold('audit',false)">닫기</button></div>
+      <div class="ff-grp"><div class="ff-lbl">종류</div><div class="ff-body">
+        <div class="seg">
+        <button class="seg-b on" id="af-all" onclick="filterAudit('all',this)">전체</button>
+        <button class="seg-b" id="af-exh" onclick="filterAudit('exh',this)">전시</button>
+        <button class="seg-b" id="af-conf" onclick="filterAudit('conf',this)">연사</button>
+        <button class="seg-b" id="af-crm" onclick="filterAudit('crm',this)">CRM</button>
+        <button class="seg-b" id="af-db" onclick="filterAudit('db',this)">연락처·기업</button>
+        <button class="seg-b" id="af-set" onclick="filterAudit('set',this)">설정</button>
+        <button class="seg-b" id="af-del" onclick="filterAudit('del',this)">삭제</button>
+        <button class="seg-b" id="af-login" onclick="filterAudit('login',this)">로그인</button>
+        </div>
+      </div></div>
+      <div class="ff-grp"><div class="ff-lbl">행사</div><div class="ff-body">
+        <select id="audit-ev-sel" onchange="renderAudit()" style="font-size:12px;padding:6px 10px;border:1px solid var(--i6);border-radius:var(--r);background:var(--i8);color:var(--i1);outline:none;max-width:170px">
+        <option value="">전체 행사</option>
+        </select>
+      </div></div>
+      <div class="ff-grp"><div class="ff-lbl">팀원</div><div class="ff-body">
+        <select id="audit-user-sel" onchange="renderAudit()" style="font-size:12px;padding:6px 10px;border:1px solid var(--i6);border-radius:var(--r);background:var(--i8);color:var(--i1);outline:none">
+        <option value="">전체 팀원</option>
+        </select>
+      </div></div>
+    </div>
   </div>
   <div class="audit-list" id="audit-list"></div>
 </div>

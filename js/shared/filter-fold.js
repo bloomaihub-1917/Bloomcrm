@@ -68,7 +68,14 @@ export function toggleFilterFold(id, force){
 function setOpen(id, open){
   openId = open ? id : (openId === id ? '' : openId);
   const p = document.getElementById(id + '-ff-panel');
-  if(p) p.hidden = !open;
+  if(p){
+    p.hidden = !open;
+    /* 휴대폰 시트는 아래 탭 위에 붙인다(CSS). 아래 탭이 화면 아래에 없는 화면(활동 로그 — 탭이 위에 그려진다)에서는
+       그 높이만큼 빈틈이 생기니 바닥에 붙인다 */
+    const nav = document.querySelector('.mob-nav');
+    const r = nav && nav.getBoundingClientRect();
+    p.style.bottom = open && r && r.height && r.top < innerHeight / 2 ? '0px' : '';
+  }
   const b = document.getElementById(id + '-ff-btn');
   if(b){ b.classList.toggle('on', open); b.setAttribute('aria-expanded', String(open)); }
   document.body.classList.toggle('ff-sheet-open', !!openId);

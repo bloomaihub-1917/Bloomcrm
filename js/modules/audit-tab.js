@@ -33,6 +33,7 @@ import {
 import { onAuditChange } from '../core/audit-log.js';
 import { describeAudit, boldChange, auditPart, auditEvent, isDeleteLog, AUDIT_PARTS, evName } from './audit-describe.js';
 import { td, escapeHtml, escAttr, userInitials } from '../utils.js';
+import { setFilterChips } from '../shared/filter-fold.js';
 /* restore.js도 이 파일의 trackAction을 쓴다 — 서로 부르지만 둘 다 함수를
    실행할 때만 필요해서 고리가 되지 않는다(모듈을 읽는 중에 서로를 안 부른다). */
 import { canRestore, restorePlan, restoreFromLog } from './restore.js';
@@ -98,10 +99,22 @@ export function searchAuditM(v){
   renderAudit();
 }
 
+/* 고른 필터 칩 — 종류·행사·팀원은 «필터 ▾» 판 안(레이아웃 2단계). 판을 닫아도 무엇으로 걸렸는지 보이게 */
+const AUDIT_KIND_LABEL = { exh: '전시', conf: '연사', crm: 'CRM', db: '연락처·기업', set: '설정', del: '삭제', login: '로그인' };
+function renderAuditChips(){
+  const evSel = document.getElementById('audit-ev-sel'), uSel = document.getElementById('audit-user-sel');
+  setFilterChips('audit', [
+    auditFilter !== 'all' && { label: '종류: ' + (AUDIT_KIND_LABEL[auditFilter] || auditFilter), clear: () => filterAudit('all', null) },
+    evSel?.value && { label: '행사: ' + (evName(evSel.value) || evSel.value), clear: () => { evSel.value = ''; renderAudit(); } },
+    uSel?.value && { label: '팀원: ' + (uSel.selectedOptions[0]?.textContent || uSel.value), clear: () => { uSel.value = ''; setAuditUserFilter(''); renderAudit(); } },
+  ].filter(Boolean));
+}
+
 export function renderAudit(){
   const list = getAuditFiltered();
   const ct = document.getElementById('audit-ct');
   if(ct) ct.textContent = `${list.length}건`;
+  renderAuditChips();
 
   const el = document.getElementById('audit-list');
   if(!el) return;
