@@ -51,7 +51,7 @@ const deleteExhLog = guardWrite(_deleteExhLog);
 export const batchCreateExhibitors = guardWrite(_batchCreateExhibitors);
 export const saveExhCfgToSheet = guardWrite(_saveExhCfgToSheet);
 import { trackAction, changed } from '../core/audit-log.js';
-import { isStale, isUnread, mailCardHtml } from '../shared/mail/mail-mark.js';
+import { isStale, isUnread, mailCardHtml, isPending } from '../shared/mail/mail-mark.js';
 import { resolveDue, dueInputHtml, readDueInput, followCfg, followState } from '../shared/mail/follow-up.js';
 import { boothChange, exhMailSteps } from './exh-mail.js';
 import { renderWatchView, initWatchFolders } from './exh-watch.js';
@@ -685,24 +685,30 @@ function exhFilterChipsHtml(withSteps, shown){
   /* «필터 ▾» 판(레이아웃 2단계) — 상태 단추(아래)와 기업리스트의 진행 칩을 판 안으로, 줄에는 고른 것만 칩으로.
      단추·onclick(setExhFilter·setStepFil·toggleQtyDiffFil)·exhUi 상태는 그대로라 거르는 조건은 같다 */
   const STAT_LABEL = { incomplete: '준비 중', ready: '준비 완료', overdue: '입금 기한 지남', waiting: '입금 예정', inquiry: '미답변 문의',
-    billing: '정산 확인 필요', cancelled: '참가 취소', refund: '환불 확인 필요' };
+    billing: '정산 확인 필요', cancelled: '참가 취소', refund: '환불 확인 필요', appopen: '반영 안 한 접수', reply: '답 안 한 문의·메일' };
   const step = withSteps && exhUi.stepFil && STEPS.find(s => s.key === exhUi.stepFil.key);
   const chips = [
     exhUi.exhFilter && exhUi.exhFilter !== 'all' && { label: STAT_LABEL[exhUi.exhFilter] || exhUi.exhFilter, clear: () => setExhFilter('all') },
     step && { label: `${step.label.replace(/<br>/g, '')} ${exhUi.stepFil.mode === 'done' ? '완료' : '미완료'}`, clear: () => { exhUi.stepFil = null; renderExh(); } },
     withSteps && exhUi.qtyDiffFil && { label: '청구≠실제', clear: () => toggleQtyDiffFil() },
   ].filter(Boolean);
+  /* 돈(입금·환불·정산)은 «먼저 챙길 것»에서 빼고 여기 «돈» 묶음에만 둔다(12-06 오너: 돈은 나중에 개별로 청구하면 된다).
+     단추·조건·숫자는 그대로, 자리만 나눴다 */
   const stat = `${f('all', '전체', list.length, '참가 취소 기업은 빼고 셉니다')}${
       f('incomplete', '준비 중', incomplete, '신청서·부스·그래픽 같은 준비 단계가 아직 다 끝나지 않은 기업')}${
       f('ready', '준비 완료', list.length - incomplete, '준비 단계를 모두 마친 기업')}${
-      f('overdue', '입금 기한 지남', overdue, '입금 기한이 지났는데 잔액이 남은 기업 — 챙겨야 할 곳')}${
+      f('cancelled', '참가 취소', cancelled, '목록과 금액 집계에서 빠진 기업')}`;
+  const check = `${f('appopen', '반영 안 한 접수', list.filter(hasOpenApp).length, '신청서 접수 이력에 적어 두고 «반영 끝»을 안 누른 접수(추가·변경 신청)가 있는 기업')}${
+      f('reply', '답 안 한 문의·메일', list.filter(needsReply).length, '답을 안 단 문의, 또는 받은 메일 중 «처리함»을 안 누른 것이 있는 기업')}${
+      f('inquiry', '미답변 문의', openInq)}`;
+  const money = `${f('overdue', '입금 기한 지남', overdue, '입금 기한이 지났는데 잔액이 남은 기업')}${
       f('waiting', '입금 예정', waiting, '잔액이 남았지만 기한 전이거나(행사 후 납부 합의 포함) 기한이 없는 기업')}${
-      f('inquiry', '미답변 문의', openInq)}${f('billing', '정산 확인 필요', attention)}${
-      f('cancelled', '참가 취소', cancelled, '목록과 금액 집계에서 빠진 기업')}${
+      f('billing', '정산 확인 필요', attention)}${
       f('refund', '환불 확인 필요', refund, '참가 취소했는데 낸 돈이 남아 있는 기업')}`;
   return `<div class="sec sec-bar ff-bar" id="exh-ff">${ffButtonHtml('exh', chips.length)}${ffChipsHtml('exh', chips)}
     ${withSteps && shown ? exhListCountHtml(list, shown) + (window.exhListActionsHtml?.(shown) || '') : ''}
-    ${ffPanelHtml('exh', ffGroup('상태', stat) + (withSteps ? ffGroup('진행', window.stepFilterPillsHtml?.(list) || '') : ''))}</div>`;
+    ${ffPanelHtml('exh', ffGroup('상태', stat) + ffGroup('확인할 것', check) + ffGroup('돈', money)
+      + (withSteps ? ffGroup('진행', window.stepFilterPillsHtml?.(list) || '') : ''))}</div>`;
 }
 
 /* 하단 네비 배지 — 미답변 문의가 있으면 숫자를 띄운다(놓치지 않는 게 핵심 기능이라
@@ -793,6 +799,8 @@ export function visibleList(){
     return s.state === 'over' ||
       invoicesFor(x.id).some(i => i.status !== 'void' && String(i.amount ?? '').trim() === ''); });
   if(exhUi.exhFilter === 'inquiry')    list = list.filter(x => openInquiriesFor(x.id).length);
+  if(exhUi.exhFilter === 'appopen')    list = list.filter(hasOpenApp);      // 접수해 두고 반영 안 끝난 신청(추가·변경)
+  if(exhUi.exhFilter === 'reply')      list = list.filter(needsReply);      // 답 안 한 문의 + 처리 안 한 받은 메일
   if(exhUi.qtyDiffFil) list = list.filter(x => boothQtyInfo(x).differs);   // 청구 부스 수 ≠ 실제
   if(exhUi.stepFil){
     const step = STEPS.find(s => s.key === exhUi.stepFil.key);
@@ -939,19 +947,19 @@ function exhListCountHtml(all, shown){
     <button class="exh-sum-go" onclick="setExhView('dash')" title="참가 구성·단계별 진행·정산·처리 필요를 한 화면에">요약 보기 ›</button></span>`;
 }
 
-/* ── «먼저 챙길 것» (필터 정리, 12-06 오너 의견: «잘 읽히지 않고, 뭘 먼저 해야 하는지 정리가 안 된다») ──
-   전에는 숫자 한 줄(곳·부스·미수금·기한 지남) + 미답변 문의 띠 + 필터 단추가 따로따로였다.
-   지금 있는 값으로만, 손이 가야 하는 것을 급한 순서로 위에서 아래로 세운다. 줄을 누르면 그 기업만 걸러진다 —
-   거르는 조건은 «필터 ▾» 판의 같은 단추(setExhFilter)·진행 칩(신청서 미완료)과 똑같아서 건수도 같다.
-   순서 근거:
-     1 답을 기다리는 문의 — 상대가 우리 답을 기다리고, 날이 갈수록 나빠진다. 다른 탭에서도 하단 배지로 띄우는 유일한 항목
-     2 입금 기한 지남 — 기한이 이미 지난 돈. 정산 탭이 90일 저장 442건으로 가장 많이 고치는 곳
-     3 환불 확인 — 취소한 기업에게 돌려줄 돈(우리가 줄 돈)
-     4 정산 다시 보기 — 더 들어온 돈·금액 빈 인보이스(틀린 채 두면 인보이스가 잘못 나간다)
-     5 신청서 미접수·확인 — 부스·비품 준비가 시작되는 서류. 신청항목 탭 90일 434건
-   0건인 줄은 숨긴다. */
-const needsBillingCheck = (x) => settleState(x).state === 'over' ||
-  invoicesFor(x.id).some(i => i.status !== 'void' && String(i.amount ?? '').trim() === '');
+/* ── «먼저 챙길 것» — 빠뜨리면 안 되는 것만 (12-06 오너: «돈은 나중에 개별로 청구하면 된다.
+   중요한 건 데이터가 들어왔느냐, 비품 신청이나 추가 요청을 누락하지 않았느냐») ──
+   지금 있는 값으로만 센다. 줄을 누르면 «필터 ▾» 안의 같은 조건으로 그 기업만 걸러지고, 한 번 더 누르면 전체.
+     1 신청서가 아직 안 온 곳 — 신청서 진행 칸이 «완료»가 아닌 곳(진행 칩 «신청서 미완료»와 같은 조건). 정확히 셀 수 있다
+       (신청서 수신 표시·수신일·접수 이력). 받았지만 빠진 정보가 있거나 반영 중인 곳도 함께 들어간다.
+     2 반영 안 한 추가·변경 신청 — 신청서 접수 이력(exhibitor_apps)에 적어 두고 «반영 끝»(handled_at)을 안 누른 접수.
+       «접수로 적어 둔 것»만 셀 수 있다 — 메일·전화로 왔는데 아직 접수로 안 적은 비품 신청은 여기 안 잡히고 3번(받은 메일)에 잡힌다.
+       비품 줄(exhibitor_items)에는 «확인함» 표시가 없어 «새 비품 줄인데 아직 안 봄»은 가릴 수 없다.
+     3 답 안 한 요청·문의 — 답을 안 단 문의(answered_at 빈칸) + 받은 메일 중 «처리함»을 안 누른 것(status≠done).
+       문의는 정확하다. 받은 메일은 «처리함»을 누르는 습관에 기대는 근사라, 답했는데 안 누른 메일도 센다.
+   돈(입금 기한 지남·환불·정산 확인)은 여기서 빼고 «필터 ▾»의 «돈» 묶음에만 둔다. 줄은 셋까지라 높이는 전과 같다. */
+const hasOpenApp = (x) => !!openAppFor(x.id);
+const needsReply = (x) => openInquiriesFor(x.id).length > 0 || logsFor(x.id).some(isPending);
 const APP_STEP = 'app_received_at';
 const todoOn = (k) => k === 'app'
   ? (exhUi.stepFil?.key === APP_STEP && exhUi.stepFil.mode === 'todo' && exhUi.exhFilter === 'all')
@@ -966,28 +974,26 @@ function exhTodoHtml(){
   const inq = [];
   list.forEach(x => openInquiriesFor(x.id).forEach(l => inq.push({ l, x })));
   inq.sort((a, b) => String(a.l.ts || '').localeCompare(String(b.l.ts || '')));
-  const inqOrgs = list.filter(x => openInquiriesFor(x.id).length).length;
-  const oldest = inq.length ? daysSince(inq[0].l.ts) : 0;
+  const mailN = list.reduce((n, x) => n + logsFor(x.id).filter(l => isPending(l) && l.kind !== 'inquiry').length, 0);
   const appStep = STEPS.find(s => s.key === APP_STEP);
   const appTodo = appStep ? list.filter(x => { const st = cellState(x, appStep).state; return st !== 'na' && st !== 'done'; }) : [];
   const appWarn = appStep ? appTodo.filter(x => cellState(x, appStep).state === 'warn').length : 0;
+  const open = list.filter(hasOpenApp);
+  const openApps = open.map(x => openAppFor(x.id));
+  const oldestApp = openApps.map(a => a.received_at).filter(Boolean).sort()[0];
   const rows = [
-    { k: 'inquiry', lv: 're', n: inqOrgs, label: '답을 기다리는 문의',
-      sub: `${inq.length}건 · 가장 오래된 것 ${oldest === 0 ? '오늘' : oldest + '일 전'} — «${escapeHtml(String(inq[0]?.l.subject || inq[0]?.l.body || '(내용 없음)').slice(0, 60))}»`, inq: true },
-    { k: 'overdue', lv: 're', n: list.filter(x => isOverdue(settleState(x))).length, label: '입금 기한이 지난 곳',
-      sub: '기한이 지났는데 잔액이 남아 있어요 — 입금 요청' },
-    { k: 'refund', lv: 'am', n: cancelledExhibitors(exhEvent).filter(refundDue).length, label: '돌려줄 돈이 남은 취소 기업',
-      sub: '참가를 취소했는데 받은 돈이 남아 있어요 — 환불 확인' },
-    { k: 'billing', lv: 'am', n: list.filter(needsBillingCheck).length, label: '정산을 다시 봐야 할 곳',
-      sub: '청구보다 더 들어왔거나 인보이스 금액이 비어 있어요' },
-    { k: 'app', lv: 'am', n: appTodo.length, label: '신청서가 아직 안 온 곳',
-      sub: appWarn ? `그중 ${appWarn}곳은 받았지만 반영·확인할 것이 남았어요` : '신청서를 받아야 부스·비품 준비가 시작돼요' },
+    { k: 'app', lv: 're', n: appTodo.length, label: '신청서가 아직 안 온 곳',
+      sub: appWarn ? `그중 ${appWarn}곳은 받았지만 빠진 정보가 있거나 반영 중이에요` : '받아야 부스·비품 준비를 시작할 수 있어요' },
+    { k: 'appopen', lv: 're', n: open.length, label: '반영 안 한 추가·변경 신청',
+      sub: `접수로 적어 두고 «반영 끝»을 안 누른 것 ${openApps.length}건${oldestApp ? ` · 가장 오래된 것 ${daysSince(oldestApp)}일 전` : ''}` },
+    { k: 'reply', lv: 'am', n: list.filter(needsReply).length, label: '답 안 한 요청·문의',
+      sub: `답 안 한 문의 ${inq.length}건 · «처리함» 안 누른 받은 메일 ${mailN}건`, inq: inq.length > 0 },
   ].filter(r => r.n);
   const inqOpen = !!exhUi.inqOpen && inq.length > 0;
   if(!rows.length) return `<div class="sec"><div class="exh-todo exh-todo-none"><b>먼저 챙길 것</b>
-    <span>지금은 없어요 — 답을 기다리는 문의·기한 지난 입금·환불·정산 확인·신청서 모두 0곳</span></div></div>`;
+    <span>지금은 없어요 — 신청서·반영 안 한 신청·답 안 한 문의 모두 0곳</span></div></div>`;
   return `<div class="sec"><div class="exh-todo">
-    <div class="exh-todo-h"><b>먼저 챙길 것</b><span>급한 것부터 · 누르면 그 기업만 명단에 보여요</span></div>
+    <div class="exh-todo-h"><b>먼저 챙길 것</b><span>빠뜨리면 안 되는 것 · 누르면 그 기업만 보여요</span></div>
     ${rows.map((r, i) => `<div class="exh-todo-it${todoOn(r.k) ? ' on' : ''}" role="button" tabindex="0" onclick="pickExhTodo('${r.k}')"
         onkeydown="if(event.key==='Enter')pickExhTodo('${r.k}')" title="${todoOn(r.k) ? '한 번 더 누르면 전체로' : '누르면 이 기업들만 명단에'}">
       <span class="exh-todo-i ${r.lv}">${i + 1}</span>
@@ -999,7 +1005,7 @@ function exhTodoHtml(){
   </div></div>`;
 }
 
-/* 미답변 문의 줄 목록 — «먼저 챙길 것» 첫 줄의 «문의 목록 ▾»로 연다(전에는 띠의 «펼치기»).
+/* 미답변 문의 줄 목록 — «먼저 챙길 것» «답 안 한 요청·문의» 줄의 «문의 목록 ▾»로 연다(전에는 띠의 «펼치기»).
    하단 배지(updateExhBadge)와 상태 필터 «미답변 문의»는 그대로다. 취소 기업은 빼고 센다(사이드바·배지·필터와 같게) */
 export function toggleExhInq(){ exhUi.inqOpen = !exhUi.inqOpen; renderExh(); }
 function inquiryListHtml(open){
