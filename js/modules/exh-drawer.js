@@ -63,6 +63,7 @@ export function saveFailed(res, msg){
 }
 import { filterMail, mailFilBar, mailStateHtml, mailActionsHtml, mailToggleAttr, isPending, setMailDone } from '../shared/mail/mail-mark.js';
 import { decorate as decorateMailPane } from '../shared/mail/mail-pane.js';
+import { fitOverflow } from '../shared/overflow-more.js';
 import { exhMailSteps, exhIsEnglish, fillExhTemplate, exhMailFileStep, exhStepVariants } from './exh-mail.js';
 import { libItems, libItem } from '../shared/mail/mail-templates.js';
 import { varChipsHtml, registerVarResolver } from '../shared/mail/var-chips.js';
@@ -251,14 +252,35 @@ export function renderExhDr(){
     return '';
   };
   const isOn = (tb) => tb.keys ? tb.keys.includes(exhDrUi.drTab) : exhDrUi.drTab === tb.key;
+  /* PC 펼치기(12-06): 프로그램북·담당자도 탭 줄에 그려 두고, 한 줄에 안 들어갈 때만 끝에서부터 «⋯ 더보기»로 접는다
+     (shared/overflow-more.js가 그린 뒤 폭을 잰다). 더보기 단추·펼침 줄에는 접힌 것만 보인다 */
+  const moreBtnHtml = (hid) => {
+    const cur = TAB_MORE.find(tb => isOn(tb) && hid.has(tb.key));
+    return (cur ? cur.label : '⋯<span class="exh-dt-l"> 더보기</span>')
+      + (!cur && hid.has('book') && bookMiss.length ? badge('book') : '')
+      + `<span class="exh-dt-l"> ${exhDrUi.drMoreOpen ? '▴' : '▾'}</span>`;
+  };
+  const allMore = new Set(TAB_MORE.map(tb => tb.key));
   const moreCur = TAB_MORE.find(isOn);
   const tabsEl = document.getElementById('exh-drtabs');
-  if(tabsEl) tabsEl.innerHTML = TAB_BAR.map((tb) =>
-    `<button class="drtab${isOn(tb) ? ' on' : ''}" onclick="switchExhDT('${tb.key}')">${tb.label}${badge(tb.key)}</button>`).join('')
-    + `<button class="drtab exh-drtab-more${moreCur ? ' on' : ''}" aria-expanded="${!!exhDrUi.drMoreOpen}" onclick="toggleExhDrMore()"
-        title="프로그램북 · 담당자">${moreCur ? moreCur.label : '⋯<span class="exh-dt-l"> 더보기</span>'}${!moreCur && bookMiss.length ? badge('book') : ''}<span class="exh-dt-l"> ${exhDrUi.drMoreOpen ? '▴' : '▾'}</span></button>`
-    + (exhDrUi.drMoreOpen ? `<div class="exh-drmore-row">${TAB_MORE.map(tb =>
-        `<button class="drtab${isOn(tb) ? ' on' : ''}" onclick="switchExhDT('${tb.key}')">${tb.label}${badge(tb.key)}</button>`).join('')}</div>` : '');
+  if(tabsEl){
+    tabsEl.setAttribute('data-ovf-row', '');
+    tabsEl.innerHTML = TAB_BAR.map((tb) =>
+      `<button class="drtab${isOn(tb) ? ' on' : ''}" onclick="switchExhDT('${tb.key}')">${tb.label}${badge(tb.key)}</button>`).join('')
+    + TAB_MORE.map(tb =>
+      `<button class="drtab${isOn(tb) ? ' on' : ''}" data-ovf="${tb.key}" onclick="switchExhDT('${tb.key}')">${tb.label}${badge(tb.key)}</button>`).join('')
+    + `<button class="drtab exh-drtab-more${moreCur ? ' on' : ''}" data-ovf-more aria-expanded="${!!exhDrUi.drMoreOpen}" onclick="toggleExhDrMore()"
+        title="${TAB_MORE.map(tb => tb.label).join(' · ')}">${moreBtnHtml(allMore)}</button>`
+    + (exhDrUi.drMoreOpen ? `<div class="exh-drmore-row" data-ovf-panel>${TAB_MORE.map(tb =>
+        `<button class="drtab${isOn(tb) ? ' on' : ''}" data-ovf-menu="${tb.key}" onclick="switchExhDT('${tb.key}')">${tb.label}${badge(tb.key)}</button>`).join('')}</div>` : '');
+    fitOverflow(tabsEl, { onFit: (hid) => {
+      const btn = tabsEl.querySelector('.exh-drtab-more');
+      if(!btn) return;
+      btn.classList.toggle('on', TAB_MORE.some(tb => isOn(tb) && hid.has(tb.key)));
+      btn.innerHTML = moreBtnHtml(hid);
+      btn.title = TAB_MORE.filter(tb => hid.has(tb.key)).map(tb => tb.label).join(' · ');
+    } });
+  }
 
   const b = document.getElementById('exh-drbd');
   /* 하위 탭마다 그리는 함수 — 몇은 다른 파일(features/exhibition/exh-dr-*.js)에 있어 부를 때 찾는다 */
