@@ -16,8 +16,7 @@ export const exhDrUi = {
   openItemGroup: '',
   lastItemCat: null,
   lastItemCur: null,
-  exhAdvice: null,   // { id, q, loading, err, ans, saved }
-
+  exhAdvice: null,   // { id, q, loading, err, ans, saved }
   exhMailFiles: [],
   exhReply: null,
   aiExhId: '',
