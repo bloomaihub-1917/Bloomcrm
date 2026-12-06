@@ -227,12 +227,30 @@ function dupGroups(evKey){
 
   const groups = new Map();
   people.forEach(c => { const r = find(String(c.id)); if(!groups.has(r)) groups.set(r, []); groups.get(r).push(c); });
-  return [...groups.values()].filter(g => g.length > 1).map(g => {
-    const reasons = new Set();
-    for(let i = 0; i < g.length; i++) for(let j = i + 1; j < g.length; j++)
-      (why.get([String(g[i].id), String(g[j].id)].sort().join('|')) || []).forEach(x => reasons.add(x));
-    const nameOnly = [...reasons].every(x => x.includes('이름'));
-    return { people: g, reasons: [...reasons], nameOnly };
+  /* 묶음의 이유 — 전에는 묶음 안 모든 두 사람(i<j)을 돌며 why를 찾아 묶음이 크면(대표번호·공용 메일) 수십만 번 돌았다.
+     why에 적힌 쌍만 돌며 «그 이유를 처음 만나는 자리»(i, j, 쌍 안 순서)를 재서 그 순서로 늘어놓는다 —
+     i<j 순서로 돌며 Set에 넣던 것과 같은 이유·같은 순서가 나온다 */
+  const posIn = new Map();   // id → 묶음 안 첫 자리
+  groups.forEach(g => g.forEach((c, i) => { const id = String(c.id); if(!posIn.has(id)) posIn.set(id, i); }));
+  const firstSeen = new Map();   // 묶음 root → Map(이유 → [i, j, 쌍 안 순서])
+  const before = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  why.forEach((list, k) => {
+    const [x, y] = k.split('|');
+    const px = posIn.get(x), py = posIn.get(y);
+    if(px == null || py == null || px === py) return;
+    const root = find(x);
+    if(!firstSeen.has(root)) firstSeen.set(root, new Map());
+    const m = firstSeen.get(root);
+    list.forEach((reason, n) => {
+      const at = [Math.min(px, py), Math.max(px, py), n];
+      if(!m.has(reason) || before(at, m.get(reason)) < 0) m.set(reason, at);
+    });
+  });
+  return [...groups.entries()].filter(([, g]) => g.length > 1).map(([root, g]) => {
+    const m = firstSeen.get(root) || new Map();
+    const reasons = [...m.keys()].sort((a, b) => before(m.get(a), m.get(b)));
+    const nameOnly = reasons.every(x => x.includes('이름'));
+    return { people: g, reasons, nameOnly };
   }).sort((x, y) => (x.nameOnly - y.nameOnly) || personName(x.people[0]).localeCompare(personName(y.people[0]), 'ko'));
 }
 
