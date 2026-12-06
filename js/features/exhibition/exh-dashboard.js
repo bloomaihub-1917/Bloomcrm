@@ -12,7 +12,7 @@ import { auditLog, exhEvent, invoicesFor, logsFor, openInquiriesFor, taxInvoices
 import { escAttr, escapeHtml, leftPill, td } from '../../utils.js';
 import { CANCELLED, GRAPHIC_STAGES, boothQtyInfo, TAX_STAGES, billableItems, billedAmount, billedByCategory, currencyOf, daysSince, eventDeadlines, fmtMoney, money, num, paidAmount, settleByCurrency, settleState, stageAge, stageOf, taxNeed } from './exh-calc.js';
 import { exhUi } from './exh-ui.js';
-import { DUE_STEPS, DUE_TAB, STEPS, applyCell, bookOnlyTip, boothAlertHtml, boothTypes, cancelledExhibitors, cellState, dueInfo, exhContacts, exhFollowOf, exhNames, gradeCls, isBookOnly, isReturning, onsiteAddCard, prevOrgKeys, progressBar, progressOf, rawCellState, renderExhSummary, setBoothTypeFil, setStepFil, shortCell, toggleStepWarn } from '../../modules/exh-tab.js';
+import { DUE_STEPS, DUE_TAB, STEPS, applyCell, bookOnlyTip, boothAlertHtml, boothTypes, cancelledExhibitors, cellState, dueInfo, exhContacts, exhFollowOf, exhNames, gradeCls, isBookOnly, isReturning, onsiteAddCard, prevOrgKeys, progressBar, progressOf, rawCellState, setBoothTypeFil, setStepFil, shortCell, toggleStepWarn } from '../../modules/exh-tab.js';
 import { openExhCfg } from './exh-settings-modal.js';
 
 /* ══════════════════════════════════════════
@@ -546,7 +546,6 @@ function renderChecklistCards(list, all){
   };
 
   return `<div style="padding:10px 12px 16px">
-    ${renderExhSummary(all)}
     ${list.length ? `<div style="margin-bottom:10px">
       <button class="btn bs" id="exh-list-export-btn" onclick="exportChecklist()"
         title="지금 보이는 ${list.length}곳의 진행현황을 엑셀로 받습니다">엑셀 다운로드</button>
@@ -628,7 +627,6 @@ function renderChecklistTable(list, all){
   /* 내보내기는 exh-export.js 소관 — 순환 참조를 피해 window 경유로 부른다.
      부스 현황과 같은 자리·같은 이름으로 둔다(화면마다 다른 곳에 있으면 찾는다). */
   return `<div style="padding:0 16px 16px">
-    ${renderExhSummary(all)}
     <div style="display:flex;gap:6px;margin:12px 0;align-items:center;flex-wrap:wrap">
       ${list.length ? `<span style="margin-left:auto;flex:0 0 auto">
         <button class="btn bs" id="exh-list-export-btn" onclick="exportChecklist()"

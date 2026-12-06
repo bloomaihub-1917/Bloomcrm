@@ -859,21 +859,25 @@ export function renderExh(){
     return;
   }
 
-  /* 보기 전환 — 진행 전체를 보는 두 가지(대시보드·기업리스트) 다음에,
-     실무를 품목 단위로 처리하는 세 가지를 둔다. 부스·비품·그래픽은 각각
-     담당이 갈리고 마감도 달라서, 기업별 드로어를 51번 열지 않고 한 화면에서
-     끝낼 수 있어야 한다. */
-  const VIEWS = [['dash','대시보드'], ['list','기업리스트'],
-    ['booth','부스 현황'], ['floor','배치도'], ['equip','비품 현황'], ['graphic','그래픽 현황'],
-    ['money','금액 현황'], ['book','프로그램북'], ['onsite','현장 처리'],['watch','파일 감시']];
-  const seg = `<div class="db-bar vtabs">
+  /* 보기 전환 — 안 A(item 131, 2026-12-06 오너 선택): 앞에는 자주 쓰는 다섯(기업리스트·요약·부스·금액·비품),
+     나머지 다섯은 «더보기 ▾» 안에. 저장 기록(90일)으로 보면 일의 대부분이 «기업 하나를 찾아 열고 고치기»라
+     기업리스트가 맨 앞이고 첫 화면이다. 보기 키(setExhView('…'))는 전과 같다 — 더보기 안 보기를 고르면
+     단추 글자가 그 보기 이름으로 바뀌어 지금 어디 있는지 보인다. */
+  const VIEWS_MAIN = [['list','기업리스트'], ['dash','요약'], ['booth','부스'], ['money','금액'], ['equip','비품']];
+  const VIEWS_MORE = [['graphic','그래픽 현황'], ['book','프로그램북'], ['floor','배치도'], ['onsite','현장 처리'], ['watch','파일 감시']];
+  const curView = exhUi.exhView === 'base' ? 'graphic' : exhUi.exhView;
+  const moreOn = VIEWS_MORE.find(([k]) => k === curView);
+  const seg = `<div class="db-bar vtabs exh-vtabs">
     <div class="seg">
-      ${VIEWS.map(([k, l]) => `<button class="seg-b${exhUi.exhView === k ? ' on' : ''}" onclick="setExhView('${k}')">${l}</button>`).join('')}
+      ${VIEWS_MAIN.map(([k, l]) => `<button class="seg-b${curView === k ? ' on' : ''}" onclick="setExhView('${k}')">${l}</button>`).join('')}
+      <details class="exh-more"><summary class="seg-b${moreOn ? ' on' : ''}">${moreOn ? moreOn[1] : '더보기'} ▾</summary>
+        <div class="exh-more-menu">${VIEWS_MORE.map(([k, l]) =>
+          `<button class="exh-more-it${curView === k ? ' on' : ''}" onclick="setExhView('${k}')">${l}</button>`).join('')}</div></details>
     </div></div>`;
 
   /* 검색은 목록을 거르는 일인데, 대시보드와 파일 감시에는 거를 목록이 없다.
-     그 두 화면에서는 무엇을 쳐도 화면이 그대로여서 «검색이 안 된다»로 보였다.
-     모바일은 대시보드가 첫 화면이라 특히 그랬다. 그래서 검색어가 들어오면
+     그 두 화면에서는 무엇을 쳐도 화면이 그대로여서 «검색이 안 된다»로 보였다
+     (안 A 전에는 대시보드가 첫 화면이라 특히 그랬다). 그래서 검색어가 들어오면
      기업리스트를 대신 보여준다 — 보기 설정은 건드리지 않아서, 검색어를 지우면
      보던 화면으로 그대로 돌아온다. */
   const q = exhQuery();
@@ -881,10 +885,11 @@ export function renderExh(){
   const searchNote = searchOverride ? `<div style="display:flex;align-items:center;gap:8px;margin:12px 16px 0;
       background:var(--i8);border:1px solid var(--i6);border-radius:var(--r);padding:8px 12px">
     <span style="font-size:var(--fs-11_5);color:var(--i3)">«<b>${escapeHtml(q)}</b>» 검색 결과 ${list.length}곳 —
-      검색어를 지우면 ${exhUi.exhView === 'dash' ? '대시보드' : '파일 감시'}로 돌아갑니다</span></div>` : '';
+      검색어를 지우면 ${exhUi.exhView === 'dash' ? '요약' : '파일 감시'}으로 돌아갑니다</span></div>` : '';
 
-  const bodyHtml = searchOverride ? searchNote + renderInquiryPanel() + renderChecklist(list, all)
-    : exhUi.exhView === 'dash'    ? window.renderDashboard(all)
+  const bodyHtml = searchOverride ? searchNote + renderListHead(all) + renderChecklist(list, all)
+    /* 요약 = 대시보드. 기업리스트 위에 있던 참가 구성 요약(renderExhSummary)을 여기 맨 위로 옮겼다(안 A) */
+    : exhUi.exhView === 'dash'    ? `<div class="sec">${renderExhSummary(all)}</div>` + window.renderDashboard(all)
     : exhUi.exhView === 'booth'   ? window.renderBoothView(list)
     : exhUi.exhView === 'floor'   ? window.renderFloorView(list)
     : exhUi.exhView === 'equip'   ? window.renderEquipView(list)
@@ -894,7 +899,7 @@ export function renderExh(){
     : exhUi.exhView === 'book'    ? window.renderBookView(list)
     : exhUi.exhView === 'onsite'  ? renderOnsiteView(list)
     : exhUi.exhView === 'watch'   ? `<div class="sec-rows">${renderWatchView(exhEvent)}</div>`
-    : renderInquiryPanel() + renderChecklist(list, all);
+    : renderListHead(all) + renderChecklist(list, all);
   // 거를 목록이 없는 화면(대시보드·파일 감시)에는 필터 칩도 두지 않는다
   const chips = (searchOverride || !['dash', 'watch'].includes(exhUi.exhView))
     ? exhFilterChipsHtml(searchOverride || exhUi.exhView === 'list') : '';
@@ -902,8 +907,28 @@ export function renderExh(){
     + (exhLocked() ? `<div class="ro">${bodyHtml}</div>` : bodyHtml);
 }
 
-/* 미답변 문의 패널 — 프로세스와 무관하게 들어오는 문의를 놓치지 않는 게 목적이라
-   화면 최상단에 두고 오래된 것부터 보여준다. */
+/* 기업리스트 머리(안 A) — 숫자 한 줄 + 미답변 문의 띠.
+   전에는 문의 8줄(376px)·구성 요약·단계 알약 12개가 명단 위에 쌓여 첫 기업이 화면 84%(휴대폰 1.5화면) 아래서 시작했다.
+   숫자는 한 줄로 늘 보이고(누르면 «요약» 보기), 구성 요약은 «요약» 보기 맨 위로 옮겼다. */
+function renderListHead(all){
+  const booths = all.reduce((a, x) => a + boothQty(x), 0);
+  const countries = new Set(all.map(x => (x.org_id && getOrgById(x.org_id)?.country) || '').filter(Boolean).map(countryName)).size;
+  const due = {};
+  all.forEach(x => Object.entries(settleByCurrency(x.id)).forEach(([c, v]) => { if(v.billed) due[c] = (due[c] || 0) + v.balance; }));
+  const dueTxt = Object.keys(due).sort().filter(c => due[c] > 0).map(c => fmtMoney(due[c], c)).join(' · ');
+  const overdue = all.filter(x => isOverdue(settleState(x))).length;
+  return `<div class="sec exh-sumline">
+      <b>${all.length}곳</b><span>${booths}부스${countries ? ` · ${countries}개국` : ''}</span>
+      ${dueTxt ? `<span>미수금 <b class="am">${dueTxt}</b></span>` : ''}
+      ${overdue ? `<span>입금 기한 지남 <b class="re">${overdue}</b></span>` : ''}
+      <button class="exh-sum-go" onclick="setExhView('dash')" title="참가 구성·단계별 진행·정산·처리 필요를 한 화면에">요약 보기 ›</button>
+    </div>${renderInquiryPanel()}`;
+}
+
+/* 미답변 문의 띠 — 프로세스와 무관하게 들어오는 문의를 놓치지 않는 게 목적이라
+   명단 바로 위에 건수·가장 오래된 날을 늘 보이게 두고, 줄 목록은 «펼치기»로 연다(안 A).
+   하단 배지(updateExhBadge)와 상태 필터 «미답변 문의»는 그대로다. */
+export function toggleExhInq(){ exhUi.inqOpen = !exhUi.inqOpen; renderExh(); }
 function renderInquiryPanel(){
   // 취소 기업은 사이드바 카운트·하단 배지·필터에서 빠지므로 여기서도 빼서
   // "패널엔 보이는데 클릭하면 목록에 없는" 상태를 막는다.
@@ -912,12 +937,16 @@ function renderInquiryPanel(){
   list.forEach(x => openInquiriesFor(x.id).forEach(l => open.push({ l, x })));
   if(!open.length) return '';
   open.sort((a, b) => String(a.l.ts || '').localeCompare(String(b.l.ts || '')));
+  const oldest = daysSince(open[0].l.ts);
+  const on = !!exhUi.inqOpen;
 
-  return `<div class="uc" style="margin:14px 16px;border-left:3px solid var(--am)">
-    <div class="uc-ttl" style="display:flex;align-items:center;gap:8px">
-      <span>미답변 문의</span><span class="pill p-amber">${open.length}건</span>
+  return `<div class="sec"><div class="uc exh-inq${on ? ' on' : ''}">
+    <div class="exh-inq-head" onclick="toggleExhInq()">
+      <b>미답변 문의</b><span class="pill p-amber">${open.length}건</span>
+      <span class="exh-inq-sub">가장 오래된 것 ${oldest === 0 ? '오늘' : oldest + '일'} — «${escapeHtml(open[0].l.subject || open[0].l.body || '(내용 없음)')}»</span>
+      <button class="btn bs" type="button">${on ? '접기 ▴' : '펼치기 ▾'}</button>
     </div>
-    <div style="display:flex;flex-direction:column;gap:1px;margin-top:8px">
+    ${on ? `<div style="display:flex;flex-direction:column;gap:1px;margin-top:8px">
       ${open.slice(0, 8).map(({ l, x }) => {
         const d = daysSince(l.ts);
         return `<div onclick="openExhDr('${escAttr(x.id)}','logs')" style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--rd-6);cursor:pointer;background:var(--i9)">
@@ -928,8 +957,8 @@ function renderInquiryPanel(){
           <span class="pill ${d >= 3 ? 'p-amber' : 'p-gray'}">${d === 0 ? '오늘' : d + '일 경과'}</span>
         </div>`;
       }).join('')}
-      ${open.length > 8 ? `<div style="font-size:var(--fs-11);color:var(--i4);padding:6px 10px">외 ${open.length - 8}건</div>` : ''}
-    </div></div>`;
+      ${open.length > 8 ? `<div style="font-size:var(--fs-11);color:var(--i4);padding:6px 10px">외 ${open.length - 8}건 — 필터 «미답변 문의»로 모두 보기</div>` : ''}
+    </div>` : ''}</div></div>`;
 }
 
 /* ── 지난 행사와 견주기 (신규 · 재참가 · 이탈) ──
@@ -1868,6 +1897,16 @@ export function setExhDateWithFlag(id, dateField, flag, value, label){
 window.setExhEvent2 = setExhEvent2;
 window.setExhFilter = setExhFilter;
 window.setExhView = setExhView;
+window.toggleExhInq = toggleExhInq;
+/* «더보기 ▾»(보기 줄)·«열 더 보기»는 <details>로 연다 — 밖을 누르거나 Esc면 닫는다 */
+document.addEventListener('click', (e) => {
+  document.querySelectorAll('#exh-body details.exh-more[open], #exh-body details.exh-cols[open]').forEach(d => {
+    if(!d.contains(e.target)) d.open = false;
+  });
+});
+document.addEventListener('keydown', (e) => {
+  if(e.key === 'Escape') document.querySelectorAll('#exh-body details.exh-more[open], #exh-body details.exh-cols[open]').forEach(d => { d.open = false; });
+});
 window.setBaseFil = setBaseFil;
 window.setBaseRecvAt = setBaseRecvAt;
 window.setBaseDoneAt = setBaseDoneAt;

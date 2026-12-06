@@ -1156,3 +1156,32 @@ tr.row-sel{background:var(--ad)}
 }
 /* 사이드와 본문에 같은 필터가 두 벌 있던 칸 — 본문(필터 판) 하나만 둔다. 함수·id는 그대로라 숨김만 */
 .ff-dup-hidden{display:none !important}
+
+/* ── 전시 안 A(item 131, 12-06) — 보기 줄 «더보기 ▾»·기업리스트 숫자 한 줄·미답변 문의 띠 ──
+   보기 10개를 5개 + 더보기로, 첫 화면은 기업리스트. 더보기·열 더 보기 판은 <details>라 단추 아래로 펼친다 */
+.exh-vtabs{overflow:visible !important;position:relative;z-index:5}
+.exh-vtabs .seg{flex-wrap:nowrap}
+.exh-more{position:relative}
+.exh-more>summary{list-style:none;display:block;white-space:nowrap}
+.exh-more>summary::-webkit-details-marker{display:none}
+.exh-more-menu,.exh-cols-menu{position:absolute;top:calc(100% + 4px);z-index:60;background:var(--W);border:1px solid var(--i6);border-radius:var(--r);box-shadow:var(--shl)}
+.exh-more-menu{left:0;min-width:140px;padding:4px;display:flex;flex-direction:column}
+.exh-more-it{border:0;background:none;text-align:left;padding:7px 10px;border-radius:var(--rd-4);font-size:var(--fs-12);color:var(--i2);cursor:pointer;white-space:nowrap}
+.exh-more-it:hover{background:var(--i8)}
+.exh-more-it.on{color:var(--a);font-weight:700}
+.exh-sumline{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;font-size:var(--fs-12);color:var(--i3)}
+.exh-sumline>b{font-size:var(--fs-14);color:var(--i1)}
+.exh-sumline .am{color:var(--am)}
+.exh-sumline .re{color:var(--re)}
+.exh-sum-go{border:0;background:none;color:var(--a);font-size:var(--fs-11_5);cursor:pointer;padding:0}
+.exh-inq{margin:0;padding:8px 12px;border-left:3px solid var(--am)}
+.exh-inq-head{display:flex;align-items:center;gap:8px;cursor:pointer;min-width:0}
+.exh-inq-head>b{font-size:var(--fs-12);white-space:nowrap}
+.exh-inq-sub{flex:1;min-width:0;font-size:var(--fs-11_5);color:var(--i4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exh-inq-head .btn{flex:none}
+@media(max-width:768px){
+  .exh-vtabs .seg-b{padding:6px 9px}
+  .exh-more-menu{left:auto;right:0}
+  .exh-inq-sub{display:none}
+  .exh-inq-head .btn{margin-left:auto}
+}

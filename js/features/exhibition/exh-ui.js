@@ -10,7 +10,8 @@ export const exhUi = {
   exhFilter: 'all',   // all | incomplete | ready | overdue | waiting | inquiry | billing | cancelled | refund
   stepWarnOpen: '',
   stepFil: null,   // { key, mode: 'done' | 'todo' }
-  exhView: 'dash',   // dash | list | booth | equip | graphic | watch
+  exhView: 'list',   // list(첫 화면, 안 A) | dash(요약) | booth | money | equip | graphic | book | floor | onsite | watch
+  inqOpen: false,   // 기업리스트 위 미답변 문의 띠를 펼쳤나
   gView: 'base',   // base(기본 제공) | item(받을 파일) | kind(품목별) | co(기업별 진행) | self(독립부스)
   gFil: 'all',   // all | todo | late | none | got
   payFil: 'all',   // all | paid | partial | unpaid | none — 금액 현황의 기업별 세부
