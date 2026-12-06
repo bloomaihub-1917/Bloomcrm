@@ -99,6 +99,19 @@ const TABS = [
   { key: 'box',      label: '메일함' },
   { key: 'mail',     label: '메일' },
 ];
+/* 탭 줄(안 A, item 131) — 9탭이 휴대폰에서 옆으로 밀렸다(722px). 저장 기록(90일)이 많은 순서로 다섯을 앞에 두고
+   (진행·신청항목·정산·메일·문의·그래픽) 프로그램북·담당자는 «⋯ 더보기» 안에.
+   «메일·문의»는 같은 기업과 주고받은 것(메일함·메일 쓰기·문의·기록) 세 탭을 한 탭으로 묶은 것이다 — 안쪽 보기 키는
+   전과 같은 'box'·'logs'·'mail'이라 openExhDr(id,'logs') 같은 호출, 메일 탭의 fillExhMailFrom, 답장(startExhReply)이 그대로 돈다. */
+const COMM = ['box', 'logs', 'mail'];
+const TAB_BAR = [
+  { key: 'progress', label: '진행' },
+  { key: 'apply',    label: '신청항목' },
+  { key: 'billing',  label: '정산' },
+  { key: 'comm',     label: '메일·문의', keys: COMM },
+  { key: 'graphic',  label: '그래픽' },
+];
+const TAB_MORE = [{ key: 'book', label: '프로그램북' }, { key: 'contact', label: '담당자' }];
 /* 옛 번호로 부르는 곳이 남아 있어도 맞는 탭이 열리게 한다 */
 const LEGACY_TAB = ['progress', 'billing', 'graphic', 'logs'];
 const tabKey = (v) => {
@@ -112,6 +125,7 @@ export function openExhDr(id, tab){
   exhDrUi.drId = id;
   setExhLockEv(getExhibitorById(id)?.event_id);
   if(tab !== undefined) exhDrUi.drTab = tabKey(tab);
+  if(COMM.includes(exhDrUi.drTab)) exhDrUi.commLast = exhDrUi.drTab;
   document.getElementById('exh-dr')?.classList.add('on');
   document.getElementById('exh-bd')?.classList.add('on');
   renderExhDr();
@@ -128,7 +142,16 @@ export function closeExhDr(){
   document.getElementById('exh-bd')?.classList.remove('on');
   try { window.renderEvDb?.(); } catch(e){}   // 행사 DB 전시기업 표에서 열어 고쳤으면 닫을 때 그 줄도 새 값으로
 }
-export function switchExhDT(v){ exhDrUi.drTab = tabKey(v); renderExhDr(); }
+export function switchExhDT(v){
+  /* 'comm'(메일·문의)은 마지막으로 본 안쪽 보기로 연다 */
+  exhDrUi.drTab = v === 'comm' ? exhDrUi.commLast : tabKey(v);
+  if(COMM.includes(exhDrUi.drTab)) exhDrUi.commLast = exhDrUi.drTab;
+  if(TAB_MORE.some(t => t.key === exhDrUi.drTab)) exhDrUi.drMoreOpen = false;
+  renderExhDr();
+}
+/* 탭 줄 «⋯ 더보기» — 프로그램북·담당자를 한 줄 더 펼친다 */
+export function toggleExhDrMore(){ exhDrUi.drMoreOpen = !exhDrUi.drMoreOpen; renderExhDr(); }
+window.toggleExhDrMore = toggleExhDrMore;
 
 /* ── 기업 정보 수정 — 기업DB로 넘긴다 ──
 
@@ -192,18 +215,21 @@ export function renderExhDr(){
   const openN = openInquiriesFor(x.id).length;
   const billed = billedAmount(x.id), paid = paidAmount(x.id);
 
+  /* 머리 두 줄(안 A) — 이름(영문명은 옆에 작게, 넘치면 «…») / 부스·담당자·입금. «기업 정보 수정»은 «⋯» 안.
+     담당자 이름을 누르면 담당자 탭(더보기 안)으로 간다 */
   const h = document.getElementById('exh-drh');
   if(h) h.innerHTML = `
     <div style="flex:1;min-width:0">
-      <div class="drnm" style="${x.status === CANCELLED ? 'text-decoration:line-through;opacity:.65' : ''}">${escapeHtml(exhNames(x).ko)}${
-        exhNames(x).en ? `<span style="font-size:var(--fs-12);font-weight:400;color:var(--i4);margin-left:6px">${escapeHtml(exhNames(x).en)}</span>` : ''}${
-        x.status === CANCELLED ? ' <span class="pill p-gray" style="vertical-align:middle">참가 취소</span>' : ''}</div>
-      <div class="drmt">${x.booth_no ? `부스 ${escapeHtml(x.booth_no)}${x.booth_floor ? `(${escapeHtml(x.booth_floor)}층)` : ''}` : ''}${
-        (() => { const p = exhContact(x); return (p.name || p.email) ? ` · 담당자 ${escapeHtml(p.name || p.email)}` : ''; })()
+      <div class="drnm exh-drnm" title="${escAttr([exhNames(x).ko, exhNames(x).en].filter(Boolean).join(' · '))}" style="${x.status === CANCELLED ? 'text-decoration:line-through;opacity:.65' : ''}">${escapeHtml(exhNames(x).ko)}${
+        exhNames(x).en ? `<span class="exh-dren">${escapeHtml(exhNames(x).en)}</span>` : ''}</div>
+      <div class="drmt exh-drmt">${x.status === CANCELLED ? '<span class="pill p-gray">참가 취소</span> ' : ''}${x.booth_no ? `부스 ${escapeHtml(x.booth_no)}${x.booth_floor ? `(${escapeHtml(x.booth_floor)}층)` : ''}` : ''}${
+        (() => { const p = exhContact(x); return (p.name || p.email) ? `${x.booth_no ? ' · ' : ''}<a class="exh-drct" onclick="switchExhDT('contact')" title="담당자 탭 열기">담당자 ${escapeHtml(p.name || p.email)}</a>` : ''; })()
         }${billed ? ` · 입금 ${money(paid)}/${money(billed)}` : ''}</div>
     </div>
-    <button class="btn bs" style="flex:0 0 auto;margin-right:6px" onclick="openOrgFromExh('${escAttr(x.id)}')"
-      title="기업DB에서 이 기업의 정보를 고칩니다">기업 정보 수정</button>
+    <details class="exh-drmenu"><summary class="btn bs" title="기업 정보 수정 등">⋯</summary>
+      <div class="exh-more-menu exh-drmenu-list">
+        <button class="exh-more-it" onclick="openOrgFromExh('${escAttr(x.id)}')" title="기업DB에서 이 기업의 정보를 고칩니다">기업 정보 수정</button>
+      </div></details>
     <button class="drcls" onclick="closeExhDr()">✕</button>`;
 
   // 신청서가 아직 안 왔거나 정보가 빠졌으면 탭에서 바로 보이게 한다
@@ -214,14 +240,25 @@ export function renderExhDr(){
   // 처리 안 한 받은 메일 — 메일 탭을 열기 전에 보이게
   const mailLeft = logsFor(x.id).filter(isPending).length;
 
+  /* 배지는 전과 같은 값 — 합친 «메일·문의»는 미답변 문의 + 처리 안 한 받은 메일, «⋯ 더보기»는 프로그램북 미수령 */
+  /* 미답변 문의가 «처리 안 한 받은 메일»로도 잡히는 일이 있어(같은 기록) 합칠 때는 기록 id로 한 번만 센다 */
+  const commN = new Set([...openInquiriesFor(x.id), ...logsFor(x.id).filter(isPending)].map(l => l.id)).size;
+  const badge = (key) => {
+    if(key === 'comm') return commN ? ` <span class="pill p-amber" title="미답변 문의 ${openN} · 처리 안 한 받은 메일 ${mailLeft} (겹치는 건 한 번)">${commN}</span>` : '';
+    if(key === 'apply') return appNeedsWork ? ' <span class="pill p-amber">확인</span>' : '';
+    if(key === 'book') return bookMiss.length ? ` <span class="pill p-amber">${bookMiss.length}</span>` : '';
+    if(key === 'graphic') return gLeft ? ` <span class="pill p-amber">${gLeft}</span>` : '';
+    return '';
+  };
+  const isOn = (tb) => tb.keys ? tb.keys.includes(exhDrUi.drTab) : exhDrUi.drTab === tb.key;
+  const moreCur = TAB_MORE.find(isOn);
   const tabsEl = document.getElementById('exh-drtabs');
-  if(tabsEl) tabsEl.innerHTML = TABS.map((tb) =>
-    `<button class="drtab${exhDrUi.drTab === tb.key ? ' on' : ''}" onclick="switchExhDT('${tb.key}')">${tb.label}${
-      tb.key === 'logs' && openN ? ` <span class="pill p-amber">${openN}</span>` : ''}${
-      tb.key === 'apply' && appNeedsWork ? ' <span class="pill p-amber">확인</span>' : ''}${
-      tb.key === 'book' && bookMiss.length ? ` <span class="pill p-amber">${bookMiss.length}</span>` : ''}${
-      tb.key === 'graphic' && gLeft ? ` <span class="pill p-amber">${gLeft}</span>` : ''}${
-      tb.key === 'box' && mailLeft ? ` <span class="pill p-amber" title="처리 안 한 받은 메일">${mailLeft}</span>` : ''}</button>`).join('');
+  if(tabsEl) tabsEl.innerHTML = TAB_BAR.map((tb) =>
+    `<button class="drtab${isOn(tb) ? ' on' : ''}" onclick="switchExhDT('${tb.key}')">${tb.label}${badge(tb.key)}</button>`).join('')
+    + `<button class="drtab exh-drtab-more${moreCur ? ' on' : ''}" aria-expanded="${!!exhDrUi.drMoreOpen}" onclick="toggleExhDrMore()"
+        title="프로그램북 · 담당자">${moreCur ? moreCur.label : '⋯<span class="exh-dt-l"> 더보기</span>'}${!moreCur && bookMiss.length ? badge('book') : ''}<span class="exh-dt-l"> ${exhDrUi.drMoreOpen ? '▴' : '▾'}</span></button>`
+    + (exhDrUi.drMoreOpen ? `<div class="exh-drmore-row">${TAB_MORE.map(tb =>
+        `<button class="drtab${isOn(tb) ? ' on' : ''}" onclick="switchExhDT('${tb.key}')">${tb.label}${badge(tb.key)}</button>`).join('')}</div>` : '');
 
   const b = document.getElementById('exh-drbd');
   /* 하위 탭마다 그리는 함수 — 몇은 다른 파일(features/exhibition/exh-dr-*.js)에 있어 부를 때 찾는다 */
@@ -231,7 +268,11 @@ export function renderExhDr(){
   if(b){
     // 끝난 행사는 드로어도 열람만 — 목록은 잠갔는데 드로어에서 고쳐지면 소용없다
     b.classList.toggle('ro', exhLocked());
-    b.innerHTML = exhFollowHtml(x) + window.exhAdviceHtml(x) + (VIEW[exhDrUi.drTab] || VIEW.contact)(x);
+    /* «메일·문의» 탭 안쪽 보기 전환 — 받은·보낸 메일(전 메일함) / 문의·기록 / 새 메일(전 메일 탭) */
+    const sub = COMM.includes(exhDrUi.drTab) ? `<div class="seg exh-mx">${[['box', '받은·보낸 메일', mailLeft, '처리 안 한 받은 메일'],
+        ['logs', '문의·기록', openN, '미답변 문의'], ['mail', '✉ 새 메일', 0, '']].map(([k, l, n, t]) =>
+        `<button class="seg-b${exhDrUi.drTab === k ? ' on' : ''}" onclick="switchExhDT('${k}')">${l}${n ? ` <span class="pill p-amber" title="${t}">${n}</span>` : ''}</button>`).join('')}</div>` : '';
+    b.innerHTML = exhFollowHtml(x) + window.exhAdviceHtml(x) + sub + (VIEW[exhDrUi.drTab] || VIEW.progress)(x);
     if(exhDrUi.drTab === 'mail'){ window.fillExhMailFrom(x); if(exhDrUi.exhReply) window.fillExhReply(x); else window.fillExhMail(x.id, true); }
   }
   // 메일함 나란히·고정 띠(mail-pane.js)

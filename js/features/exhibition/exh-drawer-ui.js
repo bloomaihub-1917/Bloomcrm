@@ -8,13 +8,16 @@
 ═══════════════════════════════════════════════════════════════ */
 export const exhDrUi = {
   drId: null,
-  drTab: 'contact',
+  drTab: 'progress',   // 처음 여는 탭(안 A — 전에는 담당자). 담당자 이름은 머리 둘째 줄에 늘 보이고 누르면 담당자 탭
+  drMoreOpen: false,   // 탭 줄 «⋯ 더보기»(프로그램북·담당자)를 펼쳤나
+  commLast: 'box',   // «메일·문의» 탭에서 마지막으로 본 안쪽 보기 — box(받은·보낸 메일) | logs(문의·기록) | mail(새 메일)
   taxOpenFor: '',
   editingItem: null,
   openItemGroup: '',
   lastItemCat: null,
   lastItemCur: null,
-  exhAdvice: null,   // { id, q, loading, err, ans, saved }
+  exhAdvice: null,   // { id, q, loading, err, ans, saved }
+
   exhMailFiles: [],
   exhReply: null,
   aiExhId: '',

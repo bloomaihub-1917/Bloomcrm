@@ -1900,12 +1900,12 @@ window.setExhView = setExhView;
 window.toggleExhInq = toggleExhInq;
 /* «더보기 ▾»(보기 줄)·«열 더 보기»는 <details>로 연다 — 밖을 누르거나 Esc면 닫는다 */
 document.addEventListener('click', (e) => {
-  document.querySelectorAll('#exh-body details.exh-more[open], #exh-body details.exh-cols[open]').forEach(d => {
+  document.querySelectorAll('#exh-body details.exh-more[open], #exh-body details.exh-cols[open], #exh-drh details.exh-drmenu[open]').forEach(d => {
     if(!d.contains(e.target)) d.open = false;
   });
 });
 document.addEventListener('keydown', (e) => {
-  if(e.key === 'Escape') document.querySelectorAll('#exh-body details.exh-more[open], #exh-body details.exh-cols[open]').forEach(d => { d.open = false; });
+  if(e.key === 'Escape') document.querySelectorAll('#exh-body details.exh-more[open], #exh-body details.exh-cols[open], #exh-drh details.exh-drmenu[open]').forEach(d => { d.open = false; });
 });
 window.setBaseFil = setBaseFil;
 window.setBaseRecvAt = setBaseRecvAt;

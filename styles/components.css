@@ -1201,3 +1201,26 @@ tr.row-sel{background:var(--ad)}
 .exh-cols-t span{font-size:var(--fs-10_5);color:var(--i4);margin-left:4px}
 .exh-cols-it{display:inline-flex;align-items:center;gap:5px;font-size:var(--fs-12);color:var(--i2);cursor:pointer;white-space:nowrap}
 .exh-cols-grid{display:flex;flex-wrap:wrap;gap:6px 14px}
+/* 전시 상세 창(안 A) — 머리 두 줄(이름 / 부스·담당자·입금), 탭 5 + «⋯ 더보기», «메일·문의» 안쪽 보기 전환 */
+#exh-dr .exh-drnm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#exh-dr .exh-dren{font-size:var(--fs-12);font-weight:400;color:var(--i4);margin-left:6px}
+#exh-dr .exh-drmt{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#exh-dr .exh-drct{color:inherit;text-decoration:underline dotted;cursor:pointer}
+#exh-dr .exh-drmenu{position:relative;flex:0 0 auto}
+#exh-dr .exh-drmenu>summary{list-style:none;min-width:32px;justify-content:center}
+#exh-dr .exh-drmenu>summary::-webkit-details-marker{display:none}
+#exh-dr .exh-drmenu-list{left:auto;right:0}
+#exh-drtabs{flex-wrap:wrap}
+#exh-drtabs .drtab{border:0;border-bottom:2px solid transparent;background:none;font-family:inherit}
+#exh-drtabs .drtab.on{border-bottom-color:var(--a)}
+#exh-drtabs .exh-drmore-row{flex:0 0 100%;display:flex;border-top:1px dashed var(--i7)}
+#exh-drbd .exh-mx{margin-bottom:var(--gap-sec);flex-wrap:wrap}
+@media(max-width:768px){
+  #exh-dr .drh{padding:8px 14px 8px}
+  #exh-dr::before{margin-bottom:6px}
+  #exh-dr .exh-dren{display:none}
+  #exh-drtabs{padding:0 6px}
+  #exh-drtabs .drtab{padding:10px 6px}
+  #exh-drtabs .drtab .pill{padding:0 5px}
+  #exh-drtabs .exh-drtab-more .exh-dt-l{display:none}
+}
