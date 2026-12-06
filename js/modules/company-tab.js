@@ -27,6 +27,7 @@
 ═══════════════════════════════════════════════════════════════ */
 
 import { renderChunked, listKey, debounce } from '../shared/chunked-list.js';
+import { ffButtonHtml, ffChipsHtml, ffGroup } from '../shared/filter-fold.js';
 import {
   currentUser,
   CO_DB,
@@ -685,23 +686,38 @@ function renderCoKindBar(n){
   const kindCnt = {};
   coFilteredList({ skipKind: true }).forEach(c => { if(c.kind) kindCnt[c.kind] = (kindCnt[c.kind] || 0) + 1; });
   const repCnt = coFilteredList({ skipRep: true }).filter(coRepOnly).length;
-  el.innerHTML = `
-    <div class="seg">
+  /* 분야·종류·대표만은 «필터 ▾» 판(#co-ff-groups) 안으로, 이 줄에는 정렬·고른 필터 칩·기업 수·단추만(레이아웃 2단계).
+     칩·select·onclick은 그대로라 거르는 조건은 같다. 사이드의 국내외·코드·섹터로 걸린 것도 칩으로 보인다 */
+  const domSeg = `<div class="seg">
       <button class="seg-b${!coDomainF ? ' on' : ''}" onclick="setCoDomainOnly(null)">전체 ${rest.length}</button>
       ${doms.map(d => `<button class="seg-b${coDomainF === d.id ? ' on' : ''}"
         onclick="setCoDomainOnly('${escAttr(d.id)}')">${escapeHtml(d.name)} ${d.cnt}</button>`).join('')}
-    </div>
+    </div>`;
+  const kindSel = `<select class="fi" style="font-size:var(--fs-11);padding:3px 6px;width:auto" onchange="setCoKindValue(this.value)" title="기업 종류로 거르기">
+      <option value="">종류 전체</option>
+      ${ORG_KINDS.filter(k => kindCnt[k.key] || coUi.coKindF === k.key).map(k => `<option value="${escAttr(k.key)}"${coUi.coKindF === k.key ? ' selected' : ''}>${escapeHtml(k.label)} ${kindCnt[k.key] || 0}</option>`).join('')}
+    </select>`;
+  const repSeg = repCnt || coUi.coRepF ? `<div class="seg"><button class="seg-b${coUi.coRepF ? ' on' : ''}" onclick="toggleCoRepOnly()"
+      title="담당자 0명 · 기업DB 대표 전화·메일만 있는 기업만 보기">☎ 대표만 ${repCnt}</button></div>` : '';
+  const groups = document.getElementById('co-ff-groups');
+  if(groups) groups.innerHTML = ffGroup('분야', domSeg) + ffGroup('종류', kindSel) + ffGroup('대표만', repSeg);
+  const domName = coDomainF === UNASSIGNED_DOMAIN ? '분야 미분류' : (DOMAINS.find(d => d.id === coDomainF)?.name || coDomainF);
+  const cats = coCats();
+  const chips = [
+    coUi.coAi && { label: '✨ ' + (coUi.coAi.plan?.explain || coUi.coAi.q), title: coUi.coAi.q + ' — 눌러서 질문 지우기', clear: () => window.clearCoAi() },
+    coDomainF && { label: '분야: ' + domName, clear: () => setCoDomainOnly(null) },
+    cats.length && { label: '섹터: ' + cats.map(c => parseSectorScope(c).plainName).join(', '), clear: () => clearCoSecChips() },
+    coUi.coKindF && { label: '종류: ' + (ORG_KINDS.find(k => k.key === coUi.coKindF)?.label || coUi.coKindF), clear: () => setCoKindValue('') },
+    coUi.coRepF && { label: '☎ 대표만', clear: () => toggleCoRepOnly() },
+    coCountryF && { label: { domestic: '국내', overseas: '해외', unknown: '국가 미확인' }[coCountryF], clear: () => setCoCountry(coCountryF) },
+    coCodeF && { label: '코드: ' + coCodeF, clear: () => setCoCode(coCodeF) },
+  ].filter(Boolean);
+  el.innerHTML = `
     <select class="fi" style="font-size:var(--fs-11);padding:3px 6px;width:auto" onchange="setCoSort(this.value)"
       title="이름 앞뒤의 (주)·주식회사는 빼고 줄 세웁니다">
       ${CO_SORTS.map(([v, l]) => `<option value="${v}"${coUi.coSort === v ? ' selected' : ''}>${l}</option>`).join('')}
     </select>
-    <select class="fi" style="font-size:var(--fs-11);padding:3px 6px;width:auto" onchange="setCoKindValue(this.value)" title="기업 종류로 거르기">
-      <option value="">종류 전체</option>
-      ${ORG_KINDS.filter(k => kindCnt[k.key] || coUi.coKindF === k.key).map(k => `<option value="${escAttr(k.key)}"${coUi.coKindF === k.key ? ' selected' : ''}>${escapeHtml(k.label)} ${kindCnt[k.key] || 0}</option>`).join('')}
-    </select>
-    ${coCountryF ? `<span class="pill p-gray" style="font-size:var(--fs-10)">${{domestic:'국내',overseas:'해외',unknown:'미확인'}[coCountryF]}</span>` : ''}
-    ${repCnt || coUi.coRepF ? `<div class="seg"><button class="seg-b${coUi.coRepF ? ' on' : ''}" onclick="toggleCoRepOnly()"
-      title="담당자 0명 · 기업DB 대표 전화·메일만 있는 기업만 보기">☎ 대표만 ${repCnt}</button></div>` : ''}
+    ${ffButtonHtml('co', chips.length)}${ffChipsHtml('co', chips)}
     <span class="db-ct">${n}개 기업</span>
     ${n ? `<button class="btn bs" style="font-size:var(--fs-11);padding:3px 8px" onclick="coSendToRound()"
       title="지금 걸러 본 기업들을 컨택 차수의 명단에 넣습니다">컨택 명단에 넣기</button>
@@ -1116,14 +1132,14 @@ export function renderCoDashboard(list = coFilteredList()){
     return;
   }
 
-  const rowLbl = t => `<div style="flex:0 0 34px;font-size:var(--fs-11);font-weight:700;color:var(--i4);padding-top:5px">${t}</div>`;
   // 섹터 칩 숫자는 섹터만 빼고 나머지 거르기(검색·코드·국내외·종류·질문)를 다 거친 것
   const secChips = coSectorChipsHtml(coFilteredList({ skipCats: true }));
   /* 제목·검색·「기업 추가」는 위쪽 바(.tb), 종류·정렬·숫자는 그 아래 줄
      (#co-kind-bar) — 본문은 섹터 칩과 표만. 분야는 왼쪽 트리에서 고른다 */
+  /* 섹터 칩은 «필터 ▾» 판 안(#co-ff-sec)으로 옮겼다(레이아웃 2단계) — 칩·숫자·onclick 그대로 */
+  const secBox = document.getElementById('co-ff-sec');
+  if(secBox) secBox.innerHTML = secChips ? ffGroup('섹터', secChips) : '';
   el.innerHTML = `
-    ${secChips ? `<div style="display:flex;gap:8px">${rowLbl('섹터')}
-      <div style="display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:0">${secChips}</div></div>` : ''}
     ${coCompanyTableHtml(list, coUi.coDashQ || coUi.coAi ? '찾는 조건에 맞는 기업이 없어요' : '해당하는 기업이 없어요', 'co-dash-body')}`;
   const cols = coTableCols();
   renderChunked(document.getElementById('co-dash-body'), list, (c, i) => coTableRow(cols, c, i),
