@@ -24,6 +24,7 @@ import {
   EVENT_LIST, contacts, participations, targets, DOMAINS,
   EXHIBITORS, exhibitorsForEvent, PART_TYPES, evParts, evPartDone, getOrgById, findOrgByName, contactOrgEn, CO_DB, speakersForEvent,
 } from '../state.js';
+import { ffButtonHtml, ffChipsHtml, ffPanelHtml, ffGroup } from '../shared/filter-fold.js';
 import { RP, EVENT_PARTS, partStateOf, PARTNERING_SIDES, PARTNERING_UNSIDED } from '../constants.js';
 import { td, escapeHtml, escAttr, countryName, isMobile, mobEvSelectHtml } from '../utils.js';
 import { saveEventToSheet, postToSheet } from '../api.js';
@@ -604,8 +605,13 @@ function statChips(evKey){
     ${chip('', '전체', all.length)}
     ${chip('confirmed', '참가 확정', conf)}
     ${chip('target', '타겟', all.length - conf)}
-  </div>
-  <div class="seg" style="flex-wrap:wrap" title="현장등록 = 네임택 데스크 «현장 신규»로 와서 마스터DB에 올린 사람 · 나머지는 사전등록">
+  </div>`;
+}
+/* 등록 칩 — 사전/현장. 전에는 참가 칩과 한 줄이었는데 «필터 ▾» 판 안으로 옮기면서 떼었다(레이아웃 2단계) */
+const REG_LABEL = { pre: '사전등록', onsite: '현장등록' };
+function regChips(evKey){
+  const all = evPeople(evKey);
+  return `<div class="seg" style="flex-wrap:wrap" title="현장등록 = 네임택 데스크 «현장 신규»로 와서 마스터DB에 올린 사람 · 나머지는 사전등록">
     ${[['', '등록 전체', all.length], ['pre', '사전등록', all.filter(r => !r.onsite).length], ['onsite', '현장등록', all.filter(r => r.onsite).length]]
       .map(([v, label, n]) => `<button class="seg-b${evdbRegFil === v ? ' on' : ''}" onclick="setEvDbReg('${v}')">${label} ${n}명</button>`).join('')}
   </div>`;
@@ -628,9 +634,17 @@ const viaTags = (r) => [...(r.vias || [])].map(v => viaLabel(v)).join(' · ');
 function peopleHtml(ev){
   const shown = filteredRows();
   const picked = evdbPickedPeople.size;
-  return `<div class="sec">${statChips(ev.key)}</div>
-    <div class="sec">${roleChips(ev.key)}</div>
-    <div class="sec">${viaChips(ev.key)}</div>
+  /* 참가(확정·타겟)는 매일 쓰는 칩이라 밖에 두고, 등록·유형·들어온 길은 «필터 ▾» 판으로(레이아웃 2단계).
+     칩 줄 네 줄(약 250px)이 한 줄이 된다. 칩·onclick·상태 변수는 그대로 */
+  const chips = [
+    evdbRegFil && { label: '등록: ' + REG_LABEL[evdbRegFil], clear: () => setEvDbReg('') },
+    evdbRoleFil && { label: '유형: ' + evdbRoleFil, clear: () => setEvDbRole('') },
+    evdbViaFil && { label: '들어온 길: ' + viaLabel(evdbViaFil), clear: () => setEvDbVia('') },
+  ].filter(Boolean);
+  return `<div class="sec sec-bar ff-bar" id="evp-ff">${statChips(ev.key)}
+      ${ffButtonHtml('evp', chips.length)}${ffChipsHtml('evp', chips)}
+      ${ffPanelHtml('evp', ffGroup('등록', regChips(ev.key)) + ffGroup('유형', roleChips(ev.key)) + ffGroup('들어온 길', viaChips(ev.key)))}
+    </div>
     <div class="sec sec-bar">
       ${searchBoxHtml('이름·기업·직함 검색…')}
       <button class="btn" style="font-size:var(--fs-11)" onclick="toggleEvDbPeopleAll()">전체 선택/해제</button>
@@ -854,7 +868,10 @@ function ptnPartRowsHtml(){
 /* ── 기업 ──
    이 화면이 이 탭을 만든 이유다. 행사에서 만난 기업을 골라 타겟으로 보낸다. */
 function orgsHtml(ev){
-  return `<div class="sec">${roleChips(ev.key, true)}</div>
+  /* 기업별 보기도 같은 모양 — 유형 칩은 «필터 ▾» 판 안 */
+  const chips = evdbRoleFil ? [{ label: '유형: ' + evdbRoleFil, clear: () => setEvDbRole('') }] : [];
+  return `<div class="sec sec-bar ff-bar" id="evo-ff">${ffButtonHtml('evo', chips.length)}${ffChipsHtml('evo', chips)}
+      ${ffPanelHtml('evo', ffGroup('유형', roleChips(ev.key, true)))}</div>
     <div class="sec sec-bar">
       ${searchBoxHtml('기업명 검색…')}
       <button class="btn" style="font-size:var(--fs-11)" onclick="toggleEvDbAll()">전체 선택/해제</button>
