@@ -578,6 +578,8 @@ function renderChecklistCards(list, all){
         <div style="display:flex;align-items:center;gap:8px;margin:9px 0 8px">
           <div style="flex:1">${progressBar(p, p === 100 ? 'var(--g)' : 'var(--a)')}</div>
           <span style="font-size:var(--fs-11);font-weight:700;color:var(--i3);min-width:32px;text-align:right">${p}%</span>
+          <span style="font-size:var(--fs-10_5);color:${nextStepLabel(x) ? 'var(--am)' : 'var(--g)'};white-space:nowrap">${
+            nextStepLabel(x) ? '다음: ' + escapeHtml(nextStepLabel(x)) : '준비 완료'}</span>
         </div>
         ${(() => {
           if(!billed) return '';
@@ -598,6 +600,69 @@ function renderChecklistCards(list, all){
     }).join('')}
     ${!list.length ? '<div class="empty" style="padding:30px;text-align:center;font-size:var(--fs-12);color:var(--i4)">조건에 맞는 기업이 없어요</div>' : ''}
   </div>`;
+}
+
+/* ── 기업리스트 열 정본(안 A, item 131) ──
+   18열이라 긴 기업명이면 «신청순·기업·담당자» 3열만 화면에 남고 진행·입금은 오른쪽 밖이었다.
+   기본은 6열(기업·담당자·진행·신청서·입금/청구·문의), 나머지(신청순·진행 단계 11칸)는 «열 더 보기»에서 켠다 —
+   지우지 않고 옮겼다. 켠 열은 이 브라우저에 기억한다(사람마다). 엑셀(exportChecklist)은 화면 열과 상관없이 전체 열 그대로.
+   key: 'apply' | 'name' | 'contact' | 'progress' | 'step:<STEPS.key>' | 'money' | 'inq' */
+const EXH_COLS_KEY = 'crm.exhListCols';
+const BASE_STEP = 'app_received_at';   // 신청서 — 단계 중 기본으로 보이는 하나
+const readCols = () => { try { const v = JSON.parse(localStorage.getItem(EXH_COLS_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch(e){ return []; } };
+const writeCols = (arr) => { try { localStorage.setItem(EXH_COLS_KEY, JSON.stringify(arr)); } catch(e){ /* 기억 못 해도 지금 화면은 바뀐다 */ } };
+let extraCols = null;   // 켠 «더 보기» 열 — 처음 그릴 때 읽는다
+const colsOn = () => (extraCols || (extraCols = new Set(readCols())));
+const moreSteps = () => STEPS.filter(s => s.key !== BASE_STEP);
+
+export function exhListCols(){
+  const on = colsOn();
+  return [
+    on.has('apply') && { key: 'apply', label: '신청순' },
+    { key: 'name', label: '기업' },
+    { key: 'contact', label: '기업 담당자' },
+    { key: 'progress', label: '진행' },
+    ...STEPS.filter(s => s.key === BASE_STEP || on.has('step:' + s.key)).map(s => ({ key: 'step:' + s.key, label: s.label, step: s })),
+    { key: 'money', label: '입금/청구' },
+    { key: 'inq', label: '문의' },
+  ].filter(Boolean);
+}
+export function toggleExhCol(key){
+  const on = colsOn();
+  if(on.has(key)) on.delete(key); else on.add(key);
+  writeCols([...on]); window.renderExh?.();
+}
+/* «진행 단계 12칸 한꺼번에» — 다 켜져 있으면 다 끈다(신청서는 늘 보인다) */
+export function toggleExhAllSteps(){
+  const on = colsOn();
+  const keys = moreSteps().map(s => 'step:' + s.key);
+  const all = keys.every(k => on.has(k));
+  keys.forEach(k => (all ? on.delete(k) : on.add(k)));
+  writeCols([...on]); window.renderExh?.();
+}
+function exhColsMenuHtml(){
+  const on = colsOn();
+  const n = on.size;
+  const allSteps = moreSteps().every(s => on.has('step:' + s.key));
+  /* 다시 그려도 판이 열린 채로 — 칸을 하나씩 켜는데 매번 닫히면 번거롭다 */
+  const open = !!document.querySelector('#exh-body details.exh-cols[open]');
+  const ck = (label, checked, fn) => `<label class="exh-cols-it"><input type="checkbox"${checked ? ' checked' : ''}
+    onchange="${fn}"> ${label}</label>`;
+  return `<details class="exh-cols"${open ? ' open' : ''}><summary class="btn bs">열 더 보기${n ? ` <span class="exh-cols-n">${n}</span>` : ''} ▾</summary>
+    <div class="exh-cols-menu">
+      <div class="exh-cols-t"><b>열 더 보기</b> <span>켜 둔 열은 다음에도 그대로</span></div>
+      ${ck('신청순', on.has('apply'), "toggleExhCol('apply')")}
+      ${ck('<b>진행 단계 12칸 한꺼번에</b>', allSteps, 'toggleExhAllSteps()')}
+      <div class="exh-cols-t"><span>단계 하나씩</span></div>
+      <div class="exh-cols-grid">${moreSteps().map(s => ck(escapeHtml(s.label.replace(/<br>/g, ' ')),
+        on.has('step:' + s.key), `toggleExhCol('step:${escAttr(s.key)}')`)).join('')}</div>
+    </div></details>`;
+}
+
+/* 진행 칸의 «다음: ○○» — 아직 안 끝난 첫 단계(해당 없는 단계는 건너뜀) */
+export function nextStepLabel(x){
+  const s = STEPS.find(st => !['done', 'na'].includes(cellState(x, st).state));
+  return s ? s.label.replace(/<br>/g, '') : '';
 }
 
 function renderChecklistTable(list, all){
@@ -623,47 +688,38 @@ function renderChecklistTable(list, all){
       </div></td>`;
   };
 
-
-  /* 내보내기는 exh-export.js 소관 — 순환 참조를 피해 window 경유로 부른다.
-     부스 현황과 같은 자리·같은 이름으로 둔다(화면마다 다른 곳에 있으면 찾는다). */
-  return `<div style="padding:0 16px 16px">
-    <div style="display:flex;gap:6px;margin:12px 0;align-items:center;flex-wrap:wrap">
-      ${list.length ? `<span style="margin-left:auto;flex:0 0 auto">
-        <button class="btn bs" id="exh-list-export-btn" onclick="exportChecklist()"
-          title="지금 보이는 ${list.length}곳의 진행현황을 엑셀로 받습니다">엑셀 다운로드</button>
-        <button class="btn bs" onclick="openExhBulkMail()" title="지금 보이는 기업 중 골라 같은 안내를 기업마다 한 통씩 보냅니다">✉ 여러 기업에 메일</button></span>` : ''}
-    </div>
-    <div class="tw"><table><thead><tr>
-      <th style="min-width:44px;text-align:right">신청순</th>
-      <th style="min-width:150px">기업</th>
-      <th style="min-width:88px">기업 담당자</th>
-      <th style="min-width:70px">진행률</th>
-      ${STEPS.map(s => `<th style="text-align:center;font-size:var(--fs-10);line-height:1.2">${s.label}</th>`).join('')}
-      <th style="text-align:center;min-width:50px">문의</th>
-      <th style="text-align:right;min-width:110px">입금/청구</th>
-    </tr></thead><tbody>
-    ${list.map(x => {
-      const p = progressOf(x);
-      const openN = openInquiriesFor(x.id).length;
-      const billed = billedAmount(x.id), paid = paidAmount(x.id);
-      const off = x.status === CANCELLED;
-      return `<tr style="cursor:pointer${off ? ';opacity:.5' : ''}" onclick="openExhDr('${escAttr(x.id)}')">
-        ${applyCell(x)}
-        <td><div style="display:flex;align-items:center;gap:5px">
-              <span style="font-weight:700;font-size:var(--fs-12)${off ? ';text-decoration:line-through' : ''}">${escapeHtml(exhNames(x).ko)}</span>${
-                exhNames(x).en ? `<span style="font-size:var(--fs-10_5);color:var(--i4);margin-left:4px">${escapeHtml(exhNames(x).en)}</span>` : ''}
+  const cols = exhListCols();
+  const TH = {
+    apply: '<th style="min-width:44px;text-align:right">신청순</th>',
+    name: '<th class="exh-c-name">기업</th>',
+    contact: '<th style="min-width:88px">기업 담당자</th>',
+    progress: '<th style="min-width:110px">진행</th>',
+    money: '<th style="text-align:right;min-width:110px">입금/청구</th>',
+    inq: '<th style="text-align:center;min-width:50px">문의</th>',
+  };
+  const head = (c) => c.step ? `<th style="text-align:center;font-size:var(--fs-10);line-height:1.2">${c.step.label}</th>` : TH[c.key];
+  const row = (x) => {
+    const p = progressOf(x);
+    const openN = openInquiriesFor(x.id).length;
+    const off = x.status === CANCELLED;
+    const nx = nextStepLabel(x);
+    const CELL = {
+      apply: () => applyCell(x),
+      name: () => `<td class="exh-c-name"><div class="exh-nm">
+              <span class="exh-nm-ko"${off ? ' style="text-decoration:line-through"' : ''} title="${escAttr(exhNames(x).ko)}">${escapeHtml(exhNames(x).ko)}</span>
               ${off ? '<span class="pill p-gray">참가 취소</span>' : ''}
               ${isBookOnly(x) ? `<span class="pill p-teal" title="${escapeHtml(bookOnlyTip(x))}">프로그램북만</span>` : ''}
               ${backBadge(x)}
               ${x.grade && x.grade !== 'Exhibitor' ? `<span class="pill ${gradeCls(x.grade)}">${escapeHtml(x.grade)}</span>` : ''}
             </div>
-            ${x.booth_no || x.booth_type || x.booth_qty || boothQtyInfo(x).differs ? `<div style="font-size:var(--fs-10);color:var(--i4)">${
+            ${exhNames(x).en ? `<div class="exh-nm-en" title="${escAttr(exhNames(x).en)}">${escapeHtml(exhNames(x).en)}</div>` : ''}
+            ${x.booth_no || x.booth_type || x.booth_qty || boothQtyInfo(x).differs ? `<div class="exh-nm-sub">${
               x.booth_no ? `부스 ${escapeHtml(x.booth_no)}` : '부스 미배정'}${
               x.booth_floor ? ` · ${escapeHtml(x.booth_floor)}층` : ''}${
               x.booth_type ? ` · ${escapeHtml(x.booth_type)}` : ''}${
               x.booth_qty ? ` · <b style="color:var(--i2)">${escapeHtml(x.booth_qty)}부스</b>` : ''}${(() => { const b = boothQtyInfo(x); return b.differs
-                ? ` <span class="pill p-amber" style="font-size:var(--fs-9)" title="${escapeHtml(x.booth_qty_note || '청구 부스 수가 실제와 달라요')}">청구 ${b.billed} / 실제 ${b.actual}</span>` : ''; })()}</div>` : ''}</td>
-        ${(() => {
+                ? ` <span class="pill p-amber" style="font-size:var(--fs-9)" title="${escapeHtml(x.booth_qty_note || '청구 부스 수가 실제와 달라요')}">청구 ${b.billed} / 실제 ${b.actual}</span>` : ''; })()}</div>` : ''}</td>`,
+      contact: () => (() => {
           const all = exhContacts(x);
           const p = all[0];
           const label = p ? (p.name || p.email || '-') : '-';
@@ -672,13 +728,11 @@ function renderChecklistTable(list, all){
             <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(label)}</div>
             ${p ? leftPill(p) : ''}
             ${all.length > 1 ? `<div style="font-size:var(--fs-9_5);color:var(--i5)">외 ${all.length - 1}명</div>` : ''}</td>`;
-        })()}
-        <td>${progressBar(p, p === 100 ? 'var(--g)' : 'var(--a)', '52px')}
-            <span style="font-size:var(--fs-10);color:var(--i4)">${p}%</span></td>
-        ${STEPS.map(s => cell(x, s)).join('')}
-        <td style="text-align:center" onclick="event.stopPropagation();openExhDr('${escAttr(x.id)}','logs')">
-          ${openN ? `<span class="pill p-amber">${openN}</span>` : '<span style="color:var(--i6)">·</span>'}</td>
-        ${(() => {
+        })(),
+      progress: () => `<td><div style="display:flex;align-items:center;gap:5px">${progressBar(p, p === 100 ? 'var(--g)' : 'var(--a)', '52px')}
+            <span style="font-size:var(--fs-10);color:var(--i4)">${p}%</span></div>
+            <div style="font-size:var(--fs-10);color:${nx ? 'var(--am)' : 'var(--g)'};white-space:nowrap">${nx ? '다음: ' + escapeHtml(nx) : '준비 완료'}</div></td>`,
+      money: () => (() => {
           const s = settleState(x);
           if(!s.billed) return '<td style="text-align:right;font-size:var(--fs-11);color:var(--i6)">-</td>';
           const col = (s.state==='paid'||s.state==='settled') ? 'var(--g)'
@@ -699,9 +753,29 @@ function renderChecklistTable(list, all){
             ${s.overdue && s.balance>0 ? `<div style="font-size:var(--fs-9_5);color:var(--am)">기한 ${daysSince(s.due)}일 지남</div>` : ''}
             ${two ? '<div title="인보이스는 원화로 받고 엑스렌탈은 해외 카드로 결제해 통화가 갈릴 수 있어요 — 정상입니다" style="font-size:var(--fs-9);color:var(--i5)">결제 수단이 달라요</div>' : ''}
           </td>`;
-        })()}
-      </tr>`;
-    }).join('')}
+        })(),
+      inq: () => `<td style="text-align:center" onclick="event.stopPropagation();openExhDr('${escAttr(x.id)}','logs')">
+          ${openN ? `<span class="pill p-amber">${openN}</span>` : '<span style="color:var(--i6)">·</span>'}</td>`,
+    };
+    return `<tr style="cursor:pointer${off ? ';opacity:.5' : ''}" onclick="openExhDr('${escAttr(x.id)}')">
+      ${cols.map(c => c.step ? cell(x, c.step) : CELL[c.key]()).join('')}
+    </tr>`;
+  };
+
+  /* 내보내기는 exh-export.js 소관 — 순환 참조를 피해 window 경유로 부른다.
+     부스 현황과 같은 자리·같은 이름으로 둔다(화면마다 다른 곳에 있으면 찾는다). */
+  return `<div style="padding:0 16px 16px">
+    <div style="display:flex;gap:6px;margin:12px 0;align-items:center;flex-wrap:wrap">
+      <span style="margin-left:auto;flex:0 0 auto;display:flex;gap:6px;align-items:center">
+        ${exhColsMenuHtml()}
+        ${list.length ? `<button class="btn bs" id="exh-list-export-btn" onclick="exportChecklist()"
+          title="지금 보이는 ${list.length}곳의 진행현황을 엑셀로 받습니다(화면에 안 보이는 열까지 전부)">엑셀 다운로드</button>
+        <button class="btn bs" onclick="openExhBulkMail()" title="지금 보이는 기업 중 골라 같은 안내를 기업마다 한 통씩 보냅니다">✉ 여러 기업에 메일</button>` : ''}</span>
+    </div>
+    <div class="tw"><table class="exh-list-tbl"><thead><tr>
+      ${cols.map(head).join('')}
+    </tr></thead><tbody>
+    ${list.map(row).join('')}
     </tbody></table></div>
     ${!list.length ? '<div class="empty" style="padding:30px;text-align:center;font-size:var(--fs-12);color:var(--i4)">조건에 맞는 기업이 없어요</div>' : ''}
   </div>`;
@@ -712,3 +786,5 @@ function renderChecklistTable(list, all){
 window.renderDashboard = renderDashboard;   // 탭(exh-tab.js)이 window로 부른다
 window.renderChecklistCards = renderChecklistCards;   // 탭(exh-tab.js)이 window로 부른다
 window.renderChecklistTable = renderChecklistTable;   // 탭(exh-tab.js)이 window로 부른다
+window.toggleExhCol = toggleExhCol;
+window.toggleExhAllSteps = toggleExhAllSteps;
