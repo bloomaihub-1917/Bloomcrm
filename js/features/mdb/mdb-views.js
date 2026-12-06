@@ -490,7 +490,8 @@ export function renderMDBMatrix(){
 }
 
 /* ── 카테고리/상태 필터 버튼 + CSV 내보내기 (원본 2188~2205행) ── */
-export function filterCat(cat,btn){setMdbCat(cat);document.querySelectorAll('#sbp-mdb .s-q .nr').forEach(b=>b.classList.remove('on'));if(btn)btn.classList.add('on');segCat(cat,null);}
+/* 역할 칸은 «필터 ▾» 판(.mdb-role-grp)으로 옮겼다(레이아웃 2단계) */
+export function filterCat(cat,btn){setMdbCat(cat);document.querySelectorAll('.mdb-role-grp .nr').forEach(b=>b.classList.remove('on'));if(btn)btn.classList.add('on');segCat(cat,null);}
 export function filterStat(s,btn){setMdbStat(mdbStat===s?null:s);document.querySelectorAll('#sbp-mdb .s-s .nr').forEach(b=>b.classList.remove('on'));if(mdbStat)btn.classList.add('on');renderMDB()}
 export function segCat(cat,btn){setMdbCat(cat);document.querySelectorAll('.mdb-seg-b').forEach(b=>b.classList.remove('on'));if(btn)btn.classList.add('on');renderMDB();}
 export function exportCSV(){

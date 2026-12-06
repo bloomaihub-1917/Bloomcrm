@@ -9,6 +9,7 @@
 ═══════════════════════════════════════════════════════════════ */
 
 import { debounce } from '../shared/chunked-list.js';
+import { ffGroup, setFilterChips } from '../shared/filter-fold.js';
 import { speakerMaterialsHtml } from './contact-speaker.js';
 import { contactMailsHtml } from './contact-mails.js';
 import {
@@ -367,23 +368,11 @@ export function buildMDBFilterBar(){
           new Set(SALES_TARGETS.filter(t => t.event_id === e.key).map(t => t.contact_id)).size)).join('')
     : '<span style="font-size:var(--fs-10);color:var(--i4)">아직 없어요 — 컨택에 넣으면 그 행사의 영업 DB가 돼요</span>';
 
-  el.innerHTML =
-    `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-       <span style="font-size:var(--fs-10);color:var(--i4);flex:none">행사</span>
-       <div class="seg" style="flex-wrap:wrap">${evChips}</div>
-     </div>
-     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-       <span style="font-size:var(--fs-10);color:var(--i4);flex:none">유형</span>
-       <div class="seg" style="flex-wrap:wrap">${typeChips}</div>
-     </div>
-     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-       <span style="font-size:var(--fs-10);color:var(--i4);flex:none">출처</span>
-       <div class="seg" style="flex-wrap:wrap">${originChips}</div>
-     </div>
-     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-       <span style="font-size:var(--fs-10);color:var(--i4);flex:none">영업 DB</span>
-       <div class="seg" style="flex-wrap:wrap">${salesChips}</div>
-     </div>`;
+  /* «필터 ▾» 판 안의 묶음으로 그린다(레이아웃 2단계) — 칩·onclick·숫자는 전과 같다 */
+  el.innerHTML = ffGroup('행사', `<div class="seg">${evChips}</div>`)
+    + ffGroup('유형', `<div class="seg">${typeChips}</div>`)
+    + ffGroup('출처', `<div class="seg">${originChips}</div>`)
+    + ffGroup('영업 DB', salesEvs.length ? `<div class="seg">${salesChips}</div>` : salesChips);
 }
 
 /* ══════════════════════════════════════════
@@ -908,6 +897,7 @@ export function renderMDB(){
   window.renderPrepChip?.();     // 행사 준비 D-n(modules/event-prep.js)
   renderMdbAiBar();
   buildMDBFilterBar();
+  renderMdbFfChips();
   /* 행사 목록도 여기서 다시 그린다 — 분야를 바꾸면 그 안의 인원으로 세어야
      하는데, 지금까지는 행사를 고를 때만 그려서 숫자가 옛것으로 남아 있었다. */
   buildMDBEvList();
@@ -1086,6 +1076,35 @@ function renderOrgOnly(){
       </div>`).join('') || '<div style="padding:8px 0;font-size:var(--fs-12);color:var(--i4)">검색어에 맞는 기업이 없어요</div>'}</div>`;
 }
 window.toggleMdbOrgOnly = () => { mdbUi.mdbShowOrgOnly = !mdbUi.mdbShowOrgOnly; renderMDB(); };
+
+/* ── 고른 필터 칩 (레이아웃 2단계) ──
+   필터는 «필터 ▾» 판과 사이드(분야·국가·태그·상태)에 있다. 판을 닫아도, 사이드를 접어도 지금 무엇으로
+   걸러져 있는지가 목록 바로 위에 보여야 한다. 칩 ✕는 원래 그 칸의 함수로 푼다 — 거르는 조건은 그대로 */
+const MDB_STAT_LABEL = { verified: '검증됨', pending: '확인 중', new: '신규' };
+function renderMdbFfChips(){
+  const chips = [];
+  if(mdbUi.mdbAi) chips.push({ label: '✨ ' + (mdbUi.mdbAi.plan?.explain || mdbUi.mdbAi.q), title: mdbUi.mdbAi.q + ' — 눌러서 질문 지우기', clear: () => clearMdbAi() });
+  if(mdbEvFilter) chips.push({ label: '행사: ' + evShort(mdbEvFilter), clear: () => setMDBEv(null) });
+  if(mdbTypeFilter) chips.push({ label: '유형: ' + (PART_TYPES.find(t => t.key === mdbTypeFilter)?.label || mdbTypeFilter), clear: () => setMDBType(null) });
+  if(mdbUi.mdbOrigin) chips.push({ label: '출처: ' + (CONTACT_ORIGINS.find(o => o.key === mdbUi.mdbOrigin)?.label || '미정'), clear: () => setMDBOrigin(null) });
+  if(mdbUi.mdbSalesEv) chips.push({ label: '영업 DB: ' + evShort(mdbUi.mdbSalesEv), clear: () => setMDBSalesEv(null) });
+  if(mdbCat !== 'all') chips.push({
+    label: isRoleFilter(mdbCat) ? (mdbCat === NO_ROLE ? '참여 기록 없음' : '역할: ' + mdbCat) : '태그: ' + (TAGS.find(t => t.key === mdbCat)?.label || mdbCat),
+    clear: () => window.filterCat('all', null) });
+  if(mdbStat) chips.push({ label: '상태: ' + (MDB_STAT_LABEL[mdbStat] || mdbStat), clear: () => window.filterStat(mdbStat, null) });
+  if(mdbDomainFilter) chips.push({ label: '분야: ' + domainName(mdbDomainFilter), clear: () => setMDBDomain(null) });
+  if(mdbUi.mdbRegion){
+    const r = mdbUi.mdbRegion;
+    chips.push({ label: '지역: ' + ({ home: '국내', abroad: '해외', unknown: '국가 미상' }[r] || r.slice(2)), clear: () => setMDBRegion(null) });
+  }
+  if(mdbUi.mdbCtryOnly) chips.push({ label: '국가 확인만', clear: () => window.toggleMdbCtry() });
+  if(mdbUi.mdbShowLeft && !mdbEvFilter) chips.push({ label: '퇴사 함께 보기', clear: () => window.toggleMdbLeft() });
+  if(mdbUi.mdbShowWalkIn) chips.push({ label: '현장 등록 함께 보기', clear: () => window.toggleMdbWalkIn() });
+  if(mdbUi.mdbShowOrgOnly && !mdbEvFilter) chips.push({ label: '담당자 없는 기업 함께 보기', clear: () => window.toggleMdbOrgOnly() });
+  setFilterChips('mdb', chips);
+  /* 판 «역할»의 «전체» — 칩 ✕로 풀면 누른 단추가 없어 켜짐 표시가 안 옮겨 간다 */
+  document.getElementById('mdb-role-all')?.classList.toggle('on', mdbCat === 'all');
+}
 
 /* 원본 1844~1876행 */
 export function updateMDBBadges(pairs){

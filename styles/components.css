@@ -1113,3 +1113,44 @@ tr.row-sel{background:var(--ad)}
 .gp-sum{display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;font-size:var(--fs-12)}
 .gp-it{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .gp-it .gs-bar{margin-right:0}
+
+/* ── 필터 접기(레이아웃 2단계, 12-06 · js/shared/filter-fold.js) ──
+   화면마다 필터가 네 줄(DB 254px·휴대폰 388px)·칩 네 줄(행사 참가자)·진행 칩 한 줄(연사·전시)·사이드와 본문 두 벌(활동 로그)로
+   제각각이었다. 한 모양으로: [필터 ▾ n] [고른 필터 ✕]… — 판(.ff-panel) 안에는 화면이 그리던 필터 칸을 그대로 옮긴다.
+   데스크톱은 단추 아래로 펼치는 판, 휴대폰(768px 이하)은 아래 탭 위로 올라오는 시트. 여백·색은 토큰만 쓴다 */
+.ff-bar{position:relative;flex-wrap:wrap}
+.ff-btn{gap:4px;white-space:nowrap;flex:none}
+.ff-btn.on{border-color:var(--a);color:var(--a)}
+.ff-btn .ff-n:empty{display:none}
+.ff-btn .ff-n{min-width:16px;padding:0 5px;border-radius:var(--rd-pill);background:var(--a);color:var(--on);font-size:var(--fs-10);font-weight:700;line-height:16px;text-align:center}
+.ff-caret{font-size:var(--fs-9);color:var(--i4)}
+.ff-chips{display:contents}
+.ff-chip{display:inline-flex;align-items:center;gap:5px;max-width:260px;padding:3px 8px;border:1px solid var(--al);border-radius:var(--rd-pill);background:var(--ad);color:var(--ink2);font-size:var(--fs-11);font-weight:600;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+.ff-chip:hover{border-color:var(--a)}
+.ff-x{font-size:var(--fs-10);color:var(--i4)}
+.ff-clear-all{border:0;background:none;color:var(--i4);font-size:var(--fs-11);cursor:pointer;text-decoration:underline;padding:2px 4px;flex:none;white-space:nowrap}
+.ff-panel{position:absolute;top:calc(100% + 4px);left:var(--pad-x);z-index:60;width:min(780px,calc(100% - var(--pad-x) * 2));max-height:min(72vh,620px);overflow:auto;
+  background:var(--W);border:1px solid var(--i6);border-radius:var(--r);box-shadow:var(--shl);padding:4px var(--pad-x) var(--gap-sec)}
+.ff-panel[hidden]{display:none}
+.ff-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--i7);font-size:var(--fs-12)}
+.ff-grp{display:flex;gap:10px;align-items:flex-start;padding:var(--gap-sec) 0 0}
+.ff-lbl{flex:0 0 72px;padding-top:5px;font-size:var(--fs-10_5);font-weight:700;color:var(--i4);white-space:nowrap}
+.ff-body{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ff-body .seg{flex-wrap:wrap;flex-shrink:1;min-width:0;max-width:100%}
+.ff-body>.db-bar{display:contents}
+/* 판 안으로 옮긴 사이드 칸(nr·ev-chip)은 칩처럼 옆으로 늘어놓는다 */
+.ff-body .nr{width:auto;flex:none;padding:4px 8px;border:1px solid var(--i6);background:var(--W)}
+.ff-body .nr.on{border-color:var(--a)}
+@media(max-width:768px){
+  .ff-bar{overflow:visible !important}
+  .ff-panel{position:fixed;left:0;right:0;top:auto;bottom:calc(var(--mob-nav-h) + env(safe-area-inset-bottom,0px));width:auto;
+    max-height:calc(100dvh - var(--mob-nav-h) - 6rem);z-index:150;border-radius:var(--rd-14) var(--rd-14) 0 0;border-bottom:0}
+  .ff-head{position:sticky;top:-4px;background:var(--W);z-index:1}
+  .ff-grp{flex-direction:column;gap:4px}
+  .ff-lbl{flex:none;padding-top:0}
+  .ff-body .seg{flex-wrap:wrap !important;overflow:visible !important}
+  .ff-chip{max-width:200px}
+  body.ff-sheet-open::after{content:'';position:fixed;inset:0;background:rgba(0,0,0,.22);z-index:149}
+}
+/* 사이드와 본문에 같은 필터가 두 벌 있던 칸 — 본문(필터 판) 하나만 둔다. 함수·id는 그대로라 숨김만 */
+.ff-dup-hidden{display:none !important}
