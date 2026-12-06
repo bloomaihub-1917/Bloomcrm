@@ -60,25 +60,28 @@ export function gridData(evKey){
   return { rounds, rows };
 }
 
-/* ── 진행률은 TM·DM 따로 (12-06 오너 «진행율에 TM이랑 DM은 별도로») ──
-   명단 한 줄(round_members)은 그 차수의 채널(contact_rounds.channel)로 TM 줄·DM 줄로 나눈다.
-     TM 진행률 = TM 차수 줄 중 TM 기록(전화)이 하나라도 있는 줄 / TM 차수 줄
-     DM 진행률 = DM 차수 줄 중 DM 기록(메일)이 하나라도 있는 줄 / DM 차수 줄
+/* ── 진행률은 TM·DM 따로 (12-06 오너 «진행율에 TM이랑 DM은 별도로»,
+   기준은 «TM 차수나 DM 차수나 컨택하는 건 차이 없다, DM 보내고 TM 하는 건 당연») ──
+   차수 채널로 나누지 않고 기록 채널로 센다. 분모는 둘 다 전체 명단 줄(round_members).
+     TM 진행률 = 전체 줄 중 TM 기록(전화)이 하나라도 있는 줄 / 전체 줄
+     DM 진행률 = 전체 줄 중 DM 기록(메일)이 하나라도 있는 줄 / 전체 줄
+   한 줄이 둘 다 잡힐 수 있다(메일 보내고 전화한 곳). TM 차수에서 보낸 메일도 DM에 든다.
    기록 채널 = contact_attempts.channel(비면 차수 channel). 'DM'이 아니면 TM으로 본다(문자 포함 — 이 파일의 주간·오늘 TM·DM 나눔과 같다).
-   TM 차수에서 보낸 메일(✉ 메일 보내기·«전화 안 닿는 곳 메일로»)은 DM 진행률에 넣지 않는다 — DM 차수 명단만 DM 대상.
+   tmN·dmN은 늘 같은 값(전체 줄)이지만 칸마다 짝을 맞추려고 둘 다 둔다.
    «연락한 곳(touched)»·«전체 수»·반응별·목표 달성 숫자는 그대로 둔다(진행률만 나눔) */
 const isDmCh = (ch) => String(ch || 'TM').toUpperCase() === 'DM';
 const attIsDm = (a, r) => isDmCh(a.channel || r?.channel);
 function addProg(p, c, r){
-  if(isDmCh(r?.channel)){ p.dmN++; if(c.atts.some(a => attIsDm(a, r))) p.dmT++; }
-  else { p.tmN++; if(c.atts.some(a => !attIsDm(a, r))) p.tmT++; }
+  p.tmN++; p.dmN++;
+  if(c.atts.some(a => !attIsDm(a, r))) p.tmT++;
+  if(c.atts.some(a => attIsDm(a, r))) p.dmT++;
 }
 const PROG_KEYS = ['tmT', 'tmN', 'dmT', 'dmN'];
 /* 진행률 숫자 — 대상이 없으면 null(화면 «-», 엑셀 빈칸) */
 const progOf = (t, n) => n ? t / n : null;
 const pctOf = (t, n) => n ? Math.round(t / n * 100) : 0;
 
-/* 차수 하나의 숫자 — 명단·연락한 곳·최근 반응별·목표 (+ 그 차수 채널의 진행 tmT/tmN · dmT/dmN) */
+/* 차수 하나의 숫자 — 명단·연락한 곳·최근 반응별·목표 (+ 진행 tmT/tmN · dmT/dmN) */
 export function roundStats(r, rows){
   const st = { members: 0, touched: 0, goal: 0, attempts: 0, tmT: 0, tmN: 0, dmT: 0, dmN: 0 };
   BUCKETS.forEach(b => { st[b] = 0; });
@@ -93,8 +96,6 @@ export function roundStats(r, rows){
   });
   return st;
 }
-/* 차수 한 줄의 진행률 — 그 차수 채널 쪽(TM 차수면 TM, DM 차수면 DM) */
-const roundProg = (r, s) => isDmCh(r.channel) ? [s.dmT, s.dmN] : [s.tmT, s.tmN];
 
 /* ══════════════════════════════════════════
    화면
@@ -175,30 +176,30 @@ export function renderGrid(){
     </table></div>`;
 }
 
-/* 행사 전체 진행률 한 줄 — TM 차수 줄끼리, DM 차수 줄끼리 따로 (파트별·행사 전체 보기 위) */
+/* 행사 전체 진행률 한 줄 — 전체 명단 줄 중 전화한 줄 · 메일 보낸 줄 (파트별·행사 전체 보기 위) */
 function progLine(allStats){
   const p = { tmT: 0, tmN: 0, dmT: 0, dmN: 0 };
   allStats.forEach(({ s }) => PROG_KEYS.forEach(k => { p[k] += s[k]; }));
   const one = (label, verb, t, n) => n
-    ? `<span class="gp-it"><b>${label} 진행률</b><span class="gs-bar"><i style="width:${pctOf(t, n)}%"></i></span><b>${pctOf(t, n)}%</b><span class="gs-sub">${label} 차수 ${n}곳 중 ${t}곳 ${verb}</span></span>`
-    : `<span class="gp-it"><b>${label} 진행률</b><span class="gs-sub">${label} 차수 없음</span></span>`;
+    ? `<span class="gp-it"><b>${label} 진행률</b><span class="gs-bar"><i style="width:${pctOf(t, n)}%"></i></span><b>${pctOf(t, n)}%</b><span class="gs-sub">전체 ${n}곳 중 ${t}곳 ${verb}</span></span>`
+    : `<span class="gp-it"><b>${label} 진행률</b><span class="gs-sub">명단 없음</span></span>`;
   return `<div class="sec gp-sum"><span class="gs-sub">행사 전체</span>${one('TM', '전화함', p.tmT, p.tmN)}${one('DM', '메일 보냄', p.dmT, p.dmN)}</div>`;
 }
 
-/* 파트별 한눈에 — 차수마다 명단·연락·진행률·목표, 누르면 그 파트로. 진행률은 그 차수 채널 기록만(TM 차수=전화, DM 차수=메일) */
+/* 파트별 한눈에 — 차수마다 명단·연락·진행률·목표, 누르면 그 파트로. 진행률은 TM(전화한 줄)·DM(메일 보낸 줄) 두 칸, 분모는 그 차수 명단 */
 function partStrip(allStats, curId){
   const cell = 'padding:5px 8px;border-bottom:1px solid var(--i7);font-size:var(--fs-11);white-space:nowrap';
-  return `<div class="sec" style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;min-width:640px">
-    <thead><tr style="background:var(--i8);color:var(--i3)">${['파트(차수)', '명단', '연락함', '진행률', '관심 상', '관심 중·하', '부정', '미연결', '목표 달성']
+  return `<div class="sec" style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;min-width:720px">
+    <thead><tr style="background:var(--i8);color:var(--i3)">${['파트(차수)', '명단', '연락함', 'TM 진행률', 'DM 진행률', '관심 상', '관심 중·하', '부정', '미연결', '목표 달성']
       .map((h, i) => `<th style="${cell};text-align:${i ? 'right' : 'left'};font-weight:600">${h}</th>`).join('')}</tr></thead>
     <tbody>${allStats.map(({ r, s }) => {
-      const pct = pctOf(...roundProg(r, s));
+      const bar = (t, ch, verb) => `<td style="${cell};text-align:right" title="${ch} 진행률 — 명단 ${s.members}곳 중 ${t}곳 ${verb}"><span style="display:inline-block;width:50px;height:6px;background:var(--i7);border-radius:3px;vertical-align:middle;margin-right:4px"><span style="display:block;height:6px;width:${pctOf(t, s.members)}%;background:var(--a);border-radius:3px"></span></span>${pctOf(t, s.members)}%</td>`;
       const on = r.id === curId;
       return `<tr onclick="pickRound('${escAttr(r.id)}')" style="cursor:pointer;${on ? 'background:var(--ad);font-weight:700;color:var(--a)' : ''}">
         <td style="${cell}">${escapeHtml(r.channel || 'TM')} · ${escapeHtml(r.name)}</td>
         <td style="${cell};text-align:right">${s.members}</td>
         <td style="${cell};text-align:right">${s.touched}</td>
-        <td style="${cell};text-align:right" title="${isDmCh(r.channel) ? 'DM 진행률 — 메일 보낸 곳' : 'TM 진행률 — 전화한 곳'} ${roundProg(r, s).join('/')}"><span style="display:inline-block;width:50px;height:6px;background:var(--i7);border-radius:3px;vertical-align:middle;margin-right:4px"><span style="display:block;height:6px;width:${pct}%;background:var(--a);border-radius:3px"></span></span>${pct}%</td>
+        ${bar(s.tmT, 'TM', '전화함')}${bar(s.dmT, 'DM', '메일 보냄')}
         ${['관심 상', '관심 중·하', '부정', '미연결'].map(b => `<td style="${cell};text-align:right;color:${s[b] ? 'var(--a)' : 'var(--i5)'}${s[b] ? ';text-decoration:underline' : ''}${on && gB === b ? ';background:var(--a);color:#fff' : ''}"
           ${s[b] ? `onclick="event.stopPropagation();pickRound('${escAttr(r.id)}');setGridB('${escAttr(b)}',undefined,'${escAttr(r.id)}')" title="${escapeHtml(b)}인 곳만 보기"` : ''}>${s[b] || '·'}</td>`).join('')}
         <td style="${cell};text-align:right;color:var(--g);font-weight:600">${s.goal}</td></tr>`;
@@ -349,7 +350,7 @@ function excelCells(c, r){
   return { dm1: md(dm[0]), dm2: md(dm[1]), tm1: md(tm[0]), tm2: md(tm[1]), tm3: md(tm[2]), tmN: tm.length,
     b: a0 ? BUCKET[a0.reaction] : '', goal: c.m.goal_at || '', note: (c.atts.find(a => a.note && !isMailLine(a, r)) || {}).note || '' };
 }
-/* «연락 x/y곳» 옆에 붙이는 TM·DM 진행 — « (TM 전화 a/b · DM 메일 c/d)», 대상 없는 채널은 뺀다 */
+/* «연락 x/y곳» 옆에 붙이는 TM·DM 진행 — « (TM 전화 a/b · DM 메일 c/b)», b는 둘 다 전체 줄 */
 const progText = (s) => {
   const t = [s.tmN ? `TM 전화 ${s.tmT}/${s.tmN}` : '', s.dmN ? `DM 메일 ${s.dmT}/${s.dmN}` : ''].filter(Boolean);
   return t.length ? ` (${t.join(' · ')})` : '';
@@ -363,8 +364,8 @@ function renderStaffGrid(el, cur, data){
   const n = (v) => v ? v : '<span style="color:var(--i5)">-</span>';
   const pct = pctOf;
   const sl = (d) => d.slice(5).replace('-', '/');
-  /* 진행률 칸 — TM·DM 따로. 그 채널 차수가 없으면 «-» */
-  const pt = (a, b, ch, verb) => `<td class="g-prog" style="${td};text-align:right" title="${b ? `${ch} 차수 ${b}곳 중 ${a}곳 ${verb} 곳` : `${ch} 차수 없음`}">${b ? pct(a, b) + '%' : n(0)}</td>`;
+  /* 진행률 칸 — TM·DM 따로, 분모는 전체 명단 줄. 명단이 없으면 «-» */
+  const pt = (a, b, ch, verb) => `<td class="g-prog" style="${td};text-align:right" title="${b ? `전체 ${b}곳 중 ${a}곳 ${verb} 곳` : '명단 없음'}">${b ? pct(a, b) + '%' : n(0)}</td>`;
   /* 요약 — 엑셀 «요약» 위쪽 표와 같은 열·숫자·열 묶음 색(g-week 주간누적 파랑 · g-dtm 오늘 TM 초록 · g-ddm 오늘 DM 청록 · g-tot 총계 노랑 · g-prog 진행 주황, tokens.css --sc-*) */
   const thS = th.replace('position:sticky;top:0;background:var(--i8);z-index:1;', '');
   const gth = (g, attrs, html) => `<th class="g-${g}" style="${thS}" ${attrs}>${html}</th>`;
@@ -400,8 +401,8 @@ function renderStaffGrid(el, cur, data){
     .forEach(x => { if(!spBy.has(x.owner)) spBy.set(x.owner, []); spBy.get(x.owner).push(x); });
   /* 비교 요약 진행률 칸 — 막대 + % + 한 곳 수/대상 수, TM·DM 따로 */
   const cp = (a, b, ch, verb) => b
-    ? `<td class="g-prog" style="${td};text-align:center" title="${ch} 차수 ${b}곳 중 ${a}곳 ${verb} 곳"><span class="gs-bar"><i style="width:${pct(a, b)}%"></i></span>${pct(a, b)}% <span class="gs-sub">${a}/${b}</span></td>`
-    : `<td class="g-prog" style="${td};text-align:center" title="${ch} 차수 없음">${n(0)}</td>`;
+    ? `<td class="g-prog" style="${td};text-align:center" title="${ch} — 전체 ${b}곳 중 ${a}곳 ${verb} 곳"><span class="gs-bar"><i style="width:${pct(a, b)}%"></i></span>${pct(a, b)}% <span class="gs-sub">${a}/${b}</span></td>`
+    : `<td class="g-prog" style="${td};text-align:center" title="명단 없음">${n(0)}</td>`;
   const cmpRow = (g) => {
     const sp = spBy.get(g.owner) || [], open = gSp.has(g.owner), s = g.s;
     const t = (gr, html, x = '') => `<td class="g-${gr}" style="${td};text-align:center;${x}">${html}</td>`;
@@ -722,7 +723,7 @@ function writeStaffSummary(ws, y0, { shown, today, mon, dayLabel }){
   let y = y0 + 2;
   const put = (label, s, kind) => {
     const xr = ws.getRow(y++);
-    /* 진행률 TM·DM 따로 — 그 채널 차수가 없으면 빈칸 */
+    /* 진행률 TM·DM 따로(분모 = 전체 줄) — 명단이 없으면 빈칸 */
     const pv = (t, n) => { const v = progOf(t, n); return v === null ? '' : v; };
     xr.values = [label, s.week, s.weekDm, s.day, ...SUM_B.map(b => s['d' + b]), s.dayDm, ...SUM_B.map(b => s[b]), s.touched, s.total, pv(s.tmT, s.tmN), pv(s.dmT, s.dmN), s.goal];
     COLS.forEach(([g], i) => {
@@ -900,16 +901,16 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
 
   /* ── 차수별 합계 ── 보고 첫 장에 붙여 넣는 숫자 */
   const ss = wb.addWorksheet('차수별 합계');
-  const SH = ['차수', '채널', '기간', '목표', '명단', '연락한 곳', '기록 수', ...BUCKETS, '목표 달성', '진행률'];
+  const SH = ['차수', '채널', '기간', '목표', '명단', '연락한 곳', '기록 수', ...BUCKETS, '목표 달성', 'TM 진행률', 'DM 진행률'];
   SH.forEach((h, i) => headCell(ss.getCell(1, i + 1), C_HEAD, h));
-  [24, 6, 22, 12, 7, 9, 8, 6, 6, 6, 7, 6, 9, 8].forEach((w, i) => { ss.getColumn(i + 1).width = w; });
+  [24, 6, 22, 12, 7, 9, 8, 6, 6, 6, 7, 6, 9, 9, 9].forEach((w, i) => { ss.getColumn(i + 1).width = w; });
   rounds.forEach((r, i) => {
     const s = roundStats(r, rows);
     const xr = ss.getRow(2 + i);
     xr.values = [r.name, r.channel || 'TM', [r.date_from, r.date_to].filter(Boolean).join(' ~ '), r.goal || '',
-      s.members, s.touched, s.attempts, ...BUCKETS.map(b => s[b]), s.goal, progOf(...roundProg(r, s)) ?? 0];   // 진행률 = 그 차수 채널 기록만
+      s.members, s.touched, s.attempts, ...BUCKETS.map(b => s[b]), s.goal, progOf(s.tmT, s.tmN) ?? 0, progOf(s.dmT, s.dmN) ?? 0];   // 진행률 TM·DM = 그 차수 명단 중 전화한 줄·메일 보낸 줄
     xr.eachCell({ includeEmpty: true }, (cell) => { cell.font = FONT; cell.border = { top: BORDER, left: BORDER, bottom: BORDER, right: BORDER }; });
-    xr.getCell(SH.length).numFmt = '0%';
+    xr.getCell(SH.length - 1).numFmt = '0%'; xr.getCell(SH.length).numFmt = '0%';
   });
 
   /* ── 기록 ── TM 통화 중 관심·부정 같은 의미 있는 기록 한 줄씩. 뺄 줄: DM·메일 줄(isMailLine) + 부재중·번호 오류(SIMPLE_REACTIONS).
