@@ -1161,6 +1161,8 @@ tr.row-sel{background:var(--ad)}
    보기 10개를 5개 + 더보기로, 첫 화면은 기업리스트. 더보기·열 더 보기 판은 <details>라 단추 아래로 펼친다 */
 .exh-vtabs{overflow:visible !important;position:relative;z-index:5}
 .exh-vtabs .seg{flex-wrap:nowrap}
+/* PC 펼치기(12-06) — 줄에 안 들어가는 것만 «더보기»로 접는다(shared/overflow-more.js가 폭을 재서 붙이는 표시) */
+.ovf-off{display:none !important}
 .exh-more{position:relative}
 .exh-more>summary{list-style:none;display:block;white-space:nowrap}
 .exh-more>summary::-webkit-details-marker{display:none}

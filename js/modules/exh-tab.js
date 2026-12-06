@@ -14,6 +14,7 @@
 
 import { unent } from './audit-describe.js';
 import { ffButtonHtml, ffChipsHtml, ffPanelHtml, ffGroup } from '../shared/filter-fold.js';
+import { fitOverflow } from '../shared/overflow-more.js';
 import {
   EXHIBITORS, EXH_ITEMS, EXH_INVOICES, EXH_TAX, EXH_PAYMENTS, EXH_LOGS, EXH_CFG,
   exhEvent, setExhEvent,
@@ -867,12 +868,15 @@ export function renderExh(){
   const VIEWS_MORE = [['graphic','그래픽 현황'], ['book','프로그램북'], ['floor','배치도'], ['onsite','현장 처리'], ['watch','파일 감시']];
   const curView = exhUi.exhView === 'base' ? 'graphic' : exhUi.exhView;
   const moreOn = VIEWS_MORE.find(([k]) => k === curView);
-  const seg = `<div class="db-bar vtabs exh-vtabs">
-    <div class="seg">
+  /* PC 펼치기(12-06): 더보기 다섯도 줄에 그려 두고, 한 줄에 안 들어갈 때만 끝에서부터 «더보기 ▾»로 접는다
+     (shared/overflow-more.js가 그린 뒤 폭을 잰다 — 고정 중단점 없음). 단추 글자는 지금 보기가 접혔을 때만 그 이름 */
+  const seg = `<div class="db-bar vtabs exh-vtabs" id="exh-vtabs">
+    <div class="seg" data-ovf-row>
       ${VIEWS_MAIN.map(([k, l]) => `<button class="seg-b${curView === k ? ' on' : ''}" onclick="setExhView('${k}')">${l}</button>`).join('')}
-      <details class="exh-more"><summary class="seg-b${moreOn ? ' on' : ''}">${moreOn ? moreOn[1] : '더보기'} ▾</summary>
+      ${VIEWS_MORE.map(([k, l]) => `<button class="seg-b${curView === k ? ' on' : ''}" data-ovf="${k}" onclick="setExhView('${k}')">${l}</button>`).join('')}
+      <details class="exh-more" data-ovf-more><summary class="seg-b${moreOn ? ' on' : ''}">${moreOn ? moreOn[1] : '더보기'} ▾</summary>
         <div class="exh-more-menu">${VIEWS_MORE.map(([k, l]) =>
-          `<button class="exh-more-it${curView === k ? ' on' : ''}" onclick="setExhView('${k}')">${l}</button>`).join('')}</div></details>
+          `<button class="exh-more-it${curView === k ? ' on' : ''}" data-ovf-menu="${k}" onclick="setExhView('${k}')">${l}</button>`).join('')}</div></details>
     </div></div>`;
 
   /* 검색은 목록을 거르는 일인데, 대시보드와 파일 감시에는 거를 목록이 없다.
@@ -905,6 +909,14 @@ export function renderExh(){
     ? exhFilterChipsHtml(searchOverride || exhUi.exhView === 'list') : '';
   el.innerHTML = seg + chips + banner
     + (exhLocked() ? `<div class="ro">${bodyHtml}</div>` : bodyHtml);
+  const vtabs = document.getElementById('exh-vtabs');
+  fitOverflow(vtabs?.querySelector('[data-ovf-row]'), { box: vtabs, onFit: (hid) => {
+    const sum = vtabs.querySelector('.exh-more > summary');
+    if(!sum) return;
+    const folded = moreOn && hid.has(moreOn[0]);
+    sum.classList.toggle('on', !!folded);
+    sum.textContent = `${folded ? moreOn[1] : '더보기'} ▾`;
+  } });
 }
 
 /* 기업리스트 머리(안 A) — 숫자 한 줄 + 미답변 문의 띠.
