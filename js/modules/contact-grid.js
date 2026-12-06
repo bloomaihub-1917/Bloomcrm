@@ -374,7 +374,7 @@ function renderStaffGrid(el, cur, data){
     return head + `<tr class="gs-spr"><td colspan="10"><div class="gs-splist">${items}</div></td></tr>`;
   };
   const cmp = `<div class="sec" style="overflow-x:auto">
-    <div class="gs-hd"><b>담당자 비교 요약</b><span class="gs-sub">${list.length}명 · 특이사항 = 메모가 있거나 · 관심 상/부정 반응이 있거나 · 주의 표시가 있는 기업 (DM·메일 줄 제외)</span>
+    <div class="gs-hd"><b>담당자 비교 요약</b><span class="gs-sub">${list.length}명 · 특이사항 = 메모가 있거나 · 관심 상 반응이 있거나 · 주의 표시가 있는 기업 (부정 반응·부정 메모, DM·메일 줄 제외)</span>
       <span class="gs-btns"><button class="btn bs" onclick="toggleGridSpecial('*all')">특이사항 모두 펼치기</button><button class="btn bs" onclick="toggleGridSpecial('*none')">모두 접기</button></span></div>
     <table class="gs-t gs-cmp" style="border-collapse:collapse;width:100%;min-width:760px">
     <thead><tr>${gth('name', 'rowspan="2"', '담당자')}${gth('week', 'colspan="2"', `주간누적 <span style="font-weight:400">${sl(mon)}~</span>`)}${gth('dtm', 'rowspan="2"', `오늘 ${sl(today)}<br>TM`)}${gth('ddm', 'rowspan="2"', `오늘 ${sl(today)}<br>DM`)}
@@ -572,14 +572,18 @@ export function followUpLine(c, r){
   if(a) parts.push(`마지막 ${REACTIONS[a.reaction]?.label || a.reaction}`);
   return parts.join(' · ');
 }
-/* 특이사항 — 메모가 있거나, 관심 상·부정 반응이 있거나, 주의(caution)가 적힌 곳. DM·메일 줄은 보지 않는다 */
+/* 특이사항 — 메모가 있거나, 관심 상 반응이 있거나, 주의(caution)가 적힌 곳. DM·메일 줄은 보지 않는다.
+   12-06 오너: «부정은 특이사항이 아니다» — 부정 반응과 부정 기록에 단 메모는 사유로도, 문구로도 쓰지 않는다.
+   그래서 부정 반응·부정 메모뿐인 곳은 목록에서 빠지고, 주의·관심 상·다른 메모가 함께 있으면 그것만 남는다.
+   부정 메모 = 반응이 부정(BUCKET '부정')인 기록의 메모. 메모 글자(«관심 없음» 등)로는 가르지 않는다.
+   끝냄 사유(closed_reason)는 원래 특이사항 판정에 쓰지 않는다 — 부정으로 끝난 곳도 위 기준만 따른다.
+   숫자 칸(관심·부정 수, TM·DM 건수)과 저장된 기록은 그대로 */
+const isNegLine = (a) => BUCKET[a.reaction] === '부정';
 export function specialNotes(c){
   const out = [];
-  const tm = c.atts.filter(a => !isMailLine(a));
+  const tm = c.atts.filter(a => !isMailLine(a) && !isNegLine(a));
   if(c.m.caution) out.push(`주의: ${c.m.caution}`);
-  const buckets = new Set(tm.map(a => BUCKET[a.reaction]));
-  if(buckets.has('관심 상')) out.push('관심 상 반응');
-  if(buckets.has('부정')) out.push('부정 반응');
+  if(tm.some(a => BUCKET[a.reaction] === '관심 상')) out.push('관심 상 반응');
   tm.filter(a => a.note).slice(0, 3).reverse().forEach(a => out.push(`${mdOf(a.at)} ${a.note}`));
   return out;
 }
@@ -743,7 +747,7 @@ function addSummarySheet(wb, { rounds, rows, title, stamp, asOf }){
   const scoped = asOf ? onlyDay(rows, asOf) : rows;
   const specials = specialList(scoped);
   y += 1;
-  ws.getCell(y, 1).value = `특이사항 있는 기업 ${specials.length}곳 — 메모가 있거나 · 관심 상/부정 반응이 있거나 · 주의 표시가 있는 곳 (DM·메일 줄은 제외)`;
+  ws.getCell(y, 1).value = `특이사항 있는 기업 ${specials.length}곳 — 메모가 있거나 · 관심 상 반응이 있거나 · 주의 표시가 있는 곳 (부정 반응·부정 메모, DM·메일 줄은 제외)`;
   ws.getCell(y, 1).font = { ...FONT, bold: true };
   y += 1;
   /* 위 표의 좁은 열을 합쳐 쓴다 — 차수 · 담당 · 기업 · 담당자 · 연락처 · 이메일 · 진행 상황 · 특이사항 */
