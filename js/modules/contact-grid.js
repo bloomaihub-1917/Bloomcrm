@@ -83,12 +83,14 @@ export function renderGrid(){
   if(!el) return;
   const cur = roundById(currentRoundId());
   if(!cur){
+    el.classList.remove('g-staff');
     el.innerHTML = `<div class="empty" style="height:auto;padding:60px 20px"><p style="font-size:var(--fs-12)">왼쪽에서 차수를 고르거나 새로 만드세요</p>
       <button class="btn bp bs" onclick="openRoundEditor()">차수 만들기</button></div>`;
     return;
   }
   const data = gridData(cur.event_id);
   fillExportOwners();
+  el.classList.toggle('g-staff', gScope === 'staff');   // 휴대폰에서 담당자별 보기만 한 화면으로 내린다(components.css)
   if(gScope === 'staff') return renderStaffGrid(el, cur, data);
   const part = gScope === 'part';
   const rounds = part ? data.rounds.filter(r => r.id === cur.id) : data.rounds;
