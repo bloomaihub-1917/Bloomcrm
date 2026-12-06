@@ -14,6 +14,7 @@ import { CONF_SESSIONS, assignmentsFor, bankDocs, contactsOfSpeaker, getSpeakerB
 import { escAttr, escapeHtml, isMobile, photoSrc, td } from '../../utils.js';
 import { confLockNotice, confLocked, isBreak, isHiddenSp } from './conf-common.js';
 import { confUi } from './conf-ui.js';
+import { ffButtonHtml, ffChipsHtml, ffPanelHtml, ffGroup } from '../../shared/filter-fold.js';
 import { DOM_TAX_RATES, domTaxRate } from './fee-ledger-export.js';
 import { SP_COLS, SP_SENT, nextActionTd, spCell } from './speaker-cells.js';
 import { confPhotoAsked, countryChip, gSaveAssign, gSaveSpeaker, removeConfSpeaker, renderConf, schedAlertHtml, spFlagPills, spLeftPill } from '../../modules/conf-tab.js';
@@ -418,25 +419,11 @@ function peopleHtml(ev){
         chip(confUi.confVideoFil === v, `setConfVideoFil('${v}')`, `영상 ${l} ${vn(v)}`, '발표 영상 게재 동의 — 연사 드로어 «발표 영상 게재»에서 고른 값',
           v === 'no' && vn(v) ? 'p-red' : 'p-gray')).join('');
   })() : '';
-  const filterBar = `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px">
-    <div class="seg" style="margin:0">
-      <button class="seg-b${phase === 'prep' ? ' on' : ''}" onclick="setConfPhase('prep')" title="행사 전 — 자료 받기·연락">준비</button>
-      <button class="seg-b${phase === 'settle' ? ' on' : ''}" onclick="setConfPhase('settle')" title="행사 뒤 — 연사료 서류·지급·영상 게재">정산</button>
-    </div>
-    ${phase === 'prep' ? `<div class="seg" style="margin:0">
-      <button class="seg-b${confUi.confLayout !== 'cards' ? ' on' : ''}" onclick="setConfLayout('table')">표</button>
-      <button class="seg-b${confUi.confLayout === 'cards' ? ' on' : ''}" onclick="setConfLayout('cards')" title="사진과 받은 자료를 연사마다 카드로 — 발표 순서대로">카드</button>
-    </div>` : ''}
-    ${sessSel}${roleSel}
-    ${hiddenN ? chip(confUi.confShowHidden, 'toggleConfHidden()', `숨긴 연사 ${hiddenN}명`, '숨긴 연사는 받을 항목에서 빠져요 — 눌러서 보이기/감추기') : ''}
-    ${settleChips}
-  </div>`;
-
   /* ── 받을 것 칩 — 전시의 단계 칩과 같은 방식으로 누르면 걸러진다 ── */
   const stats = SP_COLS.map(c => ({ col: c, ...spTally(all, ev.key, c.key) })).filter(x => x.of);
   /* 보낸 것도 세어 둔다 — «가이드라인 몇 명에게 보냈나»가 실제로 묻는 말이다 */
   const sentStats = SP_SENT.map(c => ({ col: c, n: all.filter(sp => sp[c.key]).length, of: all.length }));
-  const needChips = `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">
+  const needInner = `
     ${stats.map(({ col, n, of }) => {
       const on = confUi.confNeedFil && confUi.confNeedFil.key === col.key;
       const cls = on ? (confUi.confNeedFil.mode === 'done' ? 'p-blue' : 'p-amber')
@@ -451,7 +438,38 @@ function peopleHtml(ev){
     ${sentStats.filter(x => x.n).map(({ col, n, of }) =>
       `<span class="pill p-blue" style="opacity:.85" title="${escapeHtml(`${col.label}을(를) 보낸 연사`)}">${
         escapeHtml(col.label)} 보냄 ${n}/${of}</span>`).join('')}
+  `;
+  /* ── 거르기 한 줄 — «필터 ▾» 판(레이아웃 2단계) ──
+     준비/정산·표/카드는 보기 전환이라 밖에, 세션·역할·숨긴 연사·정산 칩·받을 것 칩은 판 안으로.
+     칩·select·onclick·confUi 상태는 그대로 — 거르는 조건은 같다. 단계에 따라 걸리는 칩만 판에 나온다(전과 같은 규칙) */
+  const sessLabel = (v) => v === '__none__' ? '배정 없음' : v.startsWith('t:') ? v.slice(2)
+    : (() => { const ss = CONF_SESSIONS.find(x => x.id === v); return ss ? (ss.title_ko || ss.title_en || ss.id) : v; })();
+  const needCol = confUi.confNeedFil && SP_COLS.find(c => c.key === confUi.confNeedFil.key);
+  const ffChips = [
+    confUi.confSessFil && { label: '세션: ' + sessLabel(confUi.confSessFil), clear: () => setConfSessFil(confUi.confSessFil) },
+    confUi.confRoleFil && { label: '역할: ' + (SPEAKER_ROLES.find(r => r.key === confUi.confRoleFil)?.label || confUi.confRoleFil), clear: () => setConfRoleFil(confUi.confRoleFil) },
+    hiddenN && confUi.confShowHidden && { label: '숨긴 연사 보기', clear: () => window.toggleConfHidden() },
+    phase === 'settle' && confUi.confSettleFil && { label: confUi.confSettleFil === 'docs' ? '서류 남음' : '미지급', clear: () => setConfSettleFil(confUi.confSettleFil) },
+    phase === 'settle' && confUi.confVideoFil && { label: '영상 ' + ({ yes: '동의', no: '비동의', none: '미확인' }[confUi.confVideoFil]), clear: () => setConfVideoFil(confUi.confVideoFil) },
+    phase === 'prep' && needCol && { label: `${needCol.label} ${confUi.confNeedFil.mode === 'done' ? '받음' : '안 받음'}`, clear: () => { confUi.confNeedFil = null; renderConf(); } },
+  ].filter(Boolean);
+  const filterBar = `<div class="ff-bar ff-flush" id="conf-ff" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px">
+    <div class="seg" style="margin:0">
+      <button class="seg-b${phase === 'prep' ? ' on' : ''}" onclick="setConfPhase('prep')" title="행사 전 — 자료 받기·연락">준비</button>
+      <button class="seg-b${phase === 'settle' ? ' on' : ''}" onclick="setConfPhase('settle')" title="행사 뒤 — 연사료 서류·지급·영상 게재">정산</button>
+    </div>
+    ${phase === 'prep' ? `<div class="seg" style="margin:0">
+      <button class="seg-b${confUi.confLayout !== 'cards' ? ' on' : ''}" onclick="setConfLayout('table')">표</button>
+      <button class="seg-b${confUi.confLayout === 'cards' ? ' on' : ''}" onclick="setConfLayout('cards')" title="사진과 받은 자료를 연사마다 카드로 — 발표 순서대로">카드</button>
+    </div>` : ''}
+    ${ffButtonHtml('conf', ffChips.length)}${ffChipsHtml('conf', ffChips)}
+    ${ffPanelHtml('conf', ffGroup('세션', sessSel) + ffGroup('역할', roleSel)
+      + ffGroup('숨긴 연사', hiddenN ? chip(confUi.confShowHidden, 'toggleConfHidden()', `숨긴 연사 ${hiddenN}명`, '숨긴 연사는 받을 항목에서 빠져요 — 눌러서 보이기/감추기') : '')
+      + ffGroup('정산', settleChips)
+      + (phase === 'prep' ? ffGroup('받을 것', needInner) : ''))}
   </div>`;
+  const needChips = '';   // 받을 것 칩은 «필터 ▾» 판 안으로 옮겼다
+
 
   if(!list.length){
     return summary + searchNote + filterBar + (phase === 'prep' ? needChips : '')

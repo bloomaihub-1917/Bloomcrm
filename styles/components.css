@@ -1132,6 +1132,8 @@ tr.row-sel{background:var(--ad)}
 .ff-panel{position:absolute;top:calc(100% + 4px);left:var(--pad-x);z-index:60;width:min(780px,calc(100% - var(--pad-x) * 2));max-height:min(72vh,620px);overflow:auto;
   background:var(--W);border:1px solid var(--i6);border-radius:var(--r);box-shadow:var(--shl);padding:4px var(--pad-x) var(--gap-sec)}
 .ff-panel[hidden]{display:none}
+/* 이미 좌우 여백이 있는 상자 안의 필터 줄(연사 표 위 등) — 판을 줄 왼쪽에 맞춘다 */
+.ff-flush>.ff-panel{left:0;width:min(780px,100%)}
 .ff-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--i7);font-size:var(--fs-12)}
 .ff-grp{display:flex;gap:10px;align-items:flex-start;padding:var(--gap-sec) 0 0}
 .ff-lbl{flex:0 0 72px;padding-top:5px;font-size:var(--fs-10_5);font-weight:700;color:var(--i4);white-space:nowrap}
