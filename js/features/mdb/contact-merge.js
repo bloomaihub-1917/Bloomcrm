@@ -290,8 +290,18 @@ function renderEvDupes(){
     </div></div>`;
 }
 export function toggleDupNameOnly(on){ dupNameOnly = on; dupPicked = []; renderEvDupes(); }
-/* Master DB 칩 — 메일·전화가 같은 묶음 수 */
-export function strongDupCount(){ return dupGroups('').filter(g => !g.nameOnly).length; }
+/* Master DB 칩 — 메일·전화가 같은 묶음 수.
+   로그인 직후 Master DB 칩(db-tab.js)과 데이터 점검(data-health.js)이 같은 데이터로 한 번씩 불러 같은 계산을 두 번 했다.
+   묶음을 가르는 칸(id·옮겨 간 곳·메일·전화·국문·영문 이름)을 이어 붙인 글자를 열쇠로 결과를 둔다 —
+   연락처가 늘거나 줄거나 그 칸 하나라도 바뀌면(합치기·넣기·지우기·고치기) 열쇠가 달라져 다시 센다 */
+let strongDupMemo = { key: null, n: 0 };
+const dupDataKey = () => contacts.map(c => [c.id, c.moved_to_id, c.email1, c.email2, c.phone1, c.phone2, c.nameKo, c.nameEn]
+  .map(v => String(v ?? '')).join('')).join('');
+export function strongDupCount(){
+  const key = dupDataKey();
+  if(strongDupMemo.key !== key) strongDupMemo = { key, n: dupGroups('').filter(g => !g.nameOnly).length };
+  return strongDupMemo.n;
+}
 export function toggleEvDupe(id){
   const i = dupPicked.indexOf(id);
   if(i >= 0) dupPicked.splice(i, 1);
