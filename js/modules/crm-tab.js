@@ -575,8 +575,8 @@ const FREE_MAIL = /^(gmail|naver|daum|hanmail|kakao|nate|hotmail|outlook|yahoo|i
 function inboxMatch(t, items) {
   const emails = new Set(mailConOf(t).map(p => p.email.trim().toLowerCase()));
   const doms = new Set([...emails].map(e => e.split('@')[1]).filter(d => d && !FREE_MAIL.test(d)));
-  /* 직원이 전달한 메일은 원래 메일의 보낸 사람·받는 사람·참조로 견준다 */
-  return items.filter(u => (u.fwd ? u.fwd.addrs || [] : [u.from_addr]).some(x => {
+  /* 직원이 전달한 메일은 원래 메일의 보낸 사람·받는 사람·참조로, 직원이 회사 계정으로 직접 보낸 메일은 받는 사람으로 견준다 */
+  return items.filter(u => (u.fwd ? u.fwd.addrs || [] : u.staff ? u.staff.addrs || [] : [u.from_addr]).some(x => {
     const a = String(x || '').trim().toLowerCase();
     return emails.has(a) || doms.has(a.split('@')[1]);
   }));
@@ -592,6 +592,7 @@ function inboxHtml(t) {
       <div style="font-size:var(--fs-12);font-weight:600;color:var(--i1)">${escapeHtml(u.subject || '(제목 없음)')}</div>
       <div style="font-size:var(--fs-10_5);color:var(--i4);margin:2px 0 6px;overflow-wrap:anywhere">${u.fwd && u.fwd.from
         ? `${escapeHtml(u.fwd.from)}${u.fwd.to ? ` → ${escapeHtml(u.fwd.to)}` : ''} · ${escapeHtml(u.fwd.sent || u.ts || '')} · ↪ ${escapeHtml(u.fwd.by)} 전달`
+        : u.staff ? `${escapeHtml(u.staff.by)} 발송 → ${escapeHtml(u.staff.to || u.staff.cc)} · ${escapeHtml(u.ts || '')}`
         : `${escapeHtml(u.from_name ? `${u.from_name} <${u.from_addr}>` : u.from_addr)} · ${escapeHtml(u.ts || '')}`}</div>
       <input class="fi" id="ib-memo-${escAttr(u.id)}" placeholder="메모 (선택) — 무슨 내용인지 한 줄" style="font-size:var(--fs-12);padding:5px 8px;margin-bottom:6px">
       <div style="display:flex;gap:6px"><button class="btn" style="font-size:var(--fs-11)" onclick="openMailOriginal('un','${escAttr(u.id)}')">원문 보기</button>

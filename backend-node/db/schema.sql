@@ -1136,6 +1136,10 @@ CREATE TABLE IF NOT EXISTS mail_unassigned (
   linked_t TEXT, linked_id TEXT, created_at TEXT, handled_by TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS mail_unassigned_uniq ON mail_unassigned (event_id, mail_box, mail_uid);
+-- 받는 사람·참조 — JSON [{name,addr}]. 직원이 회사 계정(@13100m.net)으로 보내며 행사 메일함을 참조로 건 메일은
+-- 보낸 사람이 아니라 이게 상대다(2026-12-07, db/migrations/add-mail-unassigned-to.js)
+ALTER TABLE mail_unassigned ADD COLUMN IF NOT EXISTS to_addrs TEXT;
+ALTER TABLE mail_unassigned ADD COLUMN IF NOT EXISTS cc_addrs TEXT;
 
 /* ══════════════════════════════════════════════════════════════
    컨택 — TM/DM 차수 (2026-10-08)

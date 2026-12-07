@@ -20,6 +20,10 @@ const ensureExtra = () => extraReady || (extraReady = (async () => {
     from_addr TEXT, from_name TEXT, subject TEXT, body TEXT, warnings TEXT,
     status TEXT, linked_t TEXT, linked_id TEXT, created_at TEXT, handled_by TEXT)`);
   await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS mail_unassigned_uniq ON mail_unassigned (event_id, mail_box, mail_uid)');
+  // 받는 사람·참조(JSON [{name,addr}]) — 직원이 회사 계정으로 보낸 메일은 이게 상대다.
+  // 운영에는 db/migrations/add-mail-unassigned-to.js를 코드보다 먼저 돌린다(여기는 빠뜨렸을 때의 안전망)
+  await pool.query('ALTER TABLE mail_unassigned ADD COLUMN IF NOT EXISTS to_addrs TEXT');
+  await pool.query('ALTER TABLE mail_unassigned ADD COLUMN IF NOT EXISTS cc_addrs TEXT');
 })().catch((e) => { extraReady = null; throw e; }));
 
 /* 스팸 — 메일 서버가 붙인 표시. 받은편지함에 남겨 둔 «의심» 메일이다 */

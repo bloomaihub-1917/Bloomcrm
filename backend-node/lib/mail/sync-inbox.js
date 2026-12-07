@@ -9,6 +9,7 @@ const { LOCAL_MAX, TOTAL_MAX, FILE_MAX, ensureFiles, b64size, cfg, transport, ks
 const { bodyParts, mailText, norm, AUTO_SUBJ, isAutoReply, prevDay, syncSentHandler } = require('./sync-sent');
 const { ensureExtra, isSpam, isBulk, domainOf, FREE_MAIL, mailWarnings } = require('./screen');
 const { isDaemon, recordBounce } = require('./bounces');
+const { envAddrs, packAddrs, isStaffFrom, matchStaffMail } = require('./staff-mail');
 
 /* ── 받은메일함 → 연사·참가사 기록 ──
    상대가 보낸 메일도 그 사람 기록에 쌓는다. 보낸 사람 주소가 이 행사 연사(마스터DB
@@ -19,6 +20,43 @@ const { isDaemon, recordBounce } = require('./bounces');
    «답변 대기» 문의로 만들지는 않는다(kind 'note'). 회신·자료 송부까지 전부 답할 일로
    잡히면 대기 목록이 쓸모없어진다. 문의로 돌릴 메일은 사람이 고른다.
    같은 날(또는 하루 전)·같은 제목·같은 사람의 받은 기록이 있으면 건너뛴다. */
+/* 주소 → 사람(이 행사 연사·참가사). 같은 주소가 연사와 담당자 둘 다면 연사로 본다.
+   우리·주최사·행사 메일함 주소는 누구의 주소도 아니다 — 담당자 칸에 잘못 들어가 있어도 주인으로 잡지 않는다
+   (sync-sent.js와 같은 규칙. info-kic@…가 한 기업 담당자로 걸려 받은 메일이 그 기업에 쌓였다).
+   db/oneoff/rematch-staff-mail.js도 이 지도를 쓴다 — 가져오기와 다시 붙이기가 같은 기준이어야 한다 */
+async function ownerIndex(db, eventId, b, { confDone = false, exhDone = false } = {}) {
+  const shared = new Set([norm(b.username), norm(b.from_addr)]);
+  const hostDoms = domainList(b.host_domains);
+  const skip = (k) => !k || shared.has(k) || isOurs(k) || hostDoms.includes(domOf(k));
+  const byMail = new Map();
+  const add = (em, who) => { const k = norm(em); if (!skip(k) && !byMail.has(k)) byMail.set(k, who); };
+  const sp = (await db.query(`
+    SELECT s.id, s.name_snapshot, s.name_en, s.guide_sent_at, s.invite_replied_at, c.email1, c.email2
+      FROM speakers s LEFT JOIN contacts c ON c.id = s.contact_id WHERE s.event_id = $1`, [eventId])).rows;
+  const spName = new Map(sp.map((r) => [r.id, r.name_snapshot || r.name_en || r.id]));
+  if (!confDone) {
+    sp.forEach((r) => { add(r.email1, { t: 'sp', id: r.id }); add(r.email2, { t: 'sp', id: r.id }); });
+    (await db.query(`SELECT sc.speaker_id, sc.email FROM speaker_contacts sc
+       JOIN speakers s ON s.id = sc.speaker_id WHERE s.event_id = $1`, [eventId])).rows
+      .forEach((r) => add(r.email, { t: 'sp', id: r.speaker_id }));
+  }
+  const ex = (await db.query(`SELECT id, company_name FROM exhibitors WHERE event_id = $1`, [eventId])).rows;
+  const exName = new Map(ex.map((r) => [r.id, r.company_name || r.id]));
+  if (!exhDone) {
+    (await db.query(`
+      SELECT xc.exhibitor_id, xc.email, c.email1, c.email2 FROM exhibitor_contacts xc
+        JOIN exhibitors x ON x.id = xc.exhibitor_id
+        LEFT JOIN contacts c ON c.id = xc.contact_id
+       WHERE x.event_id = $1`, [eventId])).rows
+      .forEach((r) => [r.email, r.email1, r.email2].forEach((em) => add(em, { t: 'ex', id: r.exhibitor_id })));
+  }
+  return { byMail, skip, sp, spName, ex, exName, hostDomains: hostDoms, self: shared };
+}
+
+/* 직원 발송 기록 한 줄의 «상대» 칸 — «To: 이름 <주소>, … (cc) …» (sync-sent.js 보낸 기록과 같은 모양) */
+const staffCounterpart = (to, cc) => [to.map(fmtAddr).join(', '), cc.length ? `(cc) ${cc.map((a) => a.addr).join(', ')}` : '']
+  .filter(Boolean).join(' ');
+
 const syncInboxHandler = async (req, res) => {
   const apply = !!(req.body && req.body.apply);
   await ensureExtra().catch(() => {});
@@ -33,40 +71,14 @@ const syncInboxHandler = async (req, res) => {
     const confDone = await partDone(eventId, 'conf');
     const exhDone = await partDone(eventId, 'exh');
 
-    /* 주소 → 사람. 같은 주소가 연사와 담당자 둘 다면 연사로 본다 */
-    /* 우리·주최사·행사 메일함 주소는 누구의 주소도 아니다 — 담당자 칸에 잘못 들어가 있어도 주인으로 잡지 않는다
-       (sync-sent.js와 같은 규칙. info-kic@…가 한 기업 담당자로 걸려 받은 메일이 그 기업에 쌓였다) */
-    const shared = new Set([norm(b.username), norm(b.from_addr)]);
-    const hostDoms = domainList(b.host_domains);
-    const skip = (k) => !k || shared.has(k) || isOurs(k) || hostDoms.includes(domOf(k));
-    const byMail = new Map();
-    const add = (em, who) => { const k = norm(em); if (!skip(k) && !byMail.has(k)) byMail.set(k, who); };
-    const sp = (await pool.query(`
-      SELECT s.id, s.name_snapshot, s.name_en, s.guide_sent_at, s.invite_replied_at, c.email1, c.email2
-        FROM speakers s LEFT JOIN contacts c ON c.id = s.contact_id WHERE s.event_id = $1`, [eventId])).rows;
-    const spName = new Map(sp.map((r) => [r.id, r.name_snapshot || r.name_en || r.id]));
-    if (!confDone) {
-      sp.forEach((r) => { add(r.email1, { t: 'sp', id: r.id }); add(r.email2, { t: 'sp', id: r.id }); });
-      (await pool.query(`SELECT sc.speaker_id, sc.email FROM speaker_contacts sc
-         JOIN speakers s ON s.id = sc.speaker_id WHERE s.event_id = $1`, [eventId])).rows
-        .forEach((r) => add(r.email, { t: 'sp', id: r.speaker_id }));
-    }
-    const ex = (await pool.query(`SELECT id, company_name FROM exhibitors WHERE event_id = $1`, [eventId])).rows;
-    const exName = new Map(ex.map((r) => [r.id, r.company_name || r.id]));
-    if (!exhDone) {
-      (await pool.query(`
-        SELECT xc.exhibitor_id, xc.email, c.email1, c.email2 FROM exhibitor_contacts xc
-          JOIN exhibitors x ON x.id = xc.exhibitor_id
-          LEFT JOIN contacts c ON c.id = xc.contact_id
-         WHERE x.event_id = $1`, [eventId])).rows
-        .forEach((r) => [r.email, r.email1, r.email2].forEach((em) => add(em, { t: 'ex', id: r.exhibitor_id })));
-    }
+    const { byMail, skip, sp, spName, ex, exName } = await ownerIndex(pool, eventId, b, { confDone, exhDone });
 
-    const seen = new Set();
-    (await pool.query(`SELECT speaker_id id, ts, subject FROM speaker_logs WHERE direction = 'in' AND speaker_id = ANY($1)`,
-      [sp.map((r) => r.id)])).rows.forEach((l) => seen.add(`sp|${l.id}|${String(l.ts || '').slice(0, 10)}|${norm(l.subject)}`));
-    (await pool.query(`SELECT exhibitor_id id, ts, subject FROM exhibitor_logs WHERE direction = 'in' AND exhibitor_id = ANY($1)`,
-      [ex.map((r) => r.id)])).rows.forEach((l) => seen.add(`ex|${l.id}|${String(l.ts || '').slice(0, 10)}|${norm(l.subject)}`));
+    /* 이미 남긴 기록 — 받은 것(seen)과, 직원이 보낸 것(seenOut, «보낸 기록»으로 남긴다)을 따로 본다 */
+    const seen = new Set(), seenOut = new Set();
+    (await pool.query(`SELECT speaker_id id, ts, subject, direction FROM speaker_logs WHERE direction IN ('in', 'out') AND speaker_id = ANY($1)`,
+      [sp.map((r) => r.id)])).rows.forEach((l) => (l.direction === 'in' ? seen : seenOut).add(`sp|${l.id}|${String(l.ts || '').slice(0, 10)}|${norm(l.subject)}`));
+    (await pool.query(`SELECT exhibitor_id id, ts, subject, direction FROM exhibitor_logs WHERE direction IN ('in', 'out') AND exhibitor_id = ANY($1)`,
+      [ex.map((r) => r.id)])).rows.forEach((l) => (l.direction === 'in' ? seen : seenOut).add(`ex|${l.id}|${String(l.ts || '').slice(0, 10)}|${norm(l.subject)}`));
 
     const self = new Set([norm(b.username), norm(b.from_addr)]);
     // 행사 메일 설정의 «늘 무시» 도메인
@@ -105,10 +117,26 @@ const syncInboxHandler = async (req, res) => {
           if (isDaemon(from)) { if (!knownUn.has(String(m.uid || ''))) bounces.push({ uid: String(m.uid || ''), dt: env.date || m.internalDate || Date.now() }); continue; }
           // 부재중·자동 답장·반송은 제목만 보고도 거른다 — 사람 메일이 아니다
           if (AUTO_SUBJ.test(String(env.subject || ''))) continue;
-          const who = byMail.get(norm(from));
           const dt = env.date || m.internalDate || Date.now();
           const date = kstDate(dt), subject = String(env.subject || '').trim(), uid = String(m.uid || '');
-          const base = { uid, from, fromName: f0.name || '', date, at: kstStamp(dt), subject };
+          const to = envAddrs(env.to), cc = envAddrs(env.cc);
+          const base = { uid, from, fromName: f0.name || '', date, at: kstStamp(dt), subject, to, cc };
+          /* 직원이 회사 계정으로 보내며 이 메일함을 참조로 건 메일 — 받는 사람(To→Cc)이 상대다.
+             상대가 한 곳으로 정해지면 그 사람의 «보낸 기록»으로 남긴다. 못 정하면 아래 «주인 없는 메일»로
+             (받는 사람을 함께 저장해 사람이 고를 때 보인다). 이미 주인 없는 메일에 있는 것은
+             db/oneoff/rematch-staff-mail.js가 다시 붙인다 — 여기서 또 남기면 두 번 남는다 */
+          if (isStaffFrom(from, self)) {
+            const sm = matchStaffMail({ to, cc }, byMail, { self, hostDomains });
+            if (sm.who && !knownUn.has(uid)) {
+              const who = sm.who;
+              const key = (d) => `${who.t}|${who.id}|${d}|${norm(subject)}`;
+              const dup = seenOut.has(key(date)) || seenOut.has(key(prevDay(date)));
+              seenOut.add(key(date));
+              heads.push({ ...base, who, dup, staff: true });
+              continue;
+            }
+          }
+          const who = byMail.get(norm(from));
           if (who) {
             const key = (d) => `${who.t}|${who.id}|${d}|${norm(subject)}`;
             const dup = seen.has(key(date)) || seen.has(key(prevDay(date)));
@@ -192,13 +220,22 @@ const syncInboxHandler = async (req, res) => {
                기업 후보함이 서명에서 회사·전화를 읽는다. 주인 없는 메일 창에는 안 나온다(status 'new'만 보인다) */
             const spam = isSpam(mail), promo = !spam && isBulk(mail);
             const bt = spam ? { text: '' } : bodyText(mail);
-            unknown.push({ uid: h.uid, at: h.at, from: h.from, fromName: h.fromName, subject: h.subject,
+            unknown.push({ uid: h.uid, at: h.at, from: h.from, fromName: h.fromName, subject: h.subject, to: h.to, cc: h.cc,
               body: bt.text, warnings: spam || promo ? [] : mailWarnings(mail), status: spam ? 'filtered' : promo ? 'promo' : 'new' });
+            continue;
+          }
+          const bt = mail ? bodyText(mail) : { text: '', files: 0 };
+          if (h.staff) {
+            /* 직원이 회사 계정으로 보낸 메일 — 상대(받는 사람)의 «보낸 기록». 회신 받음으로는 세지 않는다 */
+            found.push({
+              t: h.who.t, id: h.who.id, name: h.who.t === 'sp' ? spName.get(h.who.id) : exName.get(h.who.id), uid: h.uid,
+              category: '직원 발송', dir: 'out', date: h.date, at: h.at, subject: h.subject, from: staffCounterpart(h.to, h.cc),
+              dup: h.dup, files: bt.files, body: bt.text, staffBy: h.fromName || h.from,
+            });
             continue;
           }
           const spam = mail ? isSpam(mail) : /^\s*\[(spam|스팸)\]/i.test(h.subject);
           const warns = mail ? mailWarnings(mail) : [];
-          const bt = mail ? bodyText(mail) : { text: '', files: 0 };
           found.push({
             t: h.who.t, id: h.who.id, name: h.who.t === 'sp' ? spName.get(h.who.id) : exName.get(h.who.id), uid: h.uid,
             // 아는 사람이어도 스팸 표시·경고가 있으면 분류에 남긴다(버리지 않는다 — 실제 회신이 잘못 걸리기도 한다)
@@ -218,7 +255,7 @@ const syncInboxHandler = async (req, res) => {
        회신이 아니다(섭외 전 문의일 수 있다). 이미 가져온 메일(dup)도 센다 */
     const spRow = new Map(sp.map((r) => [r.id, r]));
     const firstReply = {};
-    found.filter((f) => f.t === 'sp').forEach((f) => {
+    found.filter((f) => f.t === 'sp' && f.dir !== 'out').forEach((f) => {
       const r = spRow.get(f.id);
       if (!r || !r.guide_sent_at || r.invite_replied_at) return;
       if (f.fwdBy && !f.fromOwner) return;
@@ -239,10 +276,12 @@ const syncInboxHandler = async (req, res) => {
         await pool.query(`
           INSERT INTO ${sp0 ? 'speaker_logs' : 'exhibitor_logs'} (id, ${sp0 ? 'speaker_id' : 'exhibitor_id'}, kind, ts, direction,
             channel, counterpart, category, subject, body, answered_at, answer, status, author_email, author_name, mail_box, mail_uid)
-          VALUES ($1,$2,'note',$3,'in','이메일',$4,$5,$6,$7,'','','open',$8,$9,'INBOX',$10)`,
+          VALUES ($1,$2,'note',$3,$11,'이메일',$4,$5,$6,$7,'','','open',$8,$9,'INBOX',$10)`,
         [`${sp0 ? 'SL' : 'XL'}-${Date.now()}-${Math.floor(Math.random() * 100000)}`, f.id, f.at, f.from, f.category,
           f.subject, f.body, req.user?.email || '',
-          f.fwdBy ? `${f.fwdBy} 전달 (받은메일함에서 가져옴)` : `${req.user?.name || req.user?.email || ''} (받은메일함에서 가져옴)`, f.uid]);
+          f.staffBy ? `${f.staffBy} 발송 (받은메일함 참조에서 가져옴)`
+            : f.fwdBy ? `${f.fwdBy} 전달 (받은메일함에서 가져옴)` : `${req.user?.name || req.user?.email || ''} (받은메일함에서 가져옴)`, f.uid,
+          f.dir === 'out' ? 'out' : 'in']);
         added++;
       }
       // 이미 가져온 받은 기록에 원문 위치를 채운다
@@ -250,15 +289,16 @@ const syncInboxHandler = async (req, res) => {
         const sp0 = f.t === 'sp';
         await pool.query(`UPDATE ${sp0 ? 'speaker_logs' : 'exhibitor_logs'} SET mail_box = 'INBOX', mail_uid = $1
            WHERE ${sp0 ? 'speaker_id' : 'exhibitor_id'} = $2 AND left(ts, 10) IN ($3, $4) AND lower(btrim(subject)) = $5
-             AND direction = 'in' AND COALESCE(mail_uid, '') = ''`, [f.uid, f.id, f.date, prevDay(f.date), norm(f.subject)]);
+             AND direction = $6 AND COALESCE(mail_uid, '') = ''`, [f.uid, f.id, f.date, prevDay(f.date), norm(f.subject), f.dir === 'out' ? 'out' : 'in']);
       }
       // 주인 없는 메일 — 같은 메일(메일함·번호)은 한 번만
       for (const u of unknown) {
+        /* 받는 사람·참조도 남긴다 — 직원이 보낸 메일은 이게 상대다(추천·CRM 탭·다시 붙이기가 읽는다) */
         const r = await pool.query(`INSERT INTO mail_unassigned (id, event_id, mail_box, mail_uid, ts, from_addr, from_name, subject, body,
-            warnings, status, created_at) VALUES ($1,$2,'INBOX',$3,$4,$5,$6,$7,$8,$9,$10,$11)
+            warnings, status, created_at, to_addrs, cc_addrs) VALUES ($1,$2,'INBOX',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
           ON CONFLICT (event_id, mail_box, mail_uid) DO NOTHING`,
         [`MU-${Date.now()}-${Math.floor(Math.random() * 100000)}`, eventId, u.uid, u.at, u.from, u.fromName, u.subject, u.body,
-          JSON.stringify(u.warnings), u.status || 'new', kstStamp(Date.now())]);
+          JSON.stringify(u.warnings), u.status || 'new', kstStamp(Date.now()), packAddrs(u.to), packAddrs(u.cc)]);
         if (u.status === 'new') unassigned += r.rowCount || 0;
       }
     }
@@ -274,4 +314,4 @@ const syncInboxHandler = async (req, res) => {
 
 
 
-module.exports = { syncInboxHandler };
+module.exports = { syncInboxHandler, ownerIndex, staffCounterpart };

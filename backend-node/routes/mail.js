@@ -418,7 +418,8 @@ router.post('/send', async (req, res) => {
 const { bodyParts, mailText, norm, AUTO_SUBJ, isAutoReply, prevDay, syncSentHandler } = require('../lib/mail/sync-sent');
 
 /* «받은메일함 → 연사·참가사 기록, 주인 없는 메일»은 ../lib/mail/sync-inbox.js로 떼어 냈다 */
-const { syncInboxHandler } = require('../lib/mail/sync-inbox');
+const { syncInboxHandler, staffCounterpart } = require('../lib/mail/sync-inbox');
+const { counterOf, unpackAddrs } = require('../lib/mail/staff-mail');
 
 /* ══════════════════════════════════════════════════════════════
    원문 보기 · 주인 없는 메일
@@ -513,26 +514,39 @@ router.get('/unassigned/:eventId', async (req, res) => {
     (await pool.query(`SELECT l.exhibitor_id oid, l.subject FROM exhibitor_logs l JOIN exhibitors x ON x.id = l.exhibitor_id
        WHERE x.event_id = $1 AND l.direction = 'out' AND l.subject <> ''`, [eventId])).rows
       .forEach((r) => { const o = owners.get(`ex:${r.oid}`); if (o) push(o.sentSubjects, r.subject); });
+    const box = await boxOf(eventId).catch(() => null);
+    const hostDomains = domainList(box?.host_domains);
+    const cOpt = { self: new Set([norm(box?.username), norm(box?.from_addr)].filter(Boolean)), hostDomains };
+    /* «전에 이 주소를 연결함» — 상대 주소로 기억한다. 직원이 보낸 메일은 보낸 사람(직원)이 아니라 받는 사람이 상대다.
+       직원 주소로 기억하면 직원 메일 하나를 A기업에 연결한 뒤 그 직원의 다른 메일이 모두 A기업으로 추천됐다 */
     const linkedBefore = new Map();
-    (await pool.query(`SELECT lower(from_addr) a, linked_t, linked_id FROM mail_unassigned
+    (await pool.query(`SELECT from_addr, from_name, to_addrs, cc_addrs, linked_t, linked_id FROM mail_unassigned
        WHERE event_id = $1 AND status = 'linked' ORDER BY ts`, [eventId])).rows
-      .forEach((r) => linkedBefore.set(r.a, { t: r.linked_t, id: r.linked_id }));
+      .forEach((r) => { const k = counterOf(r, cOpt).addr; if (k && !isOurs(k)) linkedBefore.set(k, { t: r.linked_t, id: r.linked_id }); });
     const list = [...owners.values()];
-    const hostDomains = domainList((await boxOf(eventId).catch(() => null))?.host_domains);
     const out = rows.map((r) => {
       const f = forwardOf(r);
       const fw = f && f.fw;
+      // 직원이 직접 보낸 메일(전달 머리 없음) — 받는 사람(To→Cc)으로 견준다. 받는 사람을 모르는 옛 줄은 예전처럼
+      const c = !fw ? counterOf(r, cOpt) : null;
+      const staff = c && c.staff && c.addrs.length ? c : null;
       /* 전달 메일이면 원래 보낸 사람으로 추천을 견주고, 원래 받는 사람·참조에 아는 주소가 있으면 그 사람을 맨 앞에 */
-      let sug = suggestOwners(fw ? { ...r, from_addr: fw.from.addr, from_name: fw.from.name, subject: fw.subject || r.subject } : r, list, linkedBefore);
-      if (fw) {
-        const exact = forwardCandidates(fw, hostDomains).map((a) => list.find((o) => o.emails.some((e) => norm(e) === a.addr)))
+      let sug = suggestOwners(fw ? { ...r, from_addr: fw.from.addr, from_name: fw.from.name, subject: fw.subject || r.subject }
+        : staff ? { ...r, from_addr: staff.addr, from_name: staff.name } : r, list, linkedBefore);
+      const exactBy = (addrs, why) => {
+        const exact = addrs.map((a) => list.find((o) => o.emails.some((e) => norm(e) === a)))
           .filter(Boolean).filter((o, i, arr) => arr.indexOf(o) === i);
-        sug = [...exact.map((o) => ({ t: o.t, id: o.id, name: o.label, score: 99, why: '원래 메일의 주소' })),
+        sug = [...exact.map((o) => ({ t: o.t, id: o.id, name: o.label, score: 99, why })),
           ...sug.filter((s) => !exact.some((o) => o.t === s.t && o.id === s.id))].slice(0, 3);
-      }
-      const addr = fw ? fw.from.addr : r.from_addr;
+      };
+      if (fw) exactBy(forwardCandidates(fw, hostDomains).map((a) => a.addr), '원래 메일의 주소');
+      if (staff) exactBy(staff.addrs, '받는 사람 주소');
+      const addr = fw ? fw.from.addr : staff ? staff.addr : r.from_addr;
       return { ...r, warnings: r.warnings ? JSON.parse(r.warnings) : [], suggestions: sug,
-        fwd: f ? { by: f.by, from: fw ? fmtAddr(fw.from) : '', to: fw ? [...fw.to, ...fw.cc].map((x) => x.addr).join(', ') : '', sent: fw ? fw.sent : '',
+        // 직원이 보낸 메일 — 화면은 «직원 발송 → 받는 사람»으로 보이고, CRM 탭은 받는 사람 주소로 견준다
+        staff: staff ? { by: f.by, to: unpackAddrs(r.to_addrs).map((x) => x.addr).join(', '),
+          cc: unpackAddrs(r.cc_addrs).map((x) => x.addr).join(', '), addrs: staff.addrs } : null,
+        fwd: f && !staff ? { by: f.by, from: fw ? fmtAddr(fw.from) : '', to: fw ? [...fw.to, ...fw.cc].map((x) => x.addr).join(', ') : '', sent: fw ? fw.sent : '',
           addrs: fw ? [fw.from, ...fw.to, ...fw.cc].map((x) => x.addr) : [] } : null,
         // 연락처로 넣을 주소 — 우리 직원·주최사 주소면 넣지 않는다
         contact_addr: !addr || isOurs(addr) || isSelfAlias(addr, req.user) || hostDomains.includes(domOf(addr)) ? '' : addr };
@@ -554,20 +568,26 @@ router.post('/unassigned/:id/link', async (req, res) => {
     if (await partDone(u.event_id, sp ? 'conf' : 'exh')) return res.status(423).json({ ok: false, error: '진행 완료된 행사예요' });
     const logId = `${sp ? 'SL' : 'XL'}-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
     const warn = u.warnings ? JSON.parse(u.warnings) : [];
-    const hostDomains = domainList((await boxOf(u.event_id).catch(() => null))?.host_domains);
+    const box = await boxOf(u.event_id).catch(() => null);
+    const hostDomains = domainList(box?.host_domains);
     const f = forwardOf(u), fw = f && f.fw;
+    // 직원이 직접 보낸 메일 — 받는 사람이 상대다. «보낸 기록»(direction out)으로 남긴다
+    const c = !fw ? counterOf(u, { self: new Set([norm(box?.username), norm(box?.from_addr)].filter(Boolean)), hostDomains }) : null;
+    const staff = c && c.staff && c.addrs.length ? c : null;
     const counterpart = fw ? [fmtAddr(fw.from), [...fw.to, ...fw.cc].length ? `→ ${[...fw.to, ...fw.cc].map((x) => x.addr).join(', ')}` : ''].filter(Boolean).join(' ')
+      : staff ? staffCounterpart(unpackAddrs(u.to_addrs), unpackAddrs(u.cc_addrs))
       : (u.from_name ? `${u.from_name} <${u.from_addr}>` : u.from_addr);
-    const contactAddr = fw ? fw.from.addr : u.from_addr;
-    const contactName = fw ? fw.from.name : u.from_name;
+    const contactAddr = fw ? fw.from.addr : staff ? staff.addr : u.from_addr;
+    const contactName = fw ? fw.from.name : staff ? staff.name : u.from_name;
     const canAdd = contactAddr && !isOurs(contactAddr) && !isSelfAlias(contactAddr, req.user) && !hostDomains.includes(domOf(contactAddr));
     await pool.query(`
       INSERT INTO ${sp ? 'speaker_logs' : 'exhibitor_logs'} (id, ${sp ? 'speaker_id' : 'exhibitor_id'}, kind, ts, direction,
         channel, counterpart, category, subject, body, answered_at, answer, status, author_email, author_name, mail_box, mail_uid)
-      VALUES ($1,$2,'note',$3,'in','이메일',$4,$5,$6,$7,'','','open',$8,$9,$10,$11)`,
+      VALUES ($1,$2,'note',$3,$12,'이메일',$4,$5,$6,$7,'','','open',$8,$9,$10,$11)`,
     [logId, ownerId, (fw && fw.sent) || u.ts, counterpart,
-      warn.length ? '받은 메일 · ⚠ 확인' : '받은 메일', (fw && fw.subject) || u.subject, u.body, req.user?.email || '',
-      `${f ? `${f.by} 전달 · ` : ''}${req.user?.name || req.user?.email || ''} (주인 없는 메일에서 연결)`, u.mail_box, u.mail_uid]);
+      staff ? '직원 발송' : warn.length ? '받은 메일 · ⚠ 확인' : '받은 메일', (fw && fw.subject) || u.subject, u.body, req.user?.email || '',
+      `${f ? `${f.by} ${staff ? '발송' : '전달'} · ` : ''}${req.user?.name || req.user?.email || ''} (주인 없는 메일에서 연결)`, u.mail_box, u.mail_uid,
+      staff ? 'out' : 'in']);
     let contactAdded = false;
     if (addContact && canAdd) {
       const em = String(contactAddr || '').trim();
@@ -608,10 +628,16 @@ router.post('/unassigned/:id/link-crm', async (req, res) => {
     if (t.event !== u.event_id) return res.status(400).json({ ok: false, error: '다른 행사 메일함의 메일이에요' });
     const f = forwardOf(u), fw = f && f.fw;
     const at = (fw && fw.sent) || u.ts || '';
-    const entry = { type: '메일 받음', text: String((fw && fw.subject) || u.subject || '').trim() || '(제목 없음)',
-      from: fw ? fmtAddr(fw.from) : (u.from_name ? `${u.from_name} <${u.from_addr}>` : u.from_addr), mu: u.id, memo: String(memo || '').trim(),
-      ...(f ? { fwdBy: f.by } : {}),
-      date: at.slice(0, 10), at, by: req.user?.name || req.user?.email || '', color: '#0F766E' };
+    // 직원이 회사 계정으로 보낸 메일(받는 사람이 상대) — «메일 보냄»으로, 받는 사람을 남긴다
+    const toList = !fw && f ? unpackAddrs(u.to_addrs).filter((a) => !isOurs(a.addr)) : [];
+    const entry = toList.length
+      ? { type: '메일 보냄', text: String(u.subject || '').trim() || '(제목 없음)', to: toList.map((a) => a.addr).join(', '),
+        mu: u.id, memo: String(memo || '').trim(), staffBy: f.by,
+        date: at.slice(0, 10), at, by: f.by || req.user?.name || req.user?.email || '', color: '#6D28D9' }
+      : { type: '메일 받음', text: String((fw && fw.subject) || u.subject || '').trim() || '(제목 없음)',
+        from: fw ? fmtAddr(fw.from) : (u.from_name ? `${u.from_name} <${u.from_addr}>` : u.from_addr), mu: u.id, memo: String(memo || '').trim(),
+        ...(f ? { fwdBy: f.by } : {}),
+        date: at.slice(0, 10), at, by: req.user?.name || req.user?.email || '', color: '#0F766E' };
     await pool.query(
       `UPDATE crm_targets SET "lastActivity" = GREATEST(COALESCE("lastActivity", ''), $3),
          log = (jsonb_build_array($2::jsonb) || CASE WHEN left(btrim(COALESCE(log, '')), 1) = '[' THEN log::jsonb ELSE '[]'::jsonb END)::text
@@ -633,6 +659,8 @@ router.post('/unassigned/:id/ignore', async (req, res) => {
       // 이 도메인은 늘 무시 — 행사 메일 설정에 적어 두고, 쌓여 있던 같은 도메인 메일도 함께 숨긴다
       const d = domainOf(u.from_addr);
       if (!d || FREE_MAIL.has(d)) return res.status(400).json({ ok: false, error: '무료 메일 도메인은 통째로 무시할 수 없어요' });
+      // 우리 회사 도메인을 무시하면 직원이 회사 계정으로 보낸 메일(받는 사람이 상대)이 다 사라진다
+      if (isOurs(u.from_addr)) return res.status(400).json({ ok: false, error: '우리 회사 도메인은 통째로 무시할 수 없어요' });
       const b = await boxOf(u.event_id);
       const list = new Set(String((b && b.ignore_domains) || '').split(',').map((x) => x.trim()).filter(Boolean));
       list.add(d);
