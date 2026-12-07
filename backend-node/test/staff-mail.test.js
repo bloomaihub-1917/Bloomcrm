@@ -205,6 +205,7 @@ test('손으로 연결(/unassigned/:id/link) — 직원 메일은 «보낸 기�
   assert.ok(out.ok, out.error);
   const log = inserts(/INTO exhibitor_logs/)[0];
   assert.strictEqual(log.params[11], 'out'); assert.strictEqual(log.params[4], '직원 발송');
+  assert.strictEqual(log.params[12], 'done', '손으로 연결한 직원 발송 기록도 done(가져오기와 같이)');
   assert.match(log.params[3], /ceo@acme\.com/); assert.match(log.params[8], /이병연 발송/);
   const xc = inserts(/INTO exhibitor_contacts/)[0];
   assert.strictEqual(xc.params[3], 'ceo@acme.com', '연락처로는 받는 사람을 넣는다(직원 주소 아님)'); assert.strictEqual(xc.params[2], '김대표');

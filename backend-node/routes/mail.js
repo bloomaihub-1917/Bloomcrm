@@ -583,11 +583,12 @@ router.post('/unassigned/:id/link', async (req, res) => {
     await pool.query(`
       INSERT INTO ${sp ? 'speaker_logs' : 'exhibitor_logs'} (id, ${sp ? 'speaker_id' : 'exhibitor_id'}, kind, ts, direction,
         channel, counterpart, category, subject, body, answered_at, answer, status, author_email, author_name, mail_box, mail_uid)
-      VALUES ($1,$2,'note',$3,$12,'이메일',$4,$5,$6,$7,'','','open',$8,$9,$10,$11)`,
+      VALUES ($1,$2,'note',$3,$12,'이메일',$4,$5,$6,$7,'','',$13,$8,$9,$10,$11)`,
     [logId, ownerId, (fw && fw.sent) || u.ts, counterpart,
       staff ? '직원 발송' : warn.length ? '받은 메일 · ⚠ 확인' : '받은 메일', (fw && fw.subject) || u.subject, u.body, req.user?.email || '',
       `${f ? `${f.by} ${staff ? '발송' : '전달'} · ` : ''}${req.user?.name || req.user?.email || ''} (주인 없는 메일에서 연결)`, u.mail_box, u.mail_uid,
-      staff ? 'out' : 'in']);
+      staff ? 'out' : 'in',
+      staff ? 'done' : 'open']);   // 직원 발송은 답할 일이 아니다 — 가져오기·sync-sent 보낸 기록과 같이 done
     let contactAdded = false;
     if (addContact && canAdd) {
       const em = String(contactAddr || '').trim();
