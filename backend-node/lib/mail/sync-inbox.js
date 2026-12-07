@@ -276,12 +276,14 @@ const syncInboxHandler = async (req, res) => {
         await pool.query(`
           INSERT INTO ${sp0 ? 'speaker_logs' : 'exhibitor_logs'} (id, ${sp0 ? 'speaker_id' : 'exhibitor_id'}, kind, ts, direction,
             channel, counterpart, category, subject, body, answered_at, answer, status, author_email, author_name, mail_box, mail_uid)
-          VALUES ($1,$2,'note',$3,$11,'이메일',$4,$5,$6,$7,'','','open',$8,$9,'INBOX',$10)`,
+          VALUES ($1,$2,'note',$3,$11,'이메일',$4,$5,$6,$7,'','',$12,$8,$9,'INBOX',$10)`,
         [`${sp0 ? 'SL' : 'XL'}-${Date.now()}-${Math.floor(Math.random() * 100000)}`, f.id, f.at, f.from, f.category,
           f.subject, f.body, req.user?.email || '',
           f.staffBy ? `${f.staffBy} 발송 (받은메일함 참조에서 가져옴)`
             : f.fwdBy ? `${f.fwdBy} 전달 (받은메일함에서 가져옴)` : `${req.user?.name || req.user?.email || ''} (받은메일함에서 가져옴)`, f.uid,
-          f.dir === 'out' ? 'out' : 'in']);
+          f.dir === 'out' ? 'out' : 'in',
+          // 직원이 보낸 메일은 답할 일이 아니다 — 보낸메일함 가져오기(sync-sent.js)의 보낸 기록과 같이 'done'
+          f.dir === 'out' ? 'done' : 'open']);
         added++;
       }
       // 이미 가져온 받은 기록에 원문 위치를 채운다

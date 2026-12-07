@@ -101,6 +101,8 @@ test('받은메일함 가져오기 — 직원 발신은 받는 사람의 «보�
   assert.strictEqual(exOut.params[1], 'EX-1'); assert.strictEqual(exOut.params[4], '직원 발송');
   assert.match(exOut.params[3], /ceo@acme\.com/); assert.doesNotMatch(exOut.params[3], /13100m/, '상대 칸에 직원 주소 없음');
   assert.match(exOut.params[8], /류재영 발송/);
+  assert.strictEqual(exOut.params[11], 'done', '직원 발송 기록은 답할 일이 아니다 — sync-sent 보낸 기록과 같이 done(가드 지적 3)');
+  assert.strictEqual(ex.find((c) => c.params[10] === 'in').params[11], 'open', '받은 메일은 예전처럼 open');
   assert.strictEqual(ex.find((c) => c.params[10] === 'in').params[5], '문의', '바깥에서 온 메일은 예전처럼 받은 메일');
   assert.strictEqual(sp.length, 1); assert.strictEqual(sp[0].params[10], 'out');
   assert.ok(!db.calls.some((c) => /UPDATE speakers SET invite_replied_at/.test(c.sql)), '직원이 보낸 메일은 회신 받음이 아니다');
@@ -147,19 +149,21 @@ test('주인 없는 메일 창 — 직원 메일은 받는 사람으로 추천, 
   assert.deepStrictEqual(b.suggestions, [], '직원 주소로 연결한 이력은 다른 회사에 보낸 메일 추천에 쓰지 않는다');
 });
 
-// 일회성 스크립트(db/oneoff)는 커밋하지 않는다 — 파일이 있는 자리(돌리는 사람 컴퓨터)에서만 본다
 const REMATCH = path.join(__dirname, '../db/oneoff/rematch-staff-mail.js');
-test('다시 붙이기(rematch-staff-mail) — 머리를 다시 읽어 나누고, 저장하면 보낸 기록·연결·받는 사람 칸', { skip: !require('fs').existsSync(REMATCH) && 'db/oneoff/rematch-staff-mail.js 없음' }, async () => {
+// 머리 한 통 — 그 줄과 같은 메일(제목·보낸 사람·날짜)이어야 쓴다. 2026-12-02T01:00Z = 한국 10:00
+const H = (uid, to, cc = [], extra = {}) => [String(uid), { to: to.map((addr) => ({ name: '', addr })), cc: cc.map((addr) => ({ name: '', addr })),
+  subject: `제목${uid}`, from: 'jryu@13100m.net', date: new Date('2026-12-02T01:00:00Z'), ...extra }];
+test('다시 붙이기(rematch-staff-mail) — 머리를 다시 읽어 나누고, 저장하면 보낸 기록·연결·받는 사람 칸', async () => {
   reset();
   const row = (id, uid, extra = {}) => ({ id, event_id: 'EVK', mail_box: 'INBOX', mail_uid: String(uid), ts: '2026-12-02 10:00', from_addr: 'jryu@13100m.net', from_name: '류재영',
     subject: `제목${uid}`, body: '안녕하세요', status: 'new', linked_t: null, linked_id: null, handled_by: null, to_addrs: null, cc_addrs: null, ...extra });
   db.unassigned = [row('MU-1', 11), row('MU-2', 12), row('MU-3', 13), row('MU-4', 14), row('MU-5', 15),
     row('MU-6', 16, { body: '---------- Forwarded message ---------\nFrom: CEO <ceo@acme.com>\nDate: 2026-12-01 10:00\nSubject: 문의\nTo: jryu@13100m.net\n\n본문' })];
   const heads = new Map([
-    ['11', { to: [{ name: '', addr: 'ceo@acme.com' }], cc: [{ name: '', addr: 'eventkoreabiz@gmail.com' }] }],
-    ['12', { to: [{ name: '', addr: 'ceo@acme.com' }, { name: '', addr: 'b@other.com' }], cc: [] }],
-    ['13', { to: [{ name: '', addr: 'eventkoreabiz@gmail.com' }], cc: [] }],
-    ['15', { to: [{ name: '', addr: 'me@bloomtest.kr' }], cc: [] }],
+    H(11, ['ceo@acme.com'], ['eventkoreabiz@gmail.com']),
+    H(12, ['ceo@acme.com', 'b@other.com']),
+    H(13, ['eventkoreabiz@gmail.com']),
+    H(15, ['me@bloomtest.kr']),
   ]);   // 14는 메일함에서 못 찾음
   const { plan, report, write } = require(REMATCH);
   const p = await plan(fakePool, { only: 'EVK', read: async () => ({ heads }) });
@@ -173,7 +177,7 @@ test('다시 붙이기(rematch-staff-mail) — 머리를 다시 읽어 나누고
   const w = await write(fakePool, s);
   assert.deepStrictEqual([w.inserted, w.linked, w.filled, w.skipped], [1, 1, 3, 0]);
   const log = inserts(/INTO exhibitor_logs/)[0];
-  assert.match(log.sql, /'out'/); assert.strictEqual(log.params[1], 'EX-1'); assert.doesNotMatch(log.params[3], /13100m/);
+  assert.match(log.sql, /'out'/); assert.match(log.sql, /'직원 발송',\$5,\$6,'','','done'/, '보낸 기록은 done(가드 지적 3)'); assert.strictEqual(log.params[1], 'EX-1'); assert.doesNotMatch(log.params[3], /13100m/);
   assert.ok(db.calls.some((c) => /SET status = 'linked'/.test(c.sql) && c.params[3] === 'MU-1'));
   assert.strictEqual(w.bak.rows.length, 3); assert.strictEqual(w.bak.logs.length, 1, '되돌리기 백업에 넣은 기록 id');
   assert.ok(!db.calls.some((c) => /sales_targets/.test(c.sql)), 'sales_targets는 건드리지 않는다');
@@ -204,4 +208,65 @@ test('손으로 연결(/unassigned/:id/link) — 직원 메일은 «보낸 기�
   assert.match(log.params[3], /ceo@acme\.com/); assert.match(log.params[8], /이병연 발송/);
   const xc = inserts(/INTO exhibitor_contacts/)[0];
   assert.strictEqual(xc.params[3], 'ceo@acme.com', '연락처로는 받는 사람을 넣는다(직원 주소 아님)'); assert.strictEqual(xc.params[2], '김대표');
+});
+
+/* ── 가드 지적(2026-12-07 guard-review.md) 확인 ── */
+test('가드 1 — UID로 읽은 머리가 그 줄과 다른 메일이면(제목·보낸 사람·날짜) «머리 못 읽음»으로 둔다', async () => {
+  reset();
+  const { plan, report, sameMail } = require(REMATCH);
+  const row = (id, uid) => ({ id, event_id: 'EVK', mail_box: 'INBOX', mail_uid: String(uid), ts: '2026-12-02 10:00', from_addr: 'JRYU@13100m.net', from_name: '류재영',
+    subject: `제목${uid}`, body: '안녕하세요', status: 'new' });
+  db.unassigned = [row('MU-1', 21), row('MU-2', 22), row('MU-3', 23), row('MU-4', 24)];
+  const heads = new Map([
+    H(21, ['ceo@acme.com']),                                                // 같은 메일(보낸 주소 대소문자만 다름) → 붙임
+    H(22, ['ceo@acme.com'], [], { subject: '다른 메일 제목' }),               // 제목 다름
+    H(23, ['ceo@acme.com'], [], { from: 'goo@13100m.net' }),                 // 보낸 사람 다름
+    H(24, ['ceo@acme.com'], [], { date: new Date('2026-11-20T01:00:00Z') }), // 날짜가 하루 넘게 다름
+  ]);
+  const s = report(await plan(fakePool, { only: 'EVK', read: async () => ({ heads }) }));
+  assert.deepStrictEqual(s.auto.map((x) => x.r.id), ['MU-1']);
+  assert.deepStrictEqual(s.keep.map((x) => x.r.id).sort(), ['MU-2', 'MU-3', 'MU-4']);
+  assert.ok(s.keep.every((x) => x.unread && /그 번호의 메일이 다름/.test(x.why)));
+  assert.strictEqual(s.unread, 3, '어긋난 것은 «머리 못 읽음»으로 세어 10% 멈춤에 걸린다');
+  assert.strictEqual(sameMail({ subject: 'a', from_addr: 'x@13100m.net', ts: '2026-12-02 10:00' }, null), false);
+  assert.strictEqual(sameMail({ subject: 'a', from_addr: 'x@13100m.net', ts: '2026-12-02 10:00' }, { subject: ' a ', from: 'x@13100m.net', date: null }), false, '날짜 없으면 못 믿음');
+});
+
+test('가드 2 — gmail·naver 같은 무료 메일은 도메인이 같아도 «같은 회사 동료»가 아니다', () => {
+  const by = new Map([['kim@gmail.com', { t: 'ex', id: 'EX-1' }], ['lee@naver.com', { t: 'sp', id: 'SP-1' }], ['ceo@acme.com', { t: 'ex', id: 'EX-2' }]]);
+  const o = { self: new Set(['eventkoreabiz@gmail.com']), hostDomains: [] };
+  const A = (...xs) => xs.map((a) => ({ name: '', addr: a }));
+  assert.strictEqual(matchStaffMail({ to: A('kim@gmail.com') }, by, o).who.id, 'EX-1', '아는 무료 메일 주소 하나면 붙임');
+  for (const d of ['gmail.com', 'naver.com', 'daum.net', 'hanmail.net', 'kakao.com', 'nate.com', 'outlook.com', 'hotmail.com', 'yahoo.com']) {
+    assert.strictEqual(matchStaffMail({ to: A('kim@gmail.com', `stranger@${d}`) }, by, o).why, 'multi', `모르는 ${d} 주소가 섞이면 사람이 고름`);
+  }
+  assert.strictEqual(matchStaffMail({ to: A('lee@naver.com', 'other@naver.com') }, by, o).why, 'multi');
+  assert.strictEqual(matchStaffMail({ to: A('ceo@acme.com', 'new@acme.com') }, by, o).who.id, 'EX-2', '회사 도메인 동료는 그대로 한 곳');
+});
+
+test('가드 2 — 받은메일함 가져오기도 같은 규칙(무료 메일이 섞이면 주인 없는 메일)', async () => {
+  reset();
+  db.exContacts = [{ exhibitor_id: 'EX-1', email: 'kim@gmail.com' }];
+  db.knownUn = [];
+  MAILS = [
+    { uid: 31, from: 'jryu@13100m.net', to: ['kim@gmail.com', 'park@gmail.com'], cc: ['eventkoreabiz@gmail.com'], subject: '두 사람' },
+    { uid: 32, from: 'jryu@13100m.net', to: ['kim@gmail.com'], cc: ['eventkoreabiz@gmail.com'], subject: '한 사람' },
+  ];
+  const r = await run(syncInboxHandler, { params: { eventId: 'EVK' }, body: { apply: true }, user: { email: 't@13100m.net' } });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+  assert.deepStrictEqual(inserts(/INTO exhibitor_logs/).map((c) => c.params[9]), ['32']);
+  assert.deepStrictEqual(inserts(/INTO mail_unassigned/).map((c) => c.params[2]), ['31']);
+});
+
+test('가드 4 — 다시 붙이기는 --event가 없으면 멈춘다(DB에 붙기 전)', async () => {
+  const { plan } = require(REMATCH);
+  await assert.rejects(plan(fakePool, { only: undefined, read: async () => ({ heads: new Map() }) }), /--event/);
+  const { spawnSync } = require('child_process');
+  // DB 주소를 비워 둔다 — 멈추지 않고 DB에 붙으려 하면 다른 오류가 난다
+  const env = { ...process.env, DATABASE_URL: 'postgres://nobody@127.0.0.1:1/none', MAIL_SECRET: '' };
+  for (const args of [[], ['--apply', '--expect', '0'], ['--rehearse']]) {
+    const r = spawnSync(process.execPath, [REMATCH, ...args], { cwd: path.join(__dirname, '..'), env, encoding: 'utf8', timeout: 20000 });
+    assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stderr, /멈춤 — --event/, `${args.join(' ') || '(인자 없음)'}: --event 없이는 멈춤`);
+  }
 });

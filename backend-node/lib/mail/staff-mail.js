@@ -14,6 +14,7 @@
      - 바깥 주소는 있는데 이 행사 연사·참가사가 아니면 → «모르는 주소» (사람이 고름)
 ═══════════════════════════════════════════════════════════════ */
 const { isOurs, domainOf } = require('../../routes/mail-forward');
+const { FREE_MAIL } = require('../../routes/mail-suggest');   // 무료 메일 도메인(screen.js와 같은 목록, DB를 안 부르는 쪽)
 
 const norm = (v) => String(v || '').trim().toLowerCase();
 
@@ -46,8 +47,9 @@ function matchStaffMail({ to = [], cc = [] }, byMail, opt = {}) {
     const owners = [...new Map(hits.map((h) => [`${h.who.t}:${h.who.id}`, h.who])).values()];
     if (owners.length > 1) return { why: 'multi', out };
     if (!owners.length) return { why: 'unknown', out };
-    // 아는 상대 말고 다른 회사 도메인이 같이 있으면 «여러 곳»으로 본다 — 같은 회사 동료는 같은 도메인
-    const known = new Set(hits.map((h) => domainOf(h.a.addr)));
+    // 아는 상대 말고 다른 회사 도메인이 같이 있으면 «여러 곳»으로 본다 — 같은 회사 동료는 같은 도메인.
+    // gmail·naver 같은 무료 메일은 도메인이 같아도 같은 회사가 아니다 — 모르는 무료 메일 주소가 섞이면 «여러 곳»
+    const known = new Set(hits.map((h) => domainOf(h.a.addr)).filter((d) => !FREE_MAIL.has(d)));
     const other = out.filter((a) => !byMail.get(a.addr) && !known.has(domainOf(a.addr)));
     if (other.length) return { why: 'multi', out };
     return { who: owners[0], addr: hits[0].a.addr, out };
