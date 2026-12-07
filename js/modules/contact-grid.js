@@ -420,14 +420,15 @@ function renderStaffGrid(el, cur, data){
       : '<div class="gs-spi gs-none">특이사항 있는 기업이 없어요</div>';
     return head + `<tr class="gs-spr"><td colspan="11"><div class="gs-splist">${items}</div></td></tr>`;
   };
-  const cmp = `<div class="sec" style="overflow-x:auto">
+  const cmp = `<div class="sec gs-cmpbox">
     <div class="gs-hd"><b>담당자 비교 요약</b><span class="gs-sub">${list.length}명 · 특이사항 = 메모가 있거나 · 관심 상 반응이 있거나 · 주의 표시가 있는 기업 (부정 반응·부정 메모, new DB 같은 출처 메모, DM·메일 줄 제외)</span>
       <span class="gs-btns"><button class="btn bs" onclick="toggleGridSpecial('*all')">특이사항 모두 펼치기</button><button class="btn bs" onclick="toggleGridSpecial('*none')">모두 접기</button></span></div>
     <table class="gs-t gs-cmp" style="border-collapse:collapse;width:100%;min-width:760px">
     <thead><tr>${gth('name', 'rowspan="2"', '담당자')}${gth('week', 'colspan="2"', `주간누적 <span style="font-weight:400">${sl(mon)}~</span>`)}${gth('dtm', 'rowspan="2"', `오늘 ${sl(today)}<br>TM`)}${gth('ddm', 'rowspan="2"', `오늘 ${sl(today)}<br>DM`)}
       ${gth('tot', 'colspan="2"', '총계 관심')}${gth('prog', 'colspan="3"', '진행')}${gth('sp', 'rowspan="2"', '특이사항')}</tr>
     <tr>${gth('week', '', 'TM')}${gth('week', '', 'DM')}${gth('tot', '', '상')}${gth('tot', '', '중·하')}${gth('prog', '', 'TM 진행률')}${gth('prog', '', 'DM 진행률')}${gth('prog', '', '목표 달성')}</tr></thead>
-    <tbody>${list.map(cmpRow).join('') || `<tr><td colspan="11" style="${td};text-align:center;color:var(--i4);padding:20px">담당자가 없어요</td></tr>`}</tbody></table></div>`;
+    <tbody>${list.map(cmpRow).join('') || `<tr><td colspan="11" style="${td};text-align:center;color:var(--i4);padding:20px">담당자가 없어요</td></tr>`}</tbody></table></div>
+    <div class="gs-rsz" title="끌어서 높이 조절 · 더블클릭하면 전체 보기"></div>`;
   /* 명단 — 엑셀 TM 현황 시트 */
   let no = 0;
   const hit = (row) => !q || [row.name, ...fullContacts(coOf(row.org_id)).flatMap(p => [p.nameKo, p.nameEn, p.phone1, p.phone2, p.email1])]
@@ -482,7 +483,71 @@ function renderStaffGrid(el, cur, data){
       <tr><th style="${th}">성명</th><th style="${th}">연락처</th><th style="${th}">이메일</th><th style="${th}">1차</th><th style="${th}">2차</th>
         <th style="${th}">1차</th><th style="${th}">2차</th><th style="${th}">3차</th><th style="${th}">TM 횟수</th>${SUM_B.map(b => `<th style="${th}">${b}</th>`).join('')}</tr></thead>
       <tbody>${body || `<tr><td colspan="17" style="${td};text-align:center;color:var(--i4);padding:30px">명단이 없어요</td></tr>`}</tbody></table></div>`;
+  fitCmpBox(el);
 }
+
+/* «담당자 비교 요약» 높이 — 아래 경계(.gs-rsz)를 끌어 늘리고 줄인다(사이드바 .sb-resize와 같은 방식, 12-07).
+   이 칸은 #v-grid(높이 고정 세로 flex) 안의 가로 스크롤 상자라 flex에 눌려 첫 줄만 반쯤 보이고 머리(sticky)가 줄을 덮었다.
+   → 칸은 flex에 눌리지 않게(flex:none) 높이를 직접 정한다.
+     최소 = 머리줄 + 첫 줄, 최대 = 전체(특이사항 펼침 포함)가 다 보이는 높이 — 데스크톱은 아래 표 머리가 남게 화면 안으로.
+     정한 높이는 이 브라우저에 기억하고, 더블클릭하면 지운다(= 전체 보기). 포인터 이벤트라 휴대폰 터치로도 끌린다 */
+const CMP_H_KEY = 'ct-grid-cmp-h';
+const CMP_KEEP = 120;   // 데스크톱에서 아래 «구분» 표 머리가 보이게 남기는 높이
+const cmpSaved = () => { try { return parseInt(localStorage.getItem(CMP_H_KEY), 10) || 0; } catch(e){ return 0; } };
+function cmpBounds(el, box, grip){
+  const top = box.getBoundingClientRect().top;
+  const bar = box.offsetHeight - box.clientHeight;             // 가로 스크롤 막대 높이
+  const row = box.querySelector('tbody tr');
+  const min = Math.ceil((row ? row.getBoundingClientRect().bottom - top + box.scrollTop : box.scrollHeight) + bar);
+  let max = box.scrollHeight + bar;
+  if(getComputedStyle(el).overflowY === 'hidden')               // 데스크톱 — #v-grid가 스크롤되지 않으니 화면 안에서 멈춘다
+    max = Math.min(max, el.getBoundingClientRect().bottom - top - grip.offsetHeight - CMP_KEEP);
+  return { min, max: Math.max(min, Math.floor(max)) };
+}
+function setCmpH(el, box, grip, want){
+  box.style.height = '';                                        // 내용 높이부터 다시 잰다(특이사항 펼침·창 폭에 따라 바뀜)
+  const { min, max } = cmpBounds(el, box, grip);
+  const h = Math.max(min, Math.min(max, want || max));
+  box.style.height = h + 'px';
+  return h;
+}
+function fitCmpBox(el){
+  const box = el.querySelector('.gs-cmpbox'), grip = el.querySelector('.gs-rsz');
+  if(!box || !grip) return;
+  setCmpH(el, box, grip, cmpSaved());
+  let y0 = 0, h0 = 0, drag = false;
+  grip.addEventListener('pointerdown', e => {
+    if(e.button > 0) return;
+    drag = true; y0 = e.clientY; h0 = box.offsetHeight;
+    grip.setPointerCapture?.(e.pointerId);
+    grip.classList.add('dragging');
+    document.body.style.userSelect = 'none';
+    e.preventDefault();
+  });
+  grip.addEventListener('pointermove', e => {
+    if(!drag) return;
+    const { min, max } = cmpBounds(el, box, grip);
+    box.style.height = Math.max(min, Math.min(max, h0 + e.clientY - y0)) + 'px';
+  });
+  const end = () => {
+    if(!drag) return;
+    drag = false;
+    grip.classList.remove('dragging');
+    document.body.style.userSelect = '';
+    try { localStorage.setItem(CMP_H_KEY, String(box.offsetHeight)); } catch(e){}
+  };
+  grip.addEventListener('pointerup', end);
+  grip.addEventListener('pointercancel', end);
+  grip.addEventListener('dblclick', () => {
+    try { localStorage.removeItem(CMP_H_KEY); } catch(e){}
+    setCmpH(el, box, grip, 0);
+  });
+}
+/* 창 크기가 바뀌면 화면 안 최대 높이도 바뀐다 */
+window.addEventListener('resize', () => {
+  const el = document.getElementById('v-grid');
+  if(el?.classList.contains('g-staff') && el.offsetParent) { const box = el.querySelector('.gs-cmpbox'), grip = el.querySelector('.gs-rsz'); if(box && grip) setCmpH(el, box, grip, cmpSaved()); }
+});
 
 /* ══════════════════════════════════════════
    엑셀

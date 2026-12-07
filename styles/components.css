@@ -1087,6 +1087,13 @@ tr.row-sel{background:var(--ad)}
   .gs-spp{grid-column:1 / -1}
   .gs-spm{grid-column:1 / -1;white-space:normal}
 }
+/* «담당자 비교 요약» 높이 조절(12-07) — 칸은 flex에 눌리지 않고(높이는 contact-grid.js fitCmpBox가 정함), 아래 손잡이를 끌어 바꾼다 */
+.gs-cmpbox{flex:none;overflow:auto}
+.gs-rsz{flex:none;position:relative;height:10px;margin:0 var(--pad-x);cursor:row-resize;touch-action:none;border-bottom:1px solid var(--i6)}
+.gs-rsz::after{content:"";position:absolute;left:50%;top:3px;width:40px;height:4px;margin-left:-20px;border-radius:var(--rd-pill);background:var(--i5)}
+.gs-rsz:hover,.gs-rsz.dragging{border-bottom-color:var(--a)}
+.gs-rsz:hover::after,.gs-rsz.dragging::after{background:var(--a)}
+@media(max-width:768px){.gs-rsz{height:18px}.gs-rsz::after{top:7px}}
 /* 휴대폰 담당자별(12-06) — #v-grid는 높이가 정해진 세로 flex 상자(.view, overflow:hidden)인데 두 요약 표 단락(.sec)이
    overflow-x:auto라 «스크롤 상자»가 되어 flex에 눌렸다(390px: 비교 표 320→151px·구분 표 832→14px·명단 .tw 0px).
    눌린 단락마다 세로 스크롤이 생기고 thead th의 sticky가 그 안 맨 위에 붙어 특이사항 명단을 덮었다.
