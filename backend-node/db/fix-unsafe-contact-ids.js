@@ -21,7 +21,8 @@ const pool = require('./pool');
 
 const APPLY = process.argv.includes('--apply');
 const REFS = [['participations', 'contact_id'], ['exhibitor_contacts', 'contact_id'],
-  ['speakers', 'contact_id'], ['speaker_contacts', 'contact_id'], ['contact_attempts', 'contact_id'], ['sales_targets', 'contact_id'], ['round_members', 'contact_id']];
+  ['speakers', 'contact_id'], ['speaker_contacts', 'contact_id'], ['contact_attempts', 'contact_id'], ['sales_targets', 'contact_id'], ['round_members', 'contact_id'],
+  ['newsletter_recipients', 'contact_id']];   // 표가 없는 DB에서는 아래에서 뺀다
 const unsafe = (id) => !Number.isSafeInteger(Number(id));
 const filled = (v) => v != null && String(v).trim() !== '';
 
@@ -29,6 +30,9 @@ const filled = (v) => v != null && String(v).trim() !== '';
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    for (let i = REFS.length - 1; i >= 0; i--) {
+      if (!(await client.query(`SELECT to_regclass($1) t`, [REFS[i][0]])).rows[0].t) REFS.splice(i, 1);
+    }
     const rows = (await client.query(`SELECT * FROM contacts`)).rows;
     const cols = Object.keys(rows[0] || {}).filter((c) => c !== 'id');
     const refCount = {};

@@ -14,6 +14,27 @@
    비워 두므로 저장 요청은 나가지 않는다.
 ═══════════════════════════════════════════════════════════════ */
 
+/* 뉴스레터 발송 명단 — 업체 홍보메일 수신자를 옮겨 온 모양(이름 모르는 주소가 대부분, 아는 사람은 연락처 id만) */
+function newsletter(orgs){
+  const SRC = '예시 업체 홍보메일 수신자';
+  const row = (i, email, extra = {}) => ({ id: `NL-T${i}`, email, name: '', org_name: '', org_guess: '', source: SRC,
+    added_at: day(-2), added_by: '테스트 데이터', unsubscribed_at: '', unsubscribe_note: '', contact_id: '', org_id: '', note: '', ...extra });
+  return [
+    row(1, 'contact1001@example.com', { name: '김하늘', org_name: orgs[0].name_ko, org_id: orgs[0].id, contact_id: 1001, org_guess: 'Master DB 연락처의 소속' }),
+    row(2, 'contact1003@example.com', { name: '박지우', org_name: orgs[2].name_ko, org_id: orgs[2].id, contact_id: 1003, org_guess: 'Master DB 연락처의 소속' }),
+    row(3, 'sales@greencell.example.com', { org_name: orgs[0].name_ko, org_id: orgs[0].id, org_guess: '같은 도메인 기존 연락처 1명의 기업' }),
+    row(4, 'info@corelabs.example.com', { org_name: orgs[5].name_ko, org_id: orgs[5].id, org_guess: '기업DB 홈페이지 도메인' }),
+    row(5, 'design.studio01@example.net', { note: '무료 메일 — 소속 모름' }),
+    row(6, 'expo.partner77@example.net', { note: '무료 메일 — 소속 모름' }),
+    row(7, 'hello@stagecraft.example.org', { note: '회사 도메인이지만 기업DB·기존 연락처에 없음' }),
+    row(8, 'event.team@example.net', { note: '무료 메일 — 소속 모름' }),
+    row(9, 'mkt@printhouse.example.org', { note: '회사 도메인이지만 기업DB·기존 연락처에 없음' }),
+    row(10, 'booth.maker@example.net', { note: '무료 메일 — 소속 모름', unsubscribed_at: day(-1), unsubscribe_note: '회신으로 거부' }),
+    row(11, 'pr@mirae.example.com', { org_name: orgs[6].name_ko, org_id: orgs[6].id, org_guess: '기업DB 홈페이지 도메인', source: '지난 행사 뉴스레터 명단', added_at: day(-40) }),
+    row(12, 'contact1005@example.com', { name: '정민호', org_name: orgs[4].name_ko, org_id: orgs[4].id, contact_id: 1005, org_guess: 'Master DB 연락처의 소속', source: '지난 행사 뉴스레터 명단', added_at: day(-40) }),
+  ];
+}
+
 /* 행사 넷 — 이름은 실제 행사를 따르고, 사람·기업은 전부 지어낸다 */
 const KIC  = '2026 KIC';        // 컨퍼런스 (연사)
 const AIA  = '2026 AIA';        // 심포지엄 (연사)
@@ -333,5 +354,6 @@ export function buildTestFixtures(){
     speaker_contacts: speakerContacts, speaker_logs: speakerLogs,
     watch_folders: [], watch_files: [],
     contact_rounds: rounds, round_members: members, contact_attempts: attempts,
+    newsletter_recipients: newsletter(orgs),
   };
 }

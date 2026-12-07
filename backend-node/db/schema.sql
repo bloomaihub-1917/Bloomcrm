@@ -1327,3 +1327,24 @@ CREATE INDEX IF NOT EXISTS idx_floor_plans_event ON floor_plans(event_id);
 
 -- 부스 단가 구간 — 'early'|'pre'|'regular', 비우면 신청일(app_received_at)과 행사 설정 tiers 마감일로 자동
 ALTER TABLE exhibitors ADD COLUMN IF NOT EXISTS price_tier TEXT;
+
+-- 뉴스레터 발송 명단 (2026-12-07) — 연락처와 따로, 메일 주소 한 줄 = 한 명. 아는 사람·기업이면 id만 잇는다.
+-- unsubscribed_at이 비어 있으면 보낸다. contact_id는 연락처 id를 바꾸거나 합칠 때 같이 고친다(CLAUDE.md)
+-- (db/migrations/add-newsletter-recipients.js · 화면: Master DB 왼쪽 «메일링 › 뉴스레터 명단»)
+CREATE TABLE IF NOT EXISTS newsletter_recipients (
+  id               TEXT PRIMARY KEY,   -- NL-xxxxx
+  email            TEXT NOT NULL,      -- 소문자
+  name             TEXT,
+  org_name         TEXT,               -- 기업명(추정이면 org_guess에 근거)
+  org_guess        TEXT,
+  source           TEXT,               -- 쇼올 메일 2026-12-05 수신자 …
+  added_at         TEXT,
+  added_by         TEXT,
+  unsubscribed_at  TEXT,               -- 수신거부한 날 — 비면 수신
+  unsubscribe_note TEXT,
+  contact_id       TEXT,
+  org_id           TEXT,
+  note             TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_newsletter_email ON newsletter_recipients (lower(email));
+CREATE INDEX IF NOT EXISTS idx_newsletter_contact ON newsletter_recipients (contact_id);

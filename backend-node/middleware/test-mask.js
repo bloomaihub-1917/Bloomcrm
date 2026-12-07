@@ -72,6 +72,7 @@ const RULES = {
   speaker_logs: { counterpart: N, subject: H, body: H, answer: H },
   round_members: { org_name: N, caution: H },
   contact_attempts: { contact_name: N, phone: H, note: H },
+  newsletter_recipients: { email: H, name: N, org_name: N, note: H, unsubscribe_note: H },
 };
 
 /* 감사 기록의 link — 화면이 어디로 이동할지(kind·id)는 남기고 원본 값은 뺀다 */

@@ -51,6 +51,7 @@ export function switchApp(app, btn){
     });
   }
   document.querySelectorAll('.page').forEach(p => p.classList.remove('on'));
+  document.getElementById('mdb-news-btn')?.classList.remove('on');   // 뉴스레터 명단(page-news)에서 나간다
   const pg = document.getElementById('page-'+app);
   if(pg) pg.classList.add('on');
   document.querySelectorAll('.sbp').forEach(p => p.classList.remove('on'));

@@ -254,6 +254,13 @@ const TABLES = {
       'subject', 'body', 'answered_at', 'answer', 'status', 'author_email', 'author_name',
       'read_at', 'read_by'],
   },
+  /* 뉴스레터 발송 명단 — 연락처와 따로, 메일 주소 한 줄 = 한 명 (db/migrations/add-newsletter-recipients.js).
+     화면은 로그인 때 읽지 않고 «뉴스레터 명단»을 열 때 읽는다 — 표가 아직 없는 DB에서도 로그인이 깨지지 않게 */
+  newsletter_recipients: {
+    table: 'newsletter_recipients', pk: 'id', idPrefix: 'NL-',
+    columns: ['id', 'email', 'name', 'org_name', 'org_guess', 'source', 'added_at', 'added_by',
+      'unsubscribed_at', 'unsubscribe_note', 'contact_id', 'org_id', 'note'],
+  },
 };
 
 let seq = 0;
@@ -557,7 +564,7 @@ const REPLACE_ALL_OK = new Set(['sectors']);
 /* 같은 사람이 연락처 두 줄로 생긴 것을 하나로 합친다.
    행사에서 참가자를 넣고 연사 화면에서 또 넣으면 같은 사람이 둘이 된다.
    { keep, drop }: drop을 가리키던 곳을 모두 keep으로 옮기고, keep의 빈 칸을 drop 값으로 채운 뒤 drop을 지운다.
-   연락처 id를 가리키는 곳은 CLAUDE.md의 여덟 곳과 같다. 한 트랜잭션이라 중간에 실패하면 아무것도 바뀌지 않는다. */
+   연락처 id를 가리키는 곳은 CLAUDE.md의 목록과 같다(뉴스레터 명단은 아래에서 따로). 한 트랜잭션이라 중간에 실패하면 아무것도 바뀌지 않는다. */
 const CONTACT_REFS = [['participations', 'contact_id'], ['exhibitor_contacts', 'contact_id'],
   ['speakers', 'contact_id'], ['speaker_contacts', 'contact_id'], ['contact_attempts', 'contact_id'],
   ['sales_targets', 'contact_id'], ['round_members', 'contact_id']];
@@ -615,6 +622,11 @@ async function mergeContacts(req, res, { keep, drop, set }) {
     for (const [t, c] of CONTACT_REFS) {
       const r = await client.query(`UPDATE "${t}" SET "${c}" = $2 WHERE "${c}" = $1`, [drop, keep]);
       if (r.rowCount) moved[t] = r.rowCount;
+    }
+    /* 뉴스레터 명단 — 표가 아직 없는 DB(마이그레이션 전)에서도 합치기가 깨지지 않게 있을 때만 */
+    if ((await client.query(`SELECT to_regclass('newsletter_recipients') t`)).rows[0].t) {
+      const r = await client.query(`UPDATE newsletter_recipients SET contact_id = $2 WHERE contact_id = $1`, [drop, keep]);
+      if (r.rowCount) moved.newsletter_recipients = r.rowCount;
     }
     await client.query(`UPDATE activity_log SET link = replace(link, $1, $2) WHERE link LIKE '%' || $1 || '%'`,
       [`"${drop}"`, `"${keep}"`]);
