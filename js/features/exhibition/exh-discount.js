@@ -3,7 +3,7 @@
 
    몇몇 기업은 부스 값을 정가대로 받지 않고 «얼마를 깎아 준다»로 합의한다
    (예: 2부스 특별할인). 할인율은 기업마다 제각각이라 받지 않고, 깎아 주는
-   금액(«할인가») 하나만 적는다. 금액은 VAT 포함 — 받을 돈과 같은 기준이다.
+   금액(«할인가») 하나만 적는다. 금액은 받을 돈과 같은 기준 — 원화는 VAT 포함, USD는 VAT 없음.
 
    ── 왜 금액 항목 한 줄로 두나 ──
    청구액·잔액·재발행 알림·인보이스 발행 금액은 모두 «금액 항목 합계»를 본다.
@@ -111,7 +111,7 @@ export function discountBlock(x){
       ${row('<b>청구 금액 (할인 후)</b>', `<b>${escapeHtml(fmtMoney(list - d, cur))}</b>`, ';border-top:1px solid var(--i8);margin-top:3px')}
     </div>` : ''}
     <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-      <label for="sd-in-${escAttr(x.id)}" style="font-size:var(--fs-11);color:var(--i4)">할인가 (VAT 포함, ${escapeHtml(cur)})</label>
+      <label for="sd-in-${escAttr(x.id)}" style="font-size:var(--fs-11);color:var(--i4)">할인가 (${cur === 'KRW' ? 'VAT 포함, ' : ''}${escapeHtml(cur)})</label>
       <input class="fi" id="sd-in-${escAttr(x.id)}" inputmode="numeric" value="${d ? escapeHtml(String(d)) : ''}" placeholder="예: 2200000"
         style="flex:1 1 120px;min-width:0;font-size:var(--fs-11_5);padding:5px;text-align:right">
       <button class="btn bs" style="flex:0 0 auto" onclick="setSpecialDiscount('${escAttr(x.id)}')">${d ? '할인가 고치기' : '할인가 적용'}</button>

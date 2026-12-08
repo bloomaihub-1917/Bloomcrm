@@ -249,7 +249,7 @@ function boothPriceSummary(c){
   const t = PRICE_TIERS.find(([k]) => p[k]?.krw || p[k]?.usd);
   if(!t) return '금액 미정';
   const v = p[t[0]];
-  return `금액 ${t[1]} ${[v.krw ? '₩' + fmtN(v.krw) : '', v.usd ? '$' + fmtN(v.usd) : ''].filter(Boolean).join(' / ')}`;
+  return `금액 ${t[1]} ${[v.krw ? '₩' + fmtN(v.krw) + '(VAT 별도)' : '', v.usd ? '$' + fmtN(v.usd) : ''].filter(Boolean).join(' / ')}`;
 }
 export function openBoothPrices(rowId){
   const c = CODE_LISTS.find(x => x.id === rowId);
@@ -267,15 +267,15 @@ export function openBoothPrices(rowId){
     oninput="this.value=this.value.replace(/[^0-9.,]/g,'')">`;
   pop.innerHTML = `<div class="modal" style="max-width:680px;width:94vw">
     <div class="mh"><div class="mt2">${escapeHtml(c.label || c.code)} — 부스 단가</div></div>
-    <div class="mb"><div style="font-size:var(--fs-12);line-height:1.6;color:var(--i4);margin-bottom:14px">부스 <b>1개</b> 기준 금액이에요(부가세 별도라면 아래 설명에 적어 두세요). 모르는 칸은 비워 두면 그 구간·통화는 자동으로 넣지 않아요.
+    <div class="mb"><div style="font-size:var(--fs-12);line-height:1.6;color:var(--i4);margin-bottom:14px">부스 <b>1개</b> 기준 금액이에요. <b>원화는 VAT 별도</b>로 적으세요 — 기업 금액에는 ×1.1(VAT 포함)로 들어가요(예: 1,250,000 → 1,375,000). USD는 VAT 없이 적은 그대로 들어가요. 모르는 칸은 비워 두면 그 구간·통화는 자동으로 넣지 않아요.
         조기·사전을 나누는 기준(선착순 부스 수·마감일)은 이 화면 아래 «단가 구간»에서 정해요.</div>
     <div style="display:grid;grid-template-columns:70px 1fr 1fr;gap:10px;align-items:center;font-size:var(--fs-13)">
-      <span></span><b style="text-align:right">KRW (₩)</b><b style="text-align:right">USD ($)</b>
+      <span></span><b style="text-align:right">KRW (₩, VAT 별도)</b><b style="text-align:right">USD ($)</b>
       ${PRICE_TIERS.map(([k, l]) => `<b>${l}</b>${cell(k, 'krw')}${cell(k, 'usd')}`).join('')}
     </div>
     <div class="mlbl" style="margin-top:14px">설명 (인보이스·안내에 참고할 내용)</div>
     <textarea class="fi" id="bprice-note" rows="4" style="width:100%;font-size:var(--fs-13);line-height:1.6;resize:vertical"
-      placeholder="예: 부가세 별도 · 조립부스는 기본 벽체·상호 간판·조명·전기 콘센트 포함">${escapeHtml(p.note || '')}</textarea></div>
+      placeholder="예: 조립부스는 기본 벽체·상호 간판·조명·전기 콘센트 포함">${escapeHtml(p.note || '')}</textarea></div>
     <div class="mf2">
       <button class="btn" onclick="document.getElementById('bprice-modal').remove()">취소</button>
       <button class="btn bp" onclick="saveBoothPrices('${escAttr(c.id)}')">저장</button>

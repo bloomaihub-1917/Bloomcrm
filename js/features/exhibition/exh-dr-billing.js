@@ -13,6 +13,16 @@ import { exhDrUi } from './exh-drawer-ui.js';
 import { sct, switchExhDT, taxStageBar } from '../../modules/exh-drawer.js';
 import { ackExhAlert, ackedNote, appMark, appSeqLabel, gapAckToken, reissueAckToken, voidExhItem } from './exh-dr-progress.js';
 import { discountBlock, discountOf, listPriceOf } from './exh-discount.js';
+import { PRICE_ORIGIN, VAT_RATE, hasVat } from './exh-booth-price.js';
+
+/* 부스 단가에서 자동으로 넣은 줄 — 단가표(VAT 별도)에 ×1.1을 한 VAT 포함 금액이다. 원화만.
+   직접 넣은 줄은 VAT를 따로 따지지 않으니(적은 금액 그대로) 표시하지 않는다. */
+const isVatLine = (i) => i.origin === PRICE_ORIGIN && hasVat(i.currency || 'KRW');
+/* 이름 칸은 길면 잘리니(…) 줄 아래 한 줄로 적는다 — designTargetRow와 같은 자리 */
+const vatRow = (i) => !isVatLine(i) ? '' : `
+  <div style="padding:0 8px 6px;background:var(--i9);border-radius:0 0 6px 6px;margin-top:-1px;font-size:var(--fs-10_5);color:var(--i4)">
+    <span class="pill p-blue" style="font-size:var(--fs-9)">VAT 포함</span>
+    단가표 ${escapeHtml(money(Math.round(Number(i.unit_price) / (1 + VAT_RATE))))}원(VAT 별도) × 1.1 = ${escapeHtml(money(i.unit_price))}원</div>`;
 
 /* ══════════════════════════════════════════
    2) 정산 — 금액 항목 / 인보이스 / 세금계산서 / 입금
@@ -485,7 +495,7 @@ function dBilling(x){
             : `<button class="btn bs bl-mini" onclick="editItemRow('${escAttr(i.id)}')"
                  title="정산에서 직접 고칩니다 — 신청서를 거치지 않은 변경이라 기록에 남아요">✎</button>
                <span></span>`}
-        </div>${designTargetRow(x, i)}${open ? editHintRow(i) : ''}`;
+        </div>${vatRow(i)}${designTargetRow(x, i)}${open ? editHintRow(i) : ''}`;
         };
 
         /* 같은 품목이 회차별로 흩어져 있으면 한 줄로 묶어 적는다. 고칠 일이

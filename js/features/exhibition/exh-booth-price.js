@@ -10,6 +10,9 @@
    · 금액 줄은 «부스» 분류에 origin='booth_price'로 한 줄 둔다. 부스 타입·수량·구간이
      바뀌면 그 줄만 고친다. 사람이 직접 넣은 부스 금액 줄이 있으면 손대지 않는다 —
      둘 다 두면 부스 값을 두 번 청구한다.
+   · VAT: 단가표는 VAT 별도(정가표 그대로)로 두고, 금액 줄은 받을 돈 기준인 VAT 포함으로 넣는다
+     — 원화(KRW)만 ×1.1(원 단위 반올림). 해외기업 USD는 부가세를 받지 않으니 단가 그대로.
+     (2026-12-08 오너 «VAT 포함으로 진행해» — 1부스 조기 1,250,000 → 1,375,000)
 
    탭(exh-tab.js)은 이 파일을 import하지 않는다 — patchExh가 window.syncBoothPrice로 부른다.
 ═══════════════════════════════════════════════════════════════ */
@@ -23,6 +26,10 @@ import { isBookOnly, isNoBooth, isSharedBooth, patchExh, refreshExhViews } from 
 
 export const PRICE_ORIGIN = 'booth_price';
 export const TIERS = [['early', '조기'], ['pre', '사전'], ['regular', '일반']];
+export const VAT_RATE = 0.1;
+/* 단가표(VAT 별도) → 금액 줄(받을 돈). 원화만 VAT를 붙인다 */
+export const hasVat = (cur) => cur === 'KRW';
+export const withVat = (unit, cur) => hasVat(cur) ? Math.round(unit * (1 + VAT_RATE)) : unit;
 const tierLabel = (k) => (TIERS.find(t => t[0] === k) || [, ''])[1];
 
 function parse(raw){ try { const o = JSON.parse(raw || '{}'); return o && typeof o === 'object' ? o : {}; } catch { return {}; } }
@@ -92,7 +99,8 @@ export function boothPriceFor(x){
   const { tier, auto, why } = tierOf(x);
   const cur = currencyFor(x);
   const row = x.booth_type ? boothRow(x) : null;
-  const unit = row ? Number(parse(row.prices)[tier]?.[cur.toLowerCase()]) || 0 : 0;
+  const base = row ? Number(parse(row.prices)[tier]?.[cur.toLowerCase()]) || 0 : 0;   // 단가표 값(VAT 별도)
+  const unit = withVat(base, cur);                                                          // 줄 단가(KRW는 VAT 포함)
   const qty = boothQtyOf(x);
   /* 금액은 청구 부스 수 × 단가 — 칸(billed_booth_qty)이 비면 실제 수와 같다. 줄의 수량은 실제 수 그대로 */
   const billedQty = qty && boothQtyInfo(x).fieldValue !== null ? boothQtyInfo(x).fieldValue : qty;
@@ -101,7 +109,7 @@ export function boothPriceFor(x){
   if(!x.booth_type || qty === 0) state = 'none';
   else if(manual.length) state = 'manual';
   else if(!unit) state = 'noprice';
-  return { tier, auto, why, cur, unit, qty, billedQty, amount: unit * billedQty, label: row ? (row.label || row.code) : (x.booth_type || ''), state };
+  return { tier, auto, why, cur, base, unit, vat: hasVat(cur), qty, billedQty, amount: unit * billedQty, label: row ? (row.label || row.code) : (x.booth_type || ''), state };
 }
 
 /* 금액 줄 맞추기. 반환: 'set' | 'removed' | 'same' | 'manual' | 'noprice' | 'none' */
@@ -126,7 +134,8 @@ export async function syncBoothPrice(exhId, { quiet = false } = {}){
 
   const name = `${p.label} (${tierLabel(p.tier)})`;
   const fields = { category: 'booth', name, qty: String(p.qty), unit_price: String(p.unit),
-    amount: String(p.amount), currency: p.cur, billable: 'yes', origin: PRICE_ORIGIN };
+    amount: String(p.amount), currency: p.cur, billable: 'yes', origin: PRICE_ORIGIN,
+    note: p.vat ? '부스 단가에서 자동 · VAT 포함' : '부스 단가에서 자동' };
   const [cur, ...extra] = auto;
   for(const i of extra){   // 혹시 두 줄이 되면 하나만 남긴다
     const at = EXH_ITEMS.indexOf(i); if(at >= 0) EXH_ITEMS.splice(at, 1);
@@ -136,7 +145,7 @@ export async function syncBoothPrice(exhId, { quiet = false } = {}){
 
   const rec = cur ? { ...cur, ...fields }
     : { id: `XI-${Date.now()}_${Math.floor(Math.random() * 1000)}`, exhibitor_id: exhId, ...fields,
-        note: '부스 단가에서 자동', sort_order: nextItemSort(exhId), catalog_id: '', app_id: '', change_kind: '' };
+        sort_order: nextItemSort(exhId), catalog_id: '', app_id: '', change_kind: '' };
   const prev = cur ? { ...cur } : null;
   if(cur) Object.assign(cur, fields); else EXH_ITEMS.push(rec);
   const r = await saveExhItem(rec);
@@ -147,7 +156,7 @@ export async function syncBoothPrice(exhId, { quiet = false } = {}){
   if(!cur && r.id && r.id !== rec.id) rec.id = r.id;
   if(!quiet){
     trackAction('edit', '부스 금액 자동', x.company_name || '',
-      `부스 금액을 <b>${escapeHtml(name)}</b> ${p.cur} ${p.unit.toLocaleString()} × ${p.billedQty}${p.billedQty !== p.qty ? `(청구, 실제 ${p.qty})` : ''} = ${p.amount.toLocaleString()}로 맞췄어요`,
+      `부스 금액을 <b>${escapeHtml(name)}</b> ${p.cur} ${p.unit.toLocaleString()}${p.vat ? '(VAT 포함)' : ''} × ${p.billedQty}${p.billedQty !== p.qty ? `(청구, 실제 ${p.qty})` : ''} = ${p.amount.toLocaleString()}로 맞췄어요`,
       { kind: 'exhibitor', id: exhId, tab: 'billing' });
     refreshExhViews();
   }
@@ -183,7 +192,7 @@ export function boothPriceBlock(x){
   const t = tierDates(x.event_id);
   const opt = (v, l) => `<option value="${v}"${(x.price_tier || '') === v ? ' selected' : ''}>${l}</option>`;
   const autoL = `자동 (${tierLabel(tierOf({ ...x, price_tier: '' }).tier)})`;
-  const note = p.state === 'ok' ? `부스 금액 ${p.cur} ${p.unit.toLocaleString()} × ${p.billedQty}${p.billedQty !== p.qty ? `(청구 부스 수, 실제 ${p.qty})` : ''} = <b>${p.amount.toLocaleString()}</b> — 금액 탭에 자동으로 들어가요`
+  const note = p.state === 'ok' ? `부스 금액 ${p.cur} ${p.vat ? `${p.base.toLocaleString()}(VAT 별도) → ${p.unit.toLocaleString()}(VAT 포함)` : `${p.unit.toLocaleString()}(VAT 없음)`} × ${p.billedQty}${p.billedQty !== p.qty ? `(청구 부스 수, 실제 ${p.qty})` : ''} = <b>${p.amount.toLocaleString()}</b> — 금액 탭에 자동으로 들어가요`
     : p.state === 'manual' ? '직접 넣은 부스 금액 줄이 있어 자동으로 넣지 않아요 — 단가대로 하려면 그 줄을 지우세요'
     : p.state === 'noprice' ? `«${escapeHtml(p.label)}» ${tierLabel(p.tier)} ${p.cur} 단가가 비어 있어요 — 행사 › 부스에서 적으세요`
     : '부스 타입을 고르면 단가대로 금액이 들어가요';
