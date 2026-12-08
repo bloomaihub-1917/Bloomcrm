@@ -39,7 +39,7 @@ import {
   exhEvent, EVENT_LIST,
 } from '../state.js';
 import { exhNames, exhContact, isBoothGiven, boothViewRows, parseBooth, isSharedBooth, boothDesignState, SELF_BUILD_TYPE, hostOf, boothTypeText, STEPS, cellState, progressOf, visibleList } from './exh-tab.js';
-import { activeExhibitors } from '../features/exhibition/exh-calc.js';
+import { activeExhibitors, eventUsesFloor } from '../features/exhibition/exh-calc.js';
 import { boothQtyInfo, isBillable, billedAmount, paidAmount, currencyOf, settleState, settleByCurrency } from '../features/exhibition/exh-calc.js';
 import { openInquiriesFor } from '../state.js';
 import { showSaveErrorToast } from '../api.js';
@@ -1102,9 +1102,11 @@ export async function exportBoothStatus(){
     wb.creator = 'Bloom CRM';
     wb.created = new Date();
     const ws = wb.addWorksheet('부스 현황', { views: [{ state: 'frozen', ySplit: 1, xSplit: 4 }] });
+    /* 층 없는 행사(EVK 등)는 층 열을 뺀다 — 화면 부스 현황 표와 같은 기준(eventUsesFloor) */
+    const useFloor = eventUsesFloor(evKey);
     const COLS = [
       ['신청순', 7], ['부스번호', 10], ['부스 정렬', 8], ['업체명(국문)', 24], ['업체명(영문)', 26],
-      ['층', 6], ['부스 타입', 18], ['칸 수', 6], ['수량', 6], ['공동 부스', 9], ['등급', 9],
+      ...(useFloor ? [['층', 6]] : []), ['부스 타입', 18], ['칸 수', 6], ['수량', 6], ['공동 부스', 9], ['등급', 9],
       ['배정 확정', 9], ['시공사', 18], ['시공사 담당자', 12], ['시공사 연락처', 15],
       ['부스 도면', 14], ['도면 받은 날', 12], ['모기업', 22],
     ];
@@ -1124,7 +1126,7 @@ export async function exportBoothStatus(){
         String(x.booth_no ?? ''),
         b.first === Infinity ? null : b.first,
         n.ko || '', n.en || '',
-        x.booth_floor || '',
+        ...(useFloor ? [x.booth_floor || ''] : []),
         boothTypeText(x.booth_type),
         shared || b.kind === 'none' ? null : b.count,
         x.booth_qty ? (Number(String(x.booth_qty).replace(/[^0-9.]/g, '')) || String(x.booth_qty)) : null,
@@ -1141,8 +1143,10 @@ export async function exportBoothStatus(){
       r.eachCell({ includeEmpty: true }, (cell, ci) => {
         cell.font = FONT;
         cell.border = { bottom: BORDER, right: BORDER };
-        const left = ci === 4 || ci === 5 || ci === 7 || ci === 13;
-        cell.alignment = { vertical: 'middle', horizontal: left ? 'left' : 'center', wrapText: ci === 4 || ci === 5 };
+        const h = COLS[ci - 1]?.[0];   // 층 열이 빠지면 번호가 밀리므로 열 이름으로 본다
+        const wrap = h === '업체명(국문)' || h === '업체명(영문)';
+        const left = wrap || h === '부스 타입' || h === '시공사';
+        cell.alignment = { vertical: 'middle', horizontal: left ? 'left' : 'center', wrapText: wrap };
       });
     });
     ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: rows.length + 1, column: COLS.length } };

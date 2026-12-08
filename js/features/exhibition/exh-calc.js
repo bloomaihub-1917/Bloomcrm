@@ -20,6 +20,13 @@ export function activeExhibitors(evKey){
   return exhibitorsForEvent(evKey).filter(x => x.status !== CANCELLED);
 }
 
+/* 층은 층이 나뉜 행사(KIC 등)에서만 쓴다 — 일반 전시는 층이 없어 빈 칸·빈 열만 남았다(오너 지시, 2026-12-08).
+   설정 칸을 두지 않고 데이터로 판단한다: 그 행사 참가기업(취소 포함) 중 한 곳이라도 층을 적었으면 보이고,
+   아무도 없으면 층 열·칸·요약을 숨긴다. 데이터는 지우지 않는다 — 층을 한 번 적으면 다시 보인다. */
+export function eventUsesFloor(evKey){
+  return exhibitorsForEvent(evKey || exhEvent).some(x => String(x.booth_floor ?? '').trim());
+}
+
 /* 서버가 id를 생성하는 일괄 등록 직후에만 쓰는 재조회 — 화면 전체를 다시 그리는
    loadFromSheets 대신 exhibitors만 가볍게 다시 읽는다. */
 export async function reloadExhibitors(){

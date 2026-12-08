@@ -152,6 +152,7 @@ export function setPayFil(v){ exhUi.payFil = exhUi.payFil === v && v !== 'all' ?
 /* 41개 함수를 ../features/exhibition/exh-calc.js로 옮겼다 — 이 파일에서도 쓰고, 옛 경로로 가져가는 곳도 있어 다시 내보낸다 */
 import { num, EXH_ROLES, activeExhibitors, reloadExhibitors, CANCELLED, money, TCELL, TPILL, liveInvoices, currencyOf, mixedCurrency, isBillable, billableItems, EXRENTAL_CHANNEL, isExrentalApp, exrentalBilled, ourBillableItems, needsReissue, billedAmount, invoiceGap, billedByCategory, isDoneRefund, isPendingRefund, paidAmount, paidBreakdown, pendingRefunds, payGroup, taxNeed, settleByCurrency, payDueDate, settleState, isOwing, isOverdue, isWaiting, refundDue, TAX_STAGES, GRAPHIC_STAGES, stageOf, stageAge, exhibitorTradeFor, fmtMoney, exhCfg, setExhCfg, daysSince, eventDeadlines } from '../features/exhibition/exh-calc.js';
 import { boothQtyInfo } from '../features/exhibition/exh-calc.js';   // 청구 부스 수 ≠ 실제 필터
+import { eventUsesFloor } from '../features/exhibition/exh-calc.js';  // 층 없는 행사는 요약의 층 칸을 숨긴다
 export { EXH_ROLES, activeExhibitors, reloadExhibitors, CANCELLED, money, TCELL, TPILL, liveInvoices, currencyOf, mixedCurrency, isBillable, billableItems, EXRENTAL_CHANNEL, isExrentalApp, exrentalBilled, ourBillableItems, needsReissue, billedAmount, invoiceGap, billedByCategory, isDoneRefund, isPendingRefund, paidAmount, paidBreakdown, pendingRefunds, payGroup, taxNeed, settleByCurrency, payDueDate, settleState, isOwing, isOverdue, isWaiting, refundDue, TAX_STAGES, GRAPHIC_STAGES, stageOf, stageAge, exhibitorTradeFor, fmtMoney, exhCfg, setExhCfg, daysSince, eventDeadlines } from '../features/exhibition/exh-calc.js';
 
 /* 부스 바뀐 곳 — 부스 번호를 고치면 «알린 부스»(마지막으로 보낸 메일의 «부스 번호:» 줄)와
@@ -1230,6 +1231,8 @@ function exhSummary(all){
 export function renderExhSummary(all){
   if(!all.length) return '';
   const s = exhSummary(all);
+  const useFloor = eventUsesFloor(exhEvent);
+  const noBoothSub = s.noBooth ? `<span style="color:var(--am)">부스 미배정 ${s.noBooth}곳</span>` : '부스 수 기준';
   const n = (v) => `<b style="font-size:var(--fs-17);font-weight:800">${v}</b>`;
   const sub = (t) => `<div style="font-size:var(--fs-10_5);color:var(--i4);margin-top:2px">${t}</div>`;
 
@@ -1253,11 +1256,11 @@ export function renderExhSummary(all){
         ${s.shared ? sub(`<span title="한 부스를 나눠 쓰는 기업이에요 — 기업 수에는 있고 부스 수에는 없습니다">공동 부스 ${s.shared}곳 제외</span>`) : ''}
         ${s.bookOnly ? sub(`<span title="프로그램북에만 오르는 참가예요 — 부스도 체크리스트도 세지 않습니다">프로그램북만 ${s.bookOnly}곳 제외</span>`) : ''}`)}
 
-      ${block('층', `<div style="display:flex;flex-wrap:wrap;gap:3px">${cnt(s.floor, 'p-gray')}</div>
-        ${sub(s.noBooth ? `<span style="color:var(--am)">부스 미배정 ${s.noBooth}곳</span>` : '부스 수 기준')}`)}
+      ${useFloor ? block('층', `<div style="display:flex;flex-wrap:wrap;gap:3px">${cnt(s.floor, 'p-gray')}</div>
+        ${sub(noBoothSub)}`) : ''}
 
       ${block('부스 타입', `<div style="display:flex;flex-wrap:wrap;gap:3px">${cnt(s.type, 'p-blue')}</div>
-        ${sub('부스 수 기준')}`, 2)}
+        ${sub(useFloor ? '부스 수 기준' : noBoothSub)}`, 2)}
 
       ${s.prev ? block('지난 행사 대비', `<div>${n(s.prev.back)}<span style="font-size:var(--fs-11);color:var(--i4)"> 재참가</span>
         <span style="color:var(--i6);margin:0 5px">·</span>${n(s.prev.fresh)}<span style="font-size:var(--fs-11);color:var(--i4)"> 신규</span></div>

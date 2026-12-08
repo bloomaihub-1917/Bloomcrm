@@ -9,7 +9,7 @@ import { trackAction } from '../../core/audit-log.js';
 import { BASE_KINDS, applyBoothItems, baseDoneCheck, baseKind, baseRecvAt, baseRecvItems, bookMissing, bookName, boothItemsPending, boothTypeOptions, fasciaName, hostOptions, introOver, isBookOnly, isBoothExc, isBoothGiven, isSharedBooth, patchExh, refreshExhViews } from '../../modules/exh-tab.js';
 import { EXH_APPS, EXH_ITEMS, appsFor, currentUser, exhEvent, getExhibitorById, getOrgById, invoicesFor, isVoided, itemsFor, liveItemsFor, openAppFor } from '../../state.js';
 import { escAttr, escapeHtml, td } from '../../utils.js';
-import { CANCELLED, boothQtyInfo, currencyOf, fmtMoney, invoiceGap, isBillable, money, needsReissue } from './exh-calc.js';
+import { CANCELLED, boothQtyInfo, currencyOf, eventUsesFloor, fmtMoney, invoiceGap, isBillable, money, needsReissue } from './exh-calc.js';
 import { exhDrUi } from './exh-drawer-ui.js';
 import { discountOf } from './exh-discount.js';
 import { builderBlock, dateRow, deleteExhApp, flagRow, grades, localId, saveExhApp, sct, syncTag, textRow } from '../../modules/exh-drawer.js';
@@ -696,6 +696,8 @@ function dBook(x){
 }
 
 function dProgress(x){
+  /* 층 없는 행사(EVK 등)는 층 칸을 그리지 않는다(오너 승인, 2026-12-08) — 이 기업에 층이 적혀 있거나 행사에 층 쓰는 곳이 있으면 그린다 */
+  const showFloor = !!String(x.booth_floor ?? '').trim() || eventUsesFloor(x.event_id || exhEvent);
   return `
   ${sct('매뉴얼', dateRow(x, 'manual_sent_at', '매뉴얼 발송') + dateRow(x, 'manual_replied_at', '매뉴얼 회신'))}
 
@@ -704,9 +706,9 @@ function dProgress(x){
       <div class="fg"><label class="fl">부스 번호</label>
         <input class="fi" style="font-size:var(--fs-12)" value="${escapeHtml(x.booth_no || '')}"
           onchange="setExhField('${escAttr(x.id)}','booth_no',this.value,'부스 번호')"></div>
-      <div class="fg"><label class="fl">층</label>
+      ${showFloor ? `<div class="fg"><label class="fl">층</label>
         <input class="fi" style="font-size:var(--fs-12)" value="${escapeHtml(x.booth_floor || '')}"
-          onchange="setExhField('${escAttr(x.id)}','booth_floor',this.value,'부스 층')"></div>
+          onchange="setExhField('${escAttr(x.id)}','booth_floor',this.value,'부스 층')"></div>` : ''}
     </div>
     <div class="fgr">
       <div class="fg"><label class="fl">부스 타입</label>

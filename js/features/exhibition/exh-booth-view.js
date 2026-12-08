@@ -8,11 +8,13 @@
 import { exhEvent } from '../../state.js';
 import { escAttr, escapeHtml, isMobile, td } from '../../utils.js';
 import { exhUi } from './exh-ui.js';
+import { eventUsesFloor } from './exh-calc.js';
 import { NO_BOOTH_LABEL, NO_BOOTH_TYPE, SELF_BUILD_TYPE, applyCell, boothDesignState, boothSortKey, boothTypeOptions, boothTypeText, boothTypes, coCell, countBy, emptyView, exhNames, gradeCls, groupByHost, hostOf, isNoBooth, isSharedBooth, parseBooth, setBoothTypeFil, setExhField, toggleExhFlag, toggleSharedBooth, viewShell } from '../../modules/exh-tab.js';
 
 function renderBoothView(list){
   if(!list.length){ exhUi.boothShown = { rows: [], dupBooth: new Set(), typeFil: exhUi.boothTypeFil }; return emptyView('표시할 기업이 없어요'); }
   const all0 = groupByHost([...list].sort((a, b) => boothSortKey(a) - boothSortKey(b)));
+  const useFloor = eventUsesFloor(exhEvent);   // 층 없는 행사(EVK 등)는 층 열을 빼고 그린다
   // 걸러도 배지의 숫자는 전체 기준을 유지한다 — 누를 때마다 숫자가 1로 바뀌면
   // 다른 타입이 몇 곳인지 알 수 없어 옮겨 다닐 수가 없다
   const rows = exhUi.boothTypeFil ? all0.filter(x => (x.booth_type || '') === exhUi.boothTypeFil) : all0;
@@ -66,7 +68,7 @@ function renderBoothView(list){
       return (wait ? `<span class="pill p-amber" title="도면을 못 받았거나 아직 확인하지 않은 독립부스예요">도면 확인 필요 ${wait}</span>` : '')
         + (fix ? `<span class="pill p-red" title="수정 요청한 뒤 아직 정리되지 않은 도면이에요">도면 수정 요청 ${fix}</span>` : '');
     })()
-    + '<span style="font-size:var(--fs-10_5);color:var(--i5);margin-left:2px">번호·층·수량은 행을 눌러 상세에서 고쳐요</span>';
+    + `<span style="font-size:var(--fs-10_5);color:var(--i5);margin-left:2px">번호·${useFloor ? '층·' : ''}수량은 행을 눌러 상세에서 고쳐요</span>`;
 
   /* 부스 타입은 배지가 아니라 탭으로 세운다 — 열두 개가 다른 배지들과 한 줄에
      섞여 있어 어느 것이 «지금 보는 것»인지 눈에 안 들어왔다. 비품 현황과 같은
@@ -117,7 +119,7 @@ function renderBoothView(list){
       <th style="min-width:44px;text-align:right">신청순</th>
       <th style="min-width:64px">부스</th>
       <th style="min-width:150px">기업</th>
-      <th style="min-width:46px">층</th>
+      ${useFloor ? '<th style="min-width:46px">층</th>' : ''}
       <th style="min-width:130px">타입</th>
       <th style="min-width:50px">수량</th>
       <th style="min-width:70px">등급</th>
@@ -129,7 +131,7 @@ function renderBoothView(list){
       const self = x.booth_type === SELF_BUILD_TYPE;
       const done = x.booth_confirmed === 'yes' || !!x.booth_confirmed_at;
       return `<tr onclick="openExhDr('${escAttr(x.id)}','progress')" style="cursor:pointer"
-        title="부스 번호·층·수량은 여기서 열리는 상세에서 고칩니다">
+        title="부스 번호·${useFloor ? '층·' : ''}수량은 여기서 열리는 상세에서 고칩니다">
         ${applyCell(x)}
         <td style="font-size:var(--fs-12);font-weight:700${x.booth_no ? '' : ';color:var(--i6)'}">${x.booth_no ? escapeHtml(x.booth_no) : isNoBooth(x) ? '<span style="font-size:var(--fs-10_5);font-weight:400">부스 없음</span>' : '—'}
           ${(() => { const b = parseBooth(x.booth_no);
@@ -150,7 +152,7 @@ function renderBoothView(list){
             `<td style="min-width:150px;padding-left:22px;position:relative" title="${escapeHtml(exhNames(h).ko)} 예하">
               <span style="position:absolute;left:8px;color:var(--i5);font-size:var(--fs-11)">↳</span>`);
         })()}
-        <td style="font-size:var(--fs-11_5);color:var(--i3)">${x.booth_floor ? escapeHtml(x.booth_floor) + '층' : '<span style="color:var(--i6)">—</span>'}</td>
+        ${useFloor ? `<td style="font-size:var(--fs-11_5);color:var(--i3)">${x.booth_floor ? escapeHtml(x.booth_floor) + '층' : '<span style="color:var(--i6)">—</span>'}</td>` : ''}
         <td><select class="fi" style="width:126px;padding:3px 4px;font-size:var(--fs-11)" onclick="event.stopPropagation()"
           onchange="setExhField('${escAttr(x.id)}','booth_type',this.value,'부스 타입')">${boothTypeOptions(x.booth_type)}</select></td>
         <td style="font-size:var(--fs-11_5);color:var(--i3);text-align:center">${x.booth_qty ? escapeHtml(x.booth_qty) : '<span style="color:var(--i6)">—</span>'}</td>
