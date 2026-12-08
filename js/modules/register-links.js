@@ -43,17 +43,33 @@ export const linksFor = (evKey) => linkMap.get(evKey) || [];
 export const onPendingChange = (fn) => listeners.add(fn);
 const changed = (evKey) => listeners.forEach(fn => { try { fn(evKey); } catch(e){ console.warn(e); } });
 const loading = new Map();
+const fetchedAt = new Map();   // evKey → 마지막으로 받아 온 때(ms) — refreshPending이 짧은 간격의 중복을 거른다
 export function fetchPending(evKey, force){
   if(!force && (pending.has(evKey) || loading.has(evKey))) return loading.get(evKey) || Promise.resolve(pendingFor(evKey));
   const job = loadRegisterLinks(evKey).then(r => {
-    loading.delete(evKey);
+    if(loading.get(evKey) === job) loading.delete(evKey);
     if(!r.ok) return null;   // 못 받아 왔으면 null — 부른 쪽이 알린다
-    pending.set(evKey, r.submissions || []); linkMap.set(evKey, r.links || []); changed(evKey);
+    fetchedAt.set(evKey, Date.now());
+    /* 지금 들고 있는 것과 같으면 다시 그리지 않는다 — 탭을 열 때마다 받아 오니 검색칸 포커스·스크롤을 지킨다 */
+    const same = pending.has(evKey)
+      && JSON.stringify([pendingFor(evKey), linksFor(evKey)]) === JSON.stringify([r.submissions || [], r.links || []]);
+    pending.set(evKey, r.submissions || []); linkMap.set(evKey, r.links || []);
     if(evKey === openEv){ links = r.links || []; subs = pendingFor(evKey); }
+    if(!same) changed(evKey);
     return pendingFor(evKey);
   });
   loading.set(evKey, job);
   return job;
+}
+
+/* 탭을 열 때마다 신청 대기를 새로 받아 온다 — 처음 한 번만 받으면 그 뒤 들어온 신청(자문위원 수락서 등)이
+   새로 고침 전까지 안 보였다(2026-12-08). 받는 중이면 그 요청을 같이 쓰고, 5초 안에 받아 온 게 있으면 다시 안 부른다 */
+const FRESH_MS = 5000;
+export function refreshPending(evKey){
+  if(!evKey) return Promise.resolve(null);
+  if(loading.has(evKey)) return loading.get(evKey);
+  if(Date.now() - (fetchedAt.get(evKey) || 0) < FRESH_MS) return Promise.resolve(pendingFor(evKey));
+  return fetchPending(evKey, true);
 }
 
 /* 확정 → 서버가 연락처·참가 확정을 만들고, 그 결과를 이 화면의 contacts·participations에 그대로 넣는다 */

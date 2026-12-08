@@ -21,7 +21,7 @@
 ═══════════════════════════════════════════════════════════════ */
 
 import {
-  EVENT_LIST, contacts, participations, targets, DOMAINS,
+  EVENT_LIST, contacts, participations, targets, DOMAINS, curApp,
   EXHIBITORS, exhibitorsForEvent, PART_TYPES, evParts, evPartDone, getOrgById, findOrgByName, contactOrgEn, CO_DB, speakersForEvent,
 } from '../state.js';
 import { ffButtonHtml, ffChipsHtml, ffPanelHtml, ffGroup } from '../shared/filter-fold.js';
@@ -35,7 +35,7 @@ import { domainOfSector, domainName, findSectorByName } from '../domain/sectors.
 /* changed는 이 파일의 지역 변수 이름과 겹친다 — 별칭으로 들여온다 */
 import { trackAction, changed as changeMeta } from '../core/audit-log.js';
 import { sanitizeForCsv } from './audit-tab.js';
-import { pendingFor, linksFor, fetchPending, onPendingChange, acceptPending, dropPending } from './register-links.js';
+import { pendingFor, linksFor, fetchPending, refreshPending, onPendingChange, acceptPending, dropPending } from './register-links.js';
 import { ntPartHtml, ntRowsHtml } from '../features/nametag/nt-desk.js';
 import { retroHtml } from './event-retro.js';
 import { prepHtml } from './event-prep.js';   // 행사 준비 D-n — 기본 단계 + 회고에서 넘어온 것 + 이 행사만   // 행사 회고 — 기록 숫자 + 잘된 것·막힌 것·다음엔 미리 할 것
@@ -287,9 +287,10 @@ export function setEvDbEvent(key){
   evdbPicked.clear(); evdbPickedPeople.clear(); evdbPickedTgt.clear();
   buildEvDbList();
   renderEvDb();
+  refreshPending(evdbEvent);
 }
 
-export function setEvDbView(v){ evdbView = v; evdbPicked.clear(); renderEvDb(); }
+export function setEvDbView(v){ evdbView = v; evdbPicked.clear(); renderEvDb(); refreshPending(evdbEvent); }
 export function setEvDbRole(v){ evdbRoleFil = v; evdbPicked.clear(); renderEvDb(); }
 export function setEvDbStat(v){ evdbStatFil = v; evdbPickedPeople.clear(); renderEvDb(); }
 export function setEvDbReg(v){ evdbRegFil = v; evdbPickedPeople.clear(); renderEvDb(); }
@@ -339,7 +340,8 @@ export function renderEvDb(){
       <div style="font-size:var(--fs-12);color:var(--i4)">설정 › 행사 관리에서 행사를 먼저 만들어주세요</div></div>`;
     return;
   }
-  /* 신청 대기를 처음 한 번 받아 온다 — 오면 onPendingChange가 다시 그린다 */
+  /* 신청 대기를 처음 한 번 받아 온다 — 오면 onPendingChange가 다시 그린다.
+     그 뒤 새로 받는 것은 탭·보기·행사를 열 때(refreshPending — 5초 안 중복은 거른다) */
   fetchPending(ev.key);
 
   const seg = `<div class="db-bar vtabs">
@@ -1679,7 +1681,12 @@ export function initEvDbTab(){
   invalidateEvRows();
   buildEvDbList();
   renderEvDb();
+  refreshPending(evdbEvent);   // 탭을 열 때마다 신청 대기를 새로 — 그 사이 들어온 신청(수락서 등)이 보이게
 }
+/* 다른 창(메일 등)에 갔다가 행사 DB로 돌아와도 새로 받는다 — 신청이 왔다는 메일을 보고 돌아오는 때가 많다 */
+document.addEventListener('visibilitychange', () => {
+  if(document.visibilityState === 'visible' && curApp === 'evdb' && evdbEvent) refreshPending(evdbEvent);
+});
 
 window.invalidateEvRows = invalidateEvRows;
 window.buildEvDbList    = buildEvDbList;
