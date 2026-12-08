@@ -12,6 +12,7 @@ import { CANCELLED, billedAmount, boothQtyInfo, lineBillQty, currencyOf, daysSin
 import { exhDrUi } from './exh-drawer-ui.js';
 import { sct, switchExhDT, taxStageBar } from '../../modules/exh-drawer.js';
 import { ackExhAlert, ackedNote, appMark, appSeqLabel, gapAckToken, reissueAckToken, voidExhItem } from './exh-dr-progress.js';
+import { discountBlock, discountOf, listPriceOf } from './exh-discount.js';
 
 /* ══════════════════════════════════════════
    2) 정산 — 금액 항목 / 인보이스 / 세금계산서 / 입금
@@ -305,6 +306,10 @@ function dBilling(x){
     </div>
     <div style="margin:8px 0 4px">${progressBar(billed ? paid / billed * 100 : 0,
       paid >= billed && billed > 0 ? 'var(--g)' : 'var(--am)')}</div>
+    ${/* 특별할인가가 있으면 청구액이 어디서 왔는지 한 줄로 — 정가 − 할인가 = 청구 */''}
+    ${(() => { const d = discountOf(x.id, cur); return d ? `<div style="font-size:var(--fs-11);color:var(--i4);margin:2px 0 4px">
+      정가 ${escapeHtml(fmtMoney(listPriceOf(x.id, cur), cur))} − 특별할인 <span style="color:var(--re)">${escapeHtml(fmtMoney(d, cur))}</span>
+      = 청구 <b style="color:var(--i2)">${escapeHtml(fmtMoney(billed, cur))}</b></div>` : ''; })()}
     ${/* 순입금 한 숫자만 보면 환불이 있었다는 사실이 사라진다. 통장·카드와 맞출 때는
          들어온 돈과 돌려준 돈이 갈라져 있어야 한다. */''}
     ${pb.refunded || pb.requested ? `<div style="margin:6px 0 2px;padding:6px 8px;background:var(--i9);border-radius:var(--rd-6);font-size:var(--fs-11)">
@@ -539,6 +544,8 @@ function dBilling(x){
         ? `<button class="btn bs" style="margin-left:4px" onclick="switchExhDT('apply')">신청항목으로</button>`
         : `<button class="btn bs" style="margin-left:4px" onclick="switchExhDT('apply')">접수 열러 가기</button>`}
     </div>`)}
+
+  ${cancelled ? '' : sct('특별할인', discountBlock(x))}
 
   ${sct('인보이스', `
     <div style="display:flex;flex-direction:column;gap:5px;margin-bottom:8px">

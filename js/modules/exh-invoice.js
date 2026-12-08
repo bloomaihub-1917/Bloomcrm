@@ -48,9 +48,11 @@ import {
 } from '../state.js';
 import { exhNames } from './exh-tab.js';
 import { isBillable, currencyOf, lineBillQty, ourBillableItems } from '../features/exhibition/exh-calc.js';
+import { isDiscountLine } from '../features/exhibition/exh-discount.js';
+import { PRICE_ORIGIN, tierOf } from '../features/exhibition/exh-booth-price.js';
 import { createInvoiceRow, setInvField } from '../features/exhibition/exh-dr-actions.js';
 import {
-  supported, pickFolder, delHandle, readyFolder, folderLabel, subFolder, writeFile,
+  supported, pickFolder, delHandle, readyFolder, folderLabel, subFolder, writeFile, getHandle,
 } from './local-folder.js';
 import { showSaveErrorToast } from '../api.js';
 import { trackAction } from '../core/audit-log.js';
@@ -65,9 +67,23 @@ const FIRST_ROW = 9;
 /* 두 시트의 차이는 단위·기한 문구·언어뿐이다. 품명 칸(C:E)과 TOTAL 위치,
    계좌 안내는 두 장이 같다. */
 const SHEETS = [
-  { name: '국문', lang: 'ko', unit: '개',  duePrefix: '납입기한: ' },
-  { name: '영문', lang: 'en', unit: 'EA', duePrefix: 'Due Date: ' },
+  { name: '국문', lang: 'ko', unit: '개',  duePrefix: '납입기한: ', discount: '특별할인' },
+  { name: '영문', lang: 'en', unit: 'EA', duePrefix: 'Due Date: ', discount: 'Special Discount' },
 ];
+
+/* 부스 줄 비고 — 조기·사전 구간 단가로 받는 부스에만 적는다(오너 지시 2026-12-08: 문구만, 할인율은 적지 않음).
+   일반 구간은 비워 둔다. */
+const TIER_NOTE = {
+  early: { ko: '조기등록 할인', en: 'Early Registration Discount' },
+  pre:   { ko: '사전등록 할인', en: 'Pre-Registration Discount' },
+};
+/* 구간은 부스 단가 자동 줄이거나 기업에 구간을 직접 정해 둔 경우만 믿는다 —
+   손으로 넣은 부스 줄(협찬·특가 등)은 단가가 구간표와 무관할 수 있다. */
+function tierNote(i, x){
+  if(!x || i.category !== 'booth') return null;
+  if(i.origin !== PRICE_ORIGIN && !x.price_tier) return null;
+  return TIER_NOTE[tierOf(x).tier] || null;
+}
 
 /* 품명을 어느 칸에 적나 — 양식마다 다르다.
 
@@ -168,8 +184,12 @@ export function invoiceDoc(inv){
   const x = inv && getExhibitorById(inv.exhibitor_id);
   if(!x) return null;
   const cur = inv.currency || currencyOf(x.id);
-  const all = ourBillableItems(x.id);
+  /* 특별할인 줄은 품목이 아니다 — 양식의 «할인가» 칸(없으면 맨 아래 음수 한 줄)으로 간다 */
+  const allLines = ourBillableItems(x.id);
+  const all = allLines.filter(i => !isDiscountLine(i));
   const mine = all.filter(i => (i.currency || 'KRW') === cur);
+  const discount = Math.round(allLines.filter(isDiscountLine).filter(i => (i.currency || 'KRW') === cur)
+    .reduce((s, i) => s - num(i.amount), 0) * 100) / 100;
 
   const rows = [];
   const groups = [];
@@ -187,10 +207,10 @@ export function invoiceDoc(inv){
          그 몫(청구 수량)을 수량으로 적는다 */
       const billQty = !exact && up > 0 && amount > 0 ? lineBillQty(i) : null;
       if(billQty){
-        rows.push({ item: i, qty: billQty, up, amount });   // 인보이스는 청구하는 수만
+        rows.push({ item: i, qty: billQty, up, amount, note: tierNote(i, x) });   // 인보이스는 청구하는 수만
         return;
       }
-      rows.push({ item: i, qty: qty > 0 ? qty : null, up: exact ? up : null, amount });
+      rows.push({ item: i, qty: qty > 0 ? qty : null, up: exact ? up : null, amount, note: tierNote(i, x) });
     });
   });
 
@@ -208,8 +228,11 @@ export function invoiceDoc(inv){
     booth,
     to: { ko: ko || en, en: en || ko },
     cur, groups, rows,
+    /* 할인가가 있으면 특별할인 양식으로 낸다 — 소계(정가) · 할인가 · 총계 */
+    discount, kind: discount > 0 ? 'special' : 'basic',
+    subtotal: rows.reduce((s, r) => s + r.amount, 0),
     /* 알려야 할 것들 — 숫자가 조용히 갈라지는 자리다 */
-    itemSum: rows.reduce((s, r) => s + r.amount, 0),
+    itemSum: rows.reduce((s, r) => s + r.amount, 0) - discount,
     invAmount: String(inv.amount ?? '').trim() === '' ? null : num(inv.amount),
     otherCur: all.length - mine.length,
   };
@@ -232,14 +255,25 @@ export function invoiceDoc(inv){
    양식이든 그 자리가 항목 칸의 끝이다. 못 찾으면 인보이스 양식이 아니므로
    채우지 않는다 — 망가뜨리는 것보다 거절하는 편이 낫다. */
 const SCAN_LIMIT = 200;
+const cellText = (ws, a) => { const v = ws.getCell(a).value;
+  return String(v == null ? '' : (v.richText ? v.richText.map(t => t.text).join('') : v)).replace(/\s+/g, ' ').trim(); };
+/* 항목 칸 끝 — 기본 양식은 «TOTAL», 특별할인 국문 양식은 «소계»(그 아래 할인가 · 총계) */
+const isTotalLabel = (t) => t.toUpperCase() === 'TOTAL' || t === '소계';
 export function sheetBounds(ws){
   for(let y = FIRST_ROW + 1; y <= SCAN_LIMIT; y++){
-    const v = ws.getCell(`B${y}`).value;
-    if(String(v == null ? '' : (v.richText ? v.richText.map(t => t.text).join('') : v)).trim().toUpperCase() === 'TOTAL'){
-      /* 납입 안내는 TOTAL 두 줄 아래다(가운데 한 줄은 비어 있다) — 원본 양식과
-         늘린 양식이 같고, 그 사이 간격이 양식의 생김새다. */
-      return { first: FIRST_ROW, last: y - 1, totalRow: y, dueRow: y + 2, capacity: y - FIRST_ROW };
+    if(!isTotalLabel(cellText(ws, `B${y}`))) continue;
+    /* 소계 아래 몇 줄 안에 «할인가»·«총계»가 있으면 특별할인 양식이다. 납입 안내는
+       «납입일자 안내»·«Payment Due» 줄이고, 없으면(특별할인 국문) 총계 줄 오른쪽(L)이
+       납입일 칸이다. 둘 다 없으면 예전처럼 TOTAL 두 줄 아래. */
+    let discountRow = null, grandRow = null, labelDue = null;
+    for(let k = y + 1; k <= y + 6; k++){
+      const t = cellText(ws, `B${k}`);
+      if(!discountRow && t.startsWith('할인가')) discountRow = k;
+      else if(!grandRow && t.startsWith('총계')) grandRow = k;
+      else if(!labelDue && (t.startsWith('납입') || /^payment due/i.test(t))) labelDue = k;
     }
+    return { first: FIRST_ROW, last: y - 1, totalRow: y, capacity: y - FIRST_ROW,
+      discountRow, grandRow, dueRow: labelDue || grandRow || y + 2 };
   }
   return null;
 }
@@ -256,6 +290,14 @@ function unmergeGroupCol(ws, b){
 
 /* 양식이 맞는지 본다. 아니면 이유를 들고 거절한다 — 엉뚱한 파일을 채우면
    조용히 망가진 인보이스가 나온다. */
+/* 국문·영문 말고 다른 시트(특별할인 양식의 «단가표» 같은 내부 자료)는 기업에 보내는 파일에서 뺀다 */
+function dropExtraSheets(wb){
+  const keep = new Set(SHEETS.map(sp => sp.name));
+  wb.worksheets.filter(ws => !keep.has(ws.name)).map(ws => ws.id).forEach(id => wb.removeWorksheet(id));
+}
+/* 부스번호 칸 — 3행에 «Booth No.» 라벨이 있는 양식에만 L3에 적는다(EVK 국문 양식에는 부스번호 칸이 없다) */
+const hasBoothSlot = (ws) => ['H3', 'I3', 'J3', 'K3'].some(a => /booth/i.test(cellText(ws, a)));
+
 export function checkTemplate(wb){
   const bad = [];
   SHEETS.forEach(spec => {
@@ -277,24 +319,47 @@ export function fillInvoiceWorkbook(wb, doc){
   const fmt = src.getCell('C6').numFmt;
   /* 두 시트의 항목 칸 길이가 다를 수 있다(원본 양식은 국문 9줄·영문 11줄) —
      짧은 쪽이 이 양식으로 담을 수 있는 줄 수다. */
-  const capacity = Math.min(...SHEETS.map(sp => sheetBounds(wb.getWorksheet(sp.name)).capacity));
+  /* 할인가 칸이 없는 시트(기본 양식·영문 시트)에서는 할인을 맨 아래 음수 한 줄로 싣는다 —
+     그래야 그 시트의 TOTAL도 청구 금액(정가 − 할인가)과 같다. */
+  const discount = Number(doc.discount) || 0;
+  const linesFor = (b) => (discount && !b.discountRow)
+    ? [...doc.rows, { discount: true, qty: null, up: null, amount: -discount }] : doc.rows;
+  const bounds = SHEETS.map(sp => sheetBounds(wb.getWorksheet(sp.name)));
+  const capacity = Math.min(...bounds.map(b => b.capacity));
   const used = Math.min(doc.rows.length, capacity);
-  const over = Math.max(doc.rows.length - capacity, 0);
+  const over = Math.max(...bounds.map(b => linesFor(b).length - b.capacity), 0);
+  dropExtraSheets(wb);
 
   SHEETS.forEach(spec => {
     const ws = wb.getWorksheet(spec.name);
     const b = sheetBounds(ws);
     const { last: LAST_ROW, totalRow, dueRow } = b;
+    const lines = linesFor(b).slice(0, b.capacity);
+    /* 품목이 넘쳐 할인 줄이 잘리면 합계가 틀린다 — 할인 줄은 마지막 칸에 남긴다 */
+    if(discount && !b.discountRow && !lines.some(l => l.discount)) lines[lines.length - 1] = linesFor(b).at(-1);
     const nc = nameLayout(ws);
     unmergeGroupCol(ws, b);
 
     ws.getCell('C3').value = doc.no;
     ws.getCell('C4').value = doc.date;
     ws.getCell('C5').value = doc.to[spec.lang];
-    ws.getCell('L3').value = doc.booth;
+    if(hasBoothSlot(ws)) ws.getCell('L3').value = doc.booth;
 
     for(let y = FIRST_ROW; y <= LAST_ROW; y++){
-      const r = doc.rows[y - FIRST_ROW];
+      const r = lines[y - FIRST_ROW];
+      if(r && r.discount){                 // 할인 줄 — 품명만 적고 금액은 음수 값으로
+        ws.getCell(`B${y}`).value = null;
+        ws.getCell(`${nc.name}${y}`).value = spec.discount;
+        if(nc.code) ws.getCell(`${nc.code}${y}`).value = null;
+        ws.getCell(`F${y}`).value = null;
+        ws.getCell(`H${y}`).value = null;
+        ws.getCell(`G${y}`).value = null;
+        ws.getCell(`I${y}`).value = sym;
+        ws.getCell(`J${y}`).value = r.amount;
+        ws.getCell(`L${y}`).value = null;
+        ws.getRow(y).hidden = false;
+        continue;
+      }
       ws.getCell(`B${y}`).value = null;
       /* 코드 칸이 따로 있는 양식이면 코드는 코드 칸에, 품명에서는 뗀다 */
       const nm = r ? itemName(r.item, spec.lang) : null;
@@ -308,6 +373,8 @@ export function fillInvoiceWorkbook(wb, doc){
       ws.getCell(`G${y}`).value = spec.unit;
       ws.getCell(`I${y}`).value = sym;
       ws.getCell(`J${y}`).value = r && r.up == null ? r.amount : { formula: `H${y}*F${y}` };
+      /* 비고 — 조기·사전 구간 부스에만. 양식에 남아 있던 예시 문구도 같이 지운다 */
+      ws.getCell(`L${y}`).value = r && r.note ? r.note[spec.lang] : null;
       ws.getRow(y).hidden = !r;
     }
 
@@ -317,11 +384,13 @@ export function fillInvoiceWorkbook(wb, doc){
        둘째 줄부터는 서식이 비어 있다(병합에 먹힌 칸이다). 그 자리에 그대로 적으면
        «Office Furniture Rental»이 줄바꿈 없이 한 줄로 잘린다. */
     const bStyle = ws.getCell(`B${FIRST_ROW}`).alignment;
+    const bFont = ws.getCell(`B${FIRST_ROW}`).font;   // 병합에 먹힌 칸은 글꼴도 비어 있어 크게 찍힌다
     let y = FIRST_ROW;
     doc.groups.forEach(g => {
       if(y > LAST_ROW) return;
       ws.getCell(`B${y}`).value = g[spec.lang];
       if(bStyle) ws.getCell(`B${y}`).alignment = bStyle;
+      if(bFont) ws.getCell(`B${y}`).font = bFont;
       const bottom = Math.min(y + g.count - 1, LAST_ROW);
       if(bottom > y) { try { ws.mergeCells(`B${y}:B${bottom}`); } catch(e){} }
       y += g.count;
@@ -330,6 +399,13 @@ export function fillInvoiceWorkbook(wb, doc){
     ws.getCell(`I${totalRow}`).value = sym;
     ws.getCell(`I${dueRow}`).value = sym;
     ws.getCell(`L${dueRow}`).value = doc.due ? spec.duePrefix + doc.due : null;
+    /* 특별할인 양식 — 소계 = 정가 합계(수식 그대로), 할인가 칸에 금액, 총계 = 소계 − 할인가(양식 수식) */
+    if(b.discountRow){
+      ws.getCell(`I${b.discountRow}`).value = sym;
+      ws.getCell(`J${b.discountRow}`).value = discount;
+      ws.getCell(`L${b.discountRow}`).value = discount ? spec.discount : null;
+      if(b.grandRow) ws.getCell(`I${b.grandRow}`).value = sym;
+    }
     ws.getCell('C6').numFmt = fmt;
   });
   return { used, capacity, over };
@@ -404,6 +480,8 @@ function pickTemplate(){
    "빠졌어요"가 사실이 아니다. */
 function invoiceWarnings(doc, fit, { allCurrencies = false } = {}){
   const w = [];
+  if(fit && fit.tpl) w.push(`양식: ${fit.tpl}`);
+  if(fit && fit.tplNote) w.push(fit.tplNote);
   if(fit && fit.over)
     w.push(`항목이 ${doc.rows.length}건인데 이 양식은 ${fit.capacity}줄까지예요 — 뒤 ${fit.over}건이 빠졌습니다`);
   if(doc.otherCur && !allCurrencies)
@@ -434,12 +512,86 @@ function fileNames(doc){
   };
 }
 
+/* ══════════════════════════════════════════
+   행사별 양식 폴더 — 양식 원본은 OneDrive 행사 폴더에 둔다(오너 결정 2026-12-08)
+
+   EVK 전시: OneDrive …/EVENT KOREA 2027/전시/인보이스 의
+     «EVENT KOREA 2027_Invoice.xlsx»(기본) · «…_Invoice_특별할인 양식.xlsx»(특별할인)
+   원본을 고치면 CRM은 다음 발행부터 그대로 읽는다 — 사본을 따로 두지 않는다.
+   브라우저는 정해진 경로를 읽을 수 없어 행사마다 그 폴더를 한 번 골라 둔다(저장 폴더와 같은 방식).
+   폴더를 안 고른 행사(옛 KIC 등)는 예전처럼 Data/인보이스_양식.xlsx를 쓴다.
+
+   어느 파일인가: 이름에 «특별할인»이 있으면 특별할인, 없고 «invoice»가 있으면 기본.
+   «before»가 든 백업 사본(…_before_1208.xlsx)과 엑셀 잠금 파일(~$…)은 건너뛴다.
+══════════════════════════════════════════ */
+const tplKey = (evKey) => `invoice-tpl:${evKey || ''}`;
+const tplNames = {};
+export const invoiceTemplateFolderName = (evKey) => tplNames[tplKey(evKey)] || null;
+
+function templateKindOf(name){
+  const n = String(name || '');
+  if(!/\.xlsx$/i.test(n) || n.startsWith('~$') || /before/i.test(n)) return null;
+  if(n.includes('특별할인')) return 'special';
+  return /invoice|인보이스/i.test(n) ? 'basic' : null;
+}
+
+/* 고른 폴더에서 양식을 읽는다. 폴더를 안 골랐으면 null(예전 양식으로). 골랐는데 못 읽으면 이유를 들고 멈춘다 —
+   조용히 옛 양식으로 넘어가면 다른 행사 양식으로 인보이스가 나간다. */
+async function templateFromFolder(doc){
+  const key = tplKey(docEv(doc));
+  if(!(await getHandle(key))) return null;
+  const dir = await readyFolder(key);
+  if(!dir) throw new Error('양식 폴더 권한을 받지 못했어요 — 발행을 다시 누르고 권한을 허용해주세요');
+  const found = {};
+  for await (const [name, h] of dir.entries()){
+    const k = h.kind === 'file' ? templateKindOf(name) : null;
+    if(k && !found[k]) found[k] = { name, h };
+  }
+  const want = doc.kind === 'special' ? 'special' : 'basic';
+  const pick = found[want] || (want === 'special' ? found.basic : null);
+  if(!pick) throw new Error(`양식 폴더(${dir.name})에 ${want === 'special' ? '특별할인' : '기본'} 양식(.xlsx)이 없어요`);
+  const file = await pick.h.getFile();
+  return { buf: await file.arrayBuffer(), name: pick.name,
+    note: pick === found[want] ? '' : '특별할인 양식이 없어 기본 양식에 할인을 한 줄로 넣었어요' };
+}
+
+async function refreshTemplateFolderName(evKey){
+  tplNames[tplKey(evKey)] = await folderLabel(tplKey(evKey));
+  return tplNames[tplKey(evKey)];
+}
+
+export async function pickInvoiceTemplateFolder(evKey){
+  const ev = evKey || exhEvent;
+  try {
+    const h = await pickFolder(tplKey(ev));
+    if(!h) return;
+    await refreshTemplateFolderName(ev);
+    const kinds = [];
+    for await (const [name, fh] of h.entries()){ const k = fh.kind === 'file' ? templateKindOf(name) : null; if(k) kinds.push(k); }
+    showSaveErrorToast(`양식 폴더를 '${h.name}'로 정했어요 — ${
+      kinds.includes('basic') ? '기본' : '기본 양식 없음'} · ${kinds.includes('special') ? '특별할인' : '특별할인 양식 없음'}`);
+  } catch(err){
+    showSaveErrorToast('양식 폴더를 지정하지 못했어요: ' + (err && err.message ? err.message : err));
+  }
+  window.renderExhDr?.();
+}
+
+export async function forgetInvoiceTemplateFolder(evKey){
+  const ev = evKey || exhEvent;
+  await delHandle(tplKey(ev));
+  await refreshTemplateFolderName(ev);
+  showSaveErrorToast('양식 폴더를 해제했어요 — 이제 기본 보관 양식(Data/인보이스_양식.xlsx)을 씁니다');
+  window.renderExhDr?.();
+}
+
 /* 채운 워크북을 파일 하나로 — 만드는 일과 어디에 두는 일을 갈라 둔다 */
 async function buildInvoiceFile(doc){
-  const [ExcelJS, buf] = await Promise.all([loadExcelJs(), loadTemplate()]);
+  const ExcelJS = await loadExcelJs();
+  const tpl = (await templateFromFolder(doc)) || { buf: await loadTemplate(), name: '', note: '' };
   const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(buf);
+  await wb.xlsx.load(tpl.buf);
   const fit = fillInvoiceWorkbook(wb, doc);
+  fit.tpl = tpl.name; fit.tplNote = tpl.note;
   const out = await wb.xlsx.writeBuffer();
   return { fit, blob: new Blob([out],
     { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }) };
@@ -476,6 +628,7 @@ async function refreshFolderName(evKey){
    전시 탭이 다시 그려지므로 그때 없으면 다음 그리기에서 채워진다. */
 export async function initInvoiceFolder(evKey){
   await refreshFolderName(evKey);
+  await refreshTemplateFolderName(evKey);
   window.renderExhDr?.();
 }
 
@@ -605,7 +758,7 @@ export async function issueExhInvoice(exhId){
         const sum = Math.round(billable.filter(i => (i.currency || 'KRW') === cur)
           .reduce((s, i) => s + num(i.amount), 0) * 100) / 100;
         /* 제목은 무엇이 담겼는지 — 정산 탭 목록에서 이 줄이 무슨 청구인지 알아야 한다 */
-        const cats = GROUPS.filter(g => billable.some(i =>
+        const cats = GROUPS.filter(g => billable.some(i => !isDiscountLine(i) &&
           (i.currency || 'KRW') === cur && (CATS.includes(i.category) ? i.category : 'etc') === g.cat));
         // 번호는 여기서 한 번 정해 제목 앞에 남긴다 — 다시 뽑아도, 앞 줄을 지워도 그대로다
         const row = {
@@ -636,6 +789,9 @@ export async function issueExhInvoice(exhId){
 window.exportExhInvoice = exportExhInvoice;
 window.issueExhInvoice = issueExhInvoice;
 window.pickInvoiceFolder = pickInvoiceFolder;
+window.pickInvoiceTemplateFolder = pickInvoiceTemplateFolder;
+window.forgetInvoiceTemplateFolder = forgetInvoiceTemplateFolder;
+window.invoiceTemplateFolderName = invoiceTemplateFolderName;
 window.forgetInvoiceFolder = forgetInvoiceFolder;
 /* 화면(exh-drawer)이 그리는 중에 읽는다 — 그쪽이 이 파일을 import하면 순환
    참조가 되므로 window 경유로만 준다. */

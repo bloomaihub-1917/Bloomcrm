@@ -11,6 +11,7 @@ import { EXH_APPS, EXH_ITEMS, appsFor, currentUser, exhEvent, getExhibitorById, 
 import { escAttr, escapeHtml, td } from '../../utils.js';
 import { CANCELLED, boothQtyInfo, currencyOf, fmtMoney, invoiceGap, isBillable, money, needsReissue } from './exh-calc.js';
 import { exhDrUi } from './exh-drawer-ui.js';
+import { discountOf } from './exh-discount.js';
 import { builderBlock, dateRow, deleteExhApp, flagRow, grades, localId, saveExhApp, sct, syncTag, textRow } from '../../modules/exh-drawer.js';
 import { boothDesignBlock, catalogDatalist, catalogPickMissing, itemListId, pickCatalogItem } from './exh-dr-booth.js';
 
@@ -441,6 +442,23 @@ function invoiceIssueSection(x){
       금액만 고쳐 다시 보내는 거라면 옛 건을 <b>정산</b> 탭에서 무효로 두세요.</div>` : ''}
     <button class="btn bp" id="inv-issue-${escAttr(x.id)}" onclick="issueExhInvoice('${escAttr(x.id)}')"
       title="인보이스 줄을 만들고 양식을 채워 저장합니다">인보이스 발행${curs.length > 1 ? ` (${curs.length}장)` : ''}</button>
+    ${(() => {
+      /* 어느 양식으로 나가나 — 할인가가 있으면 특별할인, 없으면 기본. 양식 원본은 행사별 «양식 폴더»
+         (EVK: OneDrive …/전시/인보이스). 안 골랐으면 예전 보관 양식(Data/인보이스_양식.xlsx). */
+      const ev = x.event_id || exhEvent || '';
+      const tpl = window.invoiceTemplateFolderName?.(ev) || null;
+      const d = discountOf(x.id);
+      return `<div style="font-size:var(--fs-10_5);color:var(--i5);margin-top:7px">
+        양식 <b>${d ? '특별할인' : '기본'}</b>${d ? ` <span style="color:var(--i4)">(할인가 ${escapeHtml(fmtMoney(d, currencyOf(x.id)))} — 정산 탭에서 고쳐요)</span>` : ''} ·
+        ${!canFolder ? '양식 폴더는 Chrome·Edge 데스크톱에서 지정할 수 있어요'
+          : tpl ? `양식 폴더 <b>${escapeHtml(tpl)}</b>
+             <button class="btn bs bl-mini" onclick="pickInvoiceTemplateFolder('${escAttr(ev)}')">바꾸기</button>
+             <button class="btn bs bl-mini" onclick="forgetInvoiceTemplateFolder('${escAttr(ev)}')">해제</button>`
+          : `보관 양식 사용 중.
+             <button class="btn bs bl-mini" onclick="pickInvoiceTemplateFolder('${escAttr(ev)}')">양식 폴더 지정</button>
+             — 행사 양식이 든 폴더(EVK는 OneDrive «전시/인보이스»)를 고르세요`}
+      </div>`;
+    })()}
     <div style="font-size:var(--fs-10_5);color:var(--i5);margin-top:7px">
       ${!canFolder
         ? '이 브라우저는 폴더 저장을 지원하지 않아 다운로드로 받아요 (Chrome·Edge 데스크톱에서 폴더 저장 가능)'
