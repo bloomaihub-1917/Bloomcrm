@@ -173,7 +173,7 @@ export function setContactOwner(v){
 }
 
 /* 15개 함수를 ../domain/rounds.js로 옮겼다 — 이 파일에서도 쓰고, 옛 경로로 가져가는 곳도 있어 다시 내보낸다 */
-import { roundById, membersOf, attemptsOf, newestFirst, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf, eventsOfPerson,
+import { roundById, membersOf, attemptsOf, newestFirst, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf, eventsOfPerson, repOf, mailListAoa, MAIL_LIST_COLS,
   roundCategory, replaceSector, reclassifyChoices, isBuyerRound } from '../domain/rounds.js';
 export { roundById, membersOf, attemptsOf, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf } from '../domain/rounds.js';
 
@@ -441,13 +441,14 @@ export function exportEvAllCoXlsx(){
   if(!evAllLast || !window.XLSX){ alert('엑셀 도구를 불러오지 못했어요. 새로고침 후 다시 해 주세요.'); return; }
   const { k, coRows, mById } = evAllLast;
   const line = (a) => `${String(a.at || '').slice(0, 10)} ${a.channel || ''} ${REACTIONS[a.reaction]?.label || a.reaction || ''}${a.by_name ? ` (${a.by_name})` : ''}${[a.contact_name, a.note].filter(Boolean).length ? ' — ' + [a.contact_name, a.note].filter(Boolean).join(' · ') : ''}`;
-  const rows = [['기업', '차수', '건', '마지막 연락', '마지막 반응', '담당', '연락 내용(최근 먼저)']];
-  coRows.forEach(xs => { const a0 = xs[0], m = mById.get(a0.member_id);
-    rows.push([m ? memberName(m) : coName(a0.org_id) || '', [...new Set(xs.map(a => roundById(a.round_id)?.name).filter(Boolean))].join(', '),
+  /* 기업 옆 기업DB 대표 전화·대표 메일(12-09) */
+  const rows = [['기업', '대표 전화', '대표 메일', '차수', '건', '마지막 연락', '마지막 반응', '담당', '연락 내용(최근 먼저)']];
+  coRows.forEach(xs => { const a0 = xs[0], m = mById.get(a0.member_id), rep = repOf(m ? m.org_id : a0.org_id);
+    rows.push([m ? memberName(m) : coName(a0.org_id) || '', rep.phone, rep.email, [...new Set(xs.map(a => roundById(a.round_id)?.name).filter(Boolean))].join(', '),
       xs.length, String(a0.at || '').slice(0, 10), REACTIONS[a0.reaction]?.label || a0.reaction || '',
       [...new Set(xs.map(a => a.by_name).filter(Boolean))].join(', '), xs.map(line).join(String.fromCharCode(10))]); });
   const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws['!cols'] = [{ wch: 28 }, { wch: 22 }, { wch: 6 }, { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 90 }];
+  ws['!cols'] = [{ wch: 28 }, { wch: 14 }, { wch: 24 }, { wch: 22 }, { wch: 6 }, { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 90 }];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, '기업별 연락 기록');
   const name = [evLabel(k), '연락기록_기업별', evAllBy, evAllCh, today()].filter(Boolean).join('_').replace(/[<>:"|?*\/]/g, '');
@@ -1781,23 +1782,29 @@ export function mainOwnerFor(r, orgId){
 export function exportRoundList(id){
   const r = roundById(id);
   if(!r || !window.XLSX){ alert('엑셀 도구를 불러오지 못했어요. 새로고침 후 다시 해 주세요.'); return; }
-  const H = ['No', '명단(출처)', '기업', '담당자', '부서·직위', '전화', '휴대폰', '이메일', '담당(우리)', '상태', '관심도', '최근 반응', '최근 연락', '횟수', '목표 달성', '주의사항', '태그', '연락 기록(최근 먼저)'];
+  /* 이메일 옆 기업DB 대표 전화·대표 메일(12-09) — 담당자가 없거나 메일이 없어도 연락처가 남게 */
+  const H = ['No', '명단(출처)', '기업', '담당자', '부서·직위', '전화', '휴대폰', '이메일', '대표 전화', '대표 메일', '담당(우리)', '상태', '관심도', '최근 반응', '최근 연락', '횟수', '목표 달성', '주의사항', '태그', '연락 기록(최근 먼저)'];
   const rows = [H];
   membersOf(id).slice().sort((a, b) => memberName(a).localeCompare(memberName(b), 'ko')).forEach((m, i) => {
     const atts = attemptsOf(m.id), a = atts[0], p = peopleOf(m)[0] || {};
-    const it = interestOf(atts);
+    const it = interestOf(atts), rep = repOf(m.org_id);
     rows.push([i + 1, m.source || '', memberName(m), p.nameKo || p.nameEn || '', [p.deptKo, p.titleKo].filter(Boolean).join(' '),
-      p.phone1 || '', p.phone2 || '', p.email1 || '', m.assignee || r.owner || '',
+      p.phone1 || '', p.phone2 || '', p.email1 || '', rep.phone, rep.email, m.assignee || r.owner || '',
       isDnc(m) ? DNC : m.closed_at ? `끝냄${m.closed_reason ? `(${m.closed_reason})` : ''}` : atts.length ? '연락함' : '연락 전',
       it ? INTEREST[it] : '', a ? (REACTIONS[a.reaction]?.label || a.reaction || '') : '', a ? String(a.at || '').slice(0, 16) : '',
       atts.length || '', m.goal_at || '', m.caution || '', tagsOf(m).filter(t => t !== DNC).join(', '),
       atts.map(x => [String(x.at || '').slice(5, 16), x.channel, REACTIONS[x.reaction]?.label || x.reaction, x.by_name ? `(${x.by_name})` : '', x.contact_name, x.note].filter(Boolean).join(' ')).join(String.fromCharCode(10))]);
   });
   const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws['!cols'] = [5, 14, 26, 10, 14, 14, 14, 24, 9, 9, 8, 9, 15, 5, 11, 16, 14, 80].map(w => ({ wch: w }));
+  ws['!cols'] = [5, 14, 26, 10, 14, 14, 14, 24, 14, 24, 9, 9, 8, 9, 15, 5, 11, 16, 14, 80].map(w => ({ wch: w }));
   ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: 0, c: H.length - 1 } }) };
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, '명단');
+  /* 메일 명단 — 담당자 메일 줄 + 겹치지 않는 대표 메일 줄(담당자 칸 «대표 메일»), 둘 다 없으면 «메일 없음» 한 줄 (domain/rounds.js mailListRows) */
+  const mws = XLSX.utils.aoa_to_sheet(mailListAoa(membersOf(id).slice().sort((a, b) => memberName(a).localeCompare(memberName(b), 'ko'))
+    .map(m => ({ m, source: m.source || '', owner: m.assignee || r.owner || '' }))));
+  mws['!cols'] = MAIL_LIST_COLS.map(([, w]) => ({ wch: w }));
+  XLSX.utils.book_append_sheet(wb, mws, '메일 명단');
   XLSX.writeFile(wb, `${evLabel(r.event_id)}_${r.channel || 'TM'}_${r.name}_명단_${today()}.xlsx`.replace(/[\/:*?"<>|]/g, ''));
   trackAction('export', '컨택 차수 명단', r.name, `${escapeHtml(evLabel(r.event_id))} «${escapeHtml(r.name)}» 명단 ${rows.length - 1}곳을 엑셀로 받았어요`);
 }

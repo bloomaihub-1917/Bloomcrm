@@ -14,7 +14,7 @@
 import { CONTACT_ROUNDS, CONTACT_ATTEMPTS } from '../state.js';
 import { REACTIONS, currentRoundId, tagsOf } from './contact-tab.js';
 import { peopleOf } from '../domain/rounds.js';
-import { roundById, membersOf, attemptsOf, memberName, evLabel } from '../domain/rounds.js';
+import { roundById, membersOf, attemptsOf, memberName, evLabel, repOf } from '../domain/rounds.js';
 import { BUCKET } from './contact-grid.js';
 import { escapeHtml, escAttr, td } from '../utils.js';
 import { trackAction } from '../core/audit-log.js';
@@ -293,12 +293,13 @@ export function exportCompanyXlsx(){
   const r = roundById(currentRoundId());
   if(!r || !window.XLSX){ alert('엑셀 도구를 불러오지 못했어요. 새로고침 후 다시 해 주세요.'); return; }
   const d = repDate || td();
-  const rows = [['담당', '기업', '차수', '누계 건', '마지막 연락', '마지막 반응', '컨택 내용(최근 먼저)']];
+  /* 기업 옆 기업DB 대표 전화·대표 메일(12-09) */
+  const rows = [['담당', '기업', '대표 전화', '대표 메일', '차수', '누계 건', '마지막 연락', '마지막 반응', '컨택 내용(최근 먼저)']];
   companyGroups(r, d).filter(([k]) => !coStaff || k === coStaff).forEach(([k, xs]) =>
-    xs.filter(x => x.atts.length).forEach(({ m, rn, atts }) => rows.push([k, memberName(m), rn, atts.length, dayOf(atts[0]),
+    xs.filter(x => x.atts.length).forEach(({ m, rn, atts }) => rows.push([k, memberName(m), repOf(m.org_id).phone, repOf(m.org_id).email, rn, atts.length, dayOf(atts[0]),
       REACTIONS[atts[0].reaction]?.label || '', atts.map(attLine).join('\n')])));
   const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws['!cols'] = [{ wch: 10 }, { wch: 28 }, { wch: 18 }, { wch: 8 }, { wch: 12 }, { wch: 10 }, { wch: 90 }];
+  ws['!cols'] = [{ wch: 10 }, { wch: 28 }, { wch: 14 }, { wch: 24 }, { wch: 18 }, { wch: 8 }, { wch: 12 }, { wch: 10 }, { wch: 90 }];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, '기업별 컨택');
   const name = [evLabel(r.event_id), '기업별컨택', coStaff, coCh, d].filter(Boolean).join('_').replace(/[\\/:*?"<>|]/g, '');

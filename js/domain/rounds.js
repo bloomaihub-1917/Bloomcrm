@@ -108,6 +108,55 @@ export const mailOfPerson = (p) => [p.email1, p.email2].map(e => String(e || '')
 /* 기업DB «대표 메일» — 쉼표·세미콜론으로 여러 개 적힌 곳도 있다 */
 export const repMails = (m) => [...new Set(String(coOf(m.org_id)?.email || '').split(/[,;\s]+/).map(e => e.trim()).filter(isMail))];
 
+/* ── 컨택 엑셀 «대표 전화·대표 메일»·«메일 명단» (12-09 오너 «컨택에서 엑셀로 추출할 때는 대표 메일·연락처도 다 추출돼야 함») ──
+   대표 값은 기업DB 기업 자체 칸만(co.phone·co.email) — 담당자에게서 빌린 값(fbPhone·fbEmail)은 쓰지 않는다. 읽기만 한다 */
+export const repOf = (orgId) => { const co = coOf(orgId); return { phone: String(co?.phone || '').trim(), email: String(co?.email || '').trim() }; };
+const mailsIn = (s) => String(s || '').split(/[,;\s]+/).map(e => e.trim()).filter(isMail);
+/* 한 기업의 메일 받을 줄 — 12-09 메일링 엑셀과 같은 규칙
+   1) 메일 있는 담당자마다 한 줄. 그 사람 메일이 대표 메일과 같으면 비고 «대표 메일과 같음»(대표 메일 줄을 따로 두지 않고 합침)
+   2) 담당자 메일과 겹치지 않는 대표 메일은 «대표 메일» 줄 — 담당자 칸에 «대표 메일», 전화는 대표 전화
+      → 담당자가 없거나 담당자 메일이 없는 기업도 대표 메일이 있으면 빠지지 않는다
+   3) 둘 다 없으면 «메일 없음» 한 줄(기업이 목록에서 사라지지 않게) — 담당자가 있으면 첫 담당자 이름·전화
+   줄 = { kind: 'person'|'rep'|'none', name, title, email, phone, mobile, note } */
+export function mailListRows(m){
+  const reps = repMails(m), repSet = new Set(reps.map(e => e.toLowerCase()));
+  const repPhone = repOf(m.org_id).phone;
+  const people = peopleOf(m);
+  const seen = new Set(), out = [];
+  people.forEach(p => {
+    const all = [...new Set([mailOfPerson(p), ...mailsIn(p.email1), ...mailsIn(p.email2)].filter(Boolean))];
+    if(!all.length) return;
+    const [mail, ...rest] = all;
+    const note = [];
+    if(all.some(e => repSet.has(e.toLowerCase()))) note.push('대표 메일과 같음');
+    if(seen.has(mail.toLowerCase())) note.push('앞 담당자와 같은 메일');
+    if(rest.length) note.push(`다른 주소: ${rest.join(', ')}`);
+    all.forEach(e => seen.add(e.toLowerCase()));
+    out.push({ kind: 'person', name: p.nameKo || p.nameEn || '', title: [p.deptKo, p.titleKo || p.titleEn].filter(Boolean).join(' '),
+      email: mail, phone: p.phone1 || '', mobile: p.phone2 || '', note: note.join(' / ') });
+  });
+  reps.filter(e => !seen.has(e.toLowerCase())).forEach(e => out.push({ kind: 'rep', name: '대표 메일', title: '', email: e, phone: repPhone, mobile: '', note: '' }));
+  if(!out.length){
+    const p = people[0];
+    out.push({ kind: 'none', name: p ? (p.nameKo || p.nameEn || '') : '', title: '', email: '', phone: p ? (p.phone1 || '') : repPhone, mobile: p ? (p.phone2 || '') : '',
+      note: people.length ? '메일 없음 — 담당자 메일·대표 메일 모두 없음' : '메일 없음 — 담당자 없음·대표 메일 없음' });
+  }
+  return out;
+}
+/* «메일 명단» 시트 — items = [{ m, source, owner }] (기업 하나에 하나). 머리 + 줄 배열(aoa) */
+export const MAIL_LIST_COLS = [['No', 5], ['명단(출처)', 14], ['국가', 9], ['기업명', 24], ['구분', 9], ['담당자', 12], ['부서·직위', 14],
+  ['이메일', 26], ['전화', 14], ['휴대폰', 14], ['대표 전화', 14], ['담당(우리)', 10], ['비고', 30]];
+const MAIL_KIND = { person: '담당자', rep: '대표 메일', none: '메일 없음' };
+export function mailListAoa(items){
+  const rows = [MAIL_LIST_COLS.map(c => c[0])];
+  items.forEach(({ m, source, owner }) => {
+    const co = coOf(m.org_id), rep = repOf(m.org_id);
+    mailListRows(m).forEach(x => rows.push([rows.length, source || '', co?.country || '', memberName(m), MAIL_KIND[x.kind], x.name, x.title,
+      x.email, x.phone, x.mobile, rep.phone, owner || '', x.note]));
+  });
+  return rows;
+}
+
 /* ══════════════════════════════════════════
    차수 분류 — 차수가 기업DB 어느 섹터를 맡나(카드 «분류 바꾸기»)
    - sector 칸이 있으면 그 값, 없으면 이름 «[바이어] - X»의 X를 섹터 목록에서 찾는다

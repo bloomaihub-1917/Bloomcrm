@@ -16,7 +16,7 @@
 import { CONTACT_ROUNDS, CONTACT_ATTEMPTS, ROUND_MEMBERS } from '../state.js';
 import { saveRoundMember } from '../api/exh-save.js';
 import { REACTIONS, memberState, currentRoundId, isGoal, interestOf, INTEREST } from './contact-tab.js';
-import { roundById, membersOf, attemptsOf, memberName, peopleOf, coOf, fullContacts, evLabel } from '../domain/rounds.js';
+import { roundById, membersOf, attemptsOf, memberName, peopleOf, coOf, fullContacts, evLabel, repOf, mailListAoa, MAIL_LIST_COLS } from '../domain/rounds.js';
 import { loadExcelJs } from './exh-export.js';
 import { showSaveErrorToast } from '../api.js';
 import { escapeHtml, escAttr } from '../utils.js';
@@ -570,6 +570,7 @@ const BASE_COLS = [
   ['No', 5], ['명단', 14], ['국가', 9], ['기업명', 24],
   ['담당자(1) 성명', 10], ['부서·직위', 14], ['전화', 14], ['휴대폰', 14], ['이메일', 22],
   ['담당자(2) 성명', 10], ['전화', 14], ['이메일', 22],
+  ['대표 전화', 14], ['대표 메일', 22],   // 기업DB 대표 칸(12-09) — 담당자가 없거나 메일이 없어도 연락처가 남게
 ];
 const ROUND_COLS = [['최근 일자', 11], ['반응', 8], ['횟수', 6], ['목표', 10], ['진행 내용', 46]];
 
@@ -579,12 +580,14 @@ const ROUND_COLS = [['최근 일자', 11], ['반응', 8], ['횟수', 6], ['목�
 const KR_RE = /^(|한국|대한민국|korea|republic of korea|south korea|kr|kor)$/i;
 const RPT_COLS = [
   ['No', 5], ['출처', 16], ['국가', 9], ['구분', 10], ['확인용', 22], ['회사명(영문)', 26],
-  ['담당자', 10], ['직함', 12], ['연락처', 14], ['휴대전화', 14], ['이메일', 24],
+  ['담당자', 10], ['직함', 12], ['연락처', 14], ['휴대전화', 14], ['이메일', 24], ['대표 전화', 14], ['대표 메일', 24],
   ['1차', 7], ['2차', 7], ['발송 수', 6], ['수신확인', 8], ['수신 수', 6],
   ['1차', 7], ['2차', 7], ['3차', 7], ['TM횟수', 6],
   ['긍정', 5], ['보류', 5], ['부정', 5], ['신청', 5], ['신청일', 9], ['진행 내용', 50],
 ];
-const RPT_GROUPS = [[7, 11, '기업정보'], [12, 16, 'DM 활동 내역'], [17, 20, 'TM 활동 내역'], [21, 23, '반응'], [24, 25, '확정'], [26, 26, '참고 사항']];
+/* 기업정보 7~13(담당자 다섯 칸 + 기업DB 대표 전화·대표 메일, 12-09) · DM 14~18 · TM 19~22 · 반응 23~25 · 확정 26~27 · 참고 28 */
+const RPT_GROUPS = [[7, 13, '기업정보'], [14, 18, 'DM 활동 내역'], [19, 22, 'TM 활동 내역'], [23, 25, '반응'], [26, 27, '확정'], [28, 28, '참고 사항']];
+const RPT_ACT = 14, RPT_TMN = 22;   // 활동 칸 시작(가운데 맞춤·3행 개수) · TM횟수 칸
 /* 엑셀 날짜는 UTC로 적힌다 — 그 날짜 자정 UTC로 만들어야 하루 밀리지 않는다 */
 const ymdDate = (s) => { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(Date.UTC(+m[1], m[2] - 1, +m[3])) : ''; };
 const toDate = (a) => ymdDate(a?.at);
@@ -606,6 +609,7 @@ function reportRow(row, rounds){
     /* 담당자가 없으면 기업 대표 전화·메일로 — 담당자 칸은 «대표» */
     p ? (p.nameKo || p.nameEn || '') : (co?.phone || co?.email ? '대표' : ''), p ? (p.titleKo || p.titleEn || '') : '',
     p ? (p.phone1 || '') : (co?.phone || ''), p?.phone2 || '', p ? (p.email1 || '') : (co?.email || ''),
+    repOf(row.org_id).phone, repOf(row.org_id).email,
     toDate(dm[0]), toDate(dm[1]), sent.length ? 'O' : '', toDate(recv), recv ? 'O' : '',
     toDate(tm[0]), toDate(tm[1]), toDate(tm[2]), tm.length || '',
     last === '관심 상' ? 'O' : '', last === '관심 중·하' ? 'O' : '', last === '부정' ? 'O' : '',
@@ -621,7 +625,7 @@ function addReportSheet(wb, name, rows, rounds){
   /* 머리 — 기업정보 앞 여섯 칸은 2~4행을 세로로 합친다 */
   for(let c = 1; c <= 6; c++){ ws.mergeCells(2, c, 4, c); headCell(ws.getCell(2, c), C_HEAD, RPT_COLS[c - 1][0]); }
   RPT_GROUPS.forEach(([a, b, l]) => { if(b > a) ws.mergeCells(2, a, 2, b); headCell(ws.getCell(2, a), C_GROUP, l); });
-  ws.mergeCells(3, 7, 3, 11); headCell(ws.getCell(3, 7), C_HEAD, '');
+  ws.mergeCells(3, 7, 3, RPT_ACT - 1); headCell(ws.getCell(3, 7), C_HEAD, '');
   for(let c = 7; c <= RPT_COLS.length; c++) headCell(ws.getCell(4, c), C_HEAD, RPT_COLS[c - 1][0]);
   const data = rows.map(r => reportRow(r, rounds));
   data.forEach((vals, i) => {
@@ -630,16 +634,16 @@ function addReportSheet(wb, name, rows, rounds){
     xr.values = vals;
     xr.eachCell({ includeEmpty: true }, (cell, col) => {
       cell.font = FONT; cell.border = box;
-      cell.alignment = { vertical: 'top', horizontal: col >= 12 && col <= 25 ? 'center' : undefined, wrapText: col === RPT_COLS.length };
+      cell.alignment = { vertical: 'top', horizontal: col >= RPT_ACT && col < RPT_COLS.length ? 'center' : undefined, wrapText: col === RPT_COLS.length };
       if(cell.value instanceof Date) cell.numFmt = 'mm.dd';
     });
   });
   /* 3행 — 칸마다 개수(TM횟수는 합), 양식의 «1378개» 줄 */
-  for(let c = 12; c <= 25; c++){
-    const cnt = c === 20 ? data.reduce((s, v) => s + (+v[19] || 0), 0) : data.filter(v => v[c - 1] !== '' && v[c - 1] != null).length;
-    headCell(ws.getCell(3, c), C_HEAD, c === 20 ? cnt : `${cnt}개`);
+  for(let c = RPT_ACT; c < RPT_COLS.length; c++){
+    const cnt = c === RPT_TMN ? data.reduce((s, v) => s + (+v[RPT_TMN - 1] || 0), 0) : data.filter(v => v[c - 1] !== '' && v[c - 1] != null).length;
+    headCell(ws.getCell(3, c), C_HEAD, c === RPT_TMN ? cnt : `${cnt}개`);
   }
-  headCell(ws.getCell(3, 26), C_HEAD, '');
+  headCell(ws.getCell(3, RPT_COLS.length), C_HEAD, '');
   ws.getRow(2).height = 20; ws.getRow(4).height = 18;
   ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: RPT_COLS.length } };
 }
@@ -819,29 +823,30 @@ function writeStaffSummary(ws, y0, { shown, today, mon, dayLabel }){
 function addStaffSheet(wb, name, { shown, title }){
   const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 4, xSplit: 2 }] });
   const box = boxOf();
-  const H = [['No', 5], ['기업', 26], ['성명', 10], ['연락처', 20], ['이메일', 26], ['1차', 7], ['2차', 7], ['1차', 7], ['2차', 7], ['3차', 7], ['TM 횟수', 8],
+  /* 6·7열 기업DB 대표 전화·대표 메일(12-09) — 담당자가 없거나 메일이 없어도 연락처가 남게 */
+  const H = [['No', 5], ['기업', 26], ['성명', 10], ['연락처', 20], ['이메일', 26], ['대표 전화', 14], ['대표 메일', 24], ['1차', 7], ['2차', 7], ['1차', 7], ['2차', 7], ['3차', 7], ['TM 횟수', 8],
     ...SUM_B.map(b => [b, 9]), ['확정', 11], ['진행 내용', 56]];
   H.forEach(([, w], i) => { ws.getColumn(i + 1).width = w; });
   ws.getCell(1, 1).value = title; ws.getCell(1, 1).font = { ...FONT, size: 13, bold: true };
-  const G = [[1, 2, '기업'], [3, 5, '담당자'], [6, 7, 'DM 활동'], [8, 11, 'TM 활동'], [12, 15, '반응'], [16, 16, '확정'], [17, 17, '진행 내용']];
+  const G = [[1, 2, '기업'], [3, 5, '담당자'], [6, 7, '기업 대표'], [8, 9, 'DM 활동'], [10, 13, 'TM 활동'], [14, 17, '반응'], [18, 18, '확정'], [19, 19, '진행 내용']];
   G.forEach(([a, b, l]) => {
-    if(a >= 16) ws.mergeCells(3, a, 4, b);
+    if(a >= 18) ws.mergeCells(3, a, 4, b);
     else if(b > a) ws.mergeCells(3, a, 3, b);
     headCell(ws.getCell(3, a), C_GROUP, l);
   });
-  H.forEach(([h], i) => { if(i >= 2 && i <= 14) headCell(ws.getCell(4, i + 1), C_HEAD, h); });
+  H.forEach(([h], i) => { if(i >= 2 && i <= 16) headCell(ws.getCell(4, i + 1), C_HEAD, h); });
   headCell(ws.getCell(4, 1), C_HEAD, 'No'); headCell(ws.getCell(4, 2), C_HEAD, '기업');
   ws.getRow(3).height = 18; ws.getRow(4).height = 18;
   let y = 5, no = 0;
   const sub = (label, s, items, fill) => {
     const xr = ws.getRow(y);
-    ws.mergeCells(y, 1, y, 10);
+    ws.mergeCells(y, 1, y, 12);
     xr.getCell(1).value = label;
-    xr.getCell(11).value = items.reduce((n, { c, r }) => n + excelCells(c, r).tmN, 0) || '';
-    SUM_B.forEach((b, i) => { xr.getCell(12 + i).value = s[b] || ''; });
-    xr.getCell(16).value = s.goal || '';
-    xr.getCell(17).value = `연락 ${s.touched}/${s.total}곳${progText(s)}`;
-    for(let c = 1; c <= 17; c++){ const cell = xr.getCell(c); cell.font = { ...FONT, bold: true }; cell.fill = fillOf(fill); cell.border = box; if(c >= 11) cell.alignment = { horizontal: c === 17 ? 'left' : 'center' }; }
+    xr.getCell(13).value = items.reduce((n, { c, r }) => n + excelCells(c, r).tmN, 0) || '';
+    SUM_B.forEach((b, i) => { xr.getCell(14 + i).value = s[b] || ''; });
+    xr.getCell(18).value = s.goal || '';
+    xr.getCell(19).value = `연락 ${s.touched}/${s.total}곳${progText(s)}`;
+    for(let c = 1; c <= 19; c++){ const cell = xr.getCell(c); cell.font = { ...FONT, bold: true }; cell.fill = fillOf(fill); cell.border = box; if(c >= 13) cell.alignment = { horizontal: c === 19 ? 'left' : 'center' }; }
     y++;
   };
   shown.forEach(g => {
@@ -854,8 +859,9 @@ function addStaffSheet(wb, name, { shown, title }){
         const lines = tmAtts.filter(a => a.note).map(a => `${mdOf(a.at)} ${a.note}`);
         if(tmAtts.length) lines.push(`▶ ${followUpLine(c, x.r)}`);
         const xr = ws.getRow(y++);
-        xr.values = [++no, o.name, ...personCells(c), e.dm1, e.dm2, e.tm1, e.tm2, e.tm3, e.tmN || '', ...SUM_B.map(b => e.b === b ? 'O' : ''), e.goal, lines.join('\n')];
-        xr.eachCell({ includeEmpty: true }, (cell, col) => { cell.font = FONT; cell.border = box; cell.alignment = { vertical: 'top', horizontal: col >= 6 && col <= 16 ? 'center' : undefined, wrapText: col === 17 || col === 4 }; });
+        const rep = repOf(o.org_id);
+        xr.values = [++no, o.name, ...personCells(c), rep.phone, rep.email, e.dm1, e.dm2, e.tm1, e.tm2, e.tm3, e.tmN || '', ...SUM_B.map(b => e.b === b ? 'O' : ''), e.goal, lines.join('\n')];
+        xr.eachCell({ includeEmpty: true }, (cell, col) => { cell.font = FONT; cell.border = box; cell.alignment = { vertical: 'top', horizontal: col >= 8 && col <= 18 ? 'center' : undefined, wrapText: col === 19 || col === 4 }; });
       });
     });
   });
@@ -942,6 +948,7 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
       p1 ? (p1.nameKo || p1.nameEn || '') : '', p1 ? [p1.deptKo, p1.titleKo].filter(Boolean).join(' ') : '',
       p1?.phone1 || '', p1?.phone2 || '', p1?.email1 || '',
       p2 ? (p2.nameKo || p2.nameEn || '') : '', p2 ? (p2.phone2 || p2.phone1 || '') : '', p2?.email1 || '',
+      repOf(row.org_id).phone, repOf(row.org_id).email,
     ];
     rounds.forEach(r => {
       const c = row.cells[r.id];
@@ -981,7 +988,7 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
   /* ── 기록 ── TM 통화 중 관심·부정 같은 의미 있는 기록 한 줄씩. 뺄 줄: DM·메일 줄(isMailLine) + 부재중·번호 오류(SIMPLE_REACTIONS).
      기업 담당자 성명·연락처·이메일은 둔다(그 줄을 건 번호·통화자 칸만 없앴다). 마지막 칸 «팔로업»은 그 기업·차수의 지금 상태 한 줄 — 마지막 기록 줄에만 */
   const ls = wb.addWorksheet('기록', { views: [{ state: 'frozen', ySplit: 1 }] });
-  const LH = [['차수', 22], ['기업명', 24], ['담당자', 10], ['연락처', 20], ['이메일', 26], ['일시', 15], ['담당(우리)', 9], ['채널', 6], ['반응', 8], ['메모', 50], ['팔로업', 44]];
+  const LH = [['차수', 22], ['기업명', 24], ['담당자', 10], ['연락처', 20], ['이메일', 26], ['대표 전화', 14], ['대표 메일', 24], ['일시', 15], ['담당(우리)', 9], ['채널', 6], ['반응', 8], ['메모', 50], ['팔로업', 44]];
   LH.forEach(([h, w], i) => { headCell(ls.getCell(1, i + 1), C_HEAD, h); ls.getColumn(i + 1).width = w; });
   const rIds = new Set(rounds.map(r => r.id));
   const nameOf = new Map(rows.map(r => [r.org_id, r.name]));
@@ -995,12 +1002,32 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
   kept.forEach((a, i) => {
     const xr = ls.getRow(2 + i);
     const c = cellOf.get(a.member_id);
-    xr.values = [roundById(a.round_id)?.name || '', nameOf.get(a.org_id) || '', ...(c ? personCells(c) : ['', '', '']), a.at || '', a.by_name || '', a.channel || '',
+    xr.values = [roundById(a.round_id)?.name || '', nameOf.get(a.org_id) || '', ...(c ? personCells(c) : ['', '', '']), repOf(a.org_id).phone, repOf(a.org_id).email, a.at || '', a.by_name || '', a.channel || '',
       REACTIONS[a.reaction]?.label || a.reaction || '', a.note || '', c && lastOf.get(a.member_id) === a ? followUpLine(c, roundById(a.round_id)) : ''];
     xr.eachCell({ includeEmpty: true }, (cell) => { cell.font = FONT; cell.border = { top: BORDER, left: BORDER, bottom: BORDER, right: BORDER }; });
   });
   ls.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: LH.length } };
+
+  /* ── 메일 명단 ── 메일 받을 사람 한 줄씩(담당자 + 대표 메일) — 맨 뒤에 덧붙여 위 시트들의 순서·줄은 그대로 */
+  addMailSheet(wb, rows.map(row => mailItem(row, Object.values(row.cells))));
   return { wb, rounds, rows };
+}
+
+/* ── «메일 명단» 시트 (12-09) — 한 기업의 담당자 메일 줄 + 겹치지 않는 대표 메일 줄(domain/rounds.js mailListRows).
+   담당자가 없거나 담당자 메일이 없는 기업도 대표 메일 줄로 남고, 둘 다 없으면 «메일 없음» 한 줄 */
+const mailItem = (row, cells) => ({ m: cells[0].m, source: [...row.sources].join(' · '), owner: [...new Set(cells.map(ownerOfCell))].join(', ') });
+function addMailSheet(wb, items){
+  const ws = wb.addWorksheet('메일 명단', { views: [{ state: 'frozen', ySplit: 1, xSplit: 4 }] });
+  const aoa = mailListAoa(items);
+  MAIL_LIST_COLS.forEach(([h, w], i) => { headCell(ws.getCell(1, i + 1), C_HEAD, h); ws.getColumn(i + 1).width = w; });
+  aoa.slice(1).forEach((vals, i) => {
+    const xr = ws.getRow(2 + i);
+    xr.values = vals;
+    xr.eachCell({ includeEmpty: true }, (cell) => { cell.font = FONT; cell.border = boxOf(); });
+    if(vals[4] !== '담당자') xr.getCell(5).font = { ...FONT, color: { argb: 'FF8A6D00' } };
+  });
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: MAIL_LIST_COLS.length } };
+  return aoa.length - 1;
 }
 
 function stampNow(){
@@ -1082,6 +1109,13 @@ export async function exportStaffGrid(){
     ss.getCell(2, 1).value = `${stamp.text} 기준 · 주간 ${mon}~ · 오늘 ${today}`; ss.getCell(2, 1).font = FONT;
     writeStaffSummary(ss, 4, { shown, today, mon, dayLabel: '오늘' });
     const no = addStaffSheet(wb, '현황', { shown, title });
+    /* 메일 명단 — 보이는 담당자 몫의 기업을 한 번씩(여러 파트에 있으면 한 줄로) */
+    const byOrg = new Map();
+    shown.forEach(g => g.parts.forEach(x => x.items.forEach(({ row, c }) => {
+      if(!byOrg.has(row.org_id)) byOrg.set(row.org_id, { row, cells: [] });
+      byOrg.get(row.org_id).cells.push(c);
+    })));
+    addMailSheet(wb, [...byOrg.values()].sort((a, b) => a.row.name.localeCompare(b.row.name, 'ko')).map(x => mailItem(x.row, x.cells)));
 
     const buf = await wb.xlsx.writeBuffer();
     const a = document.createElement('a');
