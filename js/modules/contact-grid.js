@@ -1016,6 +1016,7 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
 /* ── «메일 명단» 시트 (12-09) — 한 기업의 담당자 메일 줄 + 겹치지 않는 대표 메일 줄(domain/rounds.js mailListRows).
    담당자가 없거나 담당자 메일이 없는 기업도 대표 메일 줄로 남고, 둘 다 없으면 «메일 없음» 한 줄 */
 const mailItem = (row, cells) => ({ m: cells[0].m, source: [...row.sources].join(' · '), owner: [...new Set(cells.map(ownerOfCell))].join(', ') });
+const KIND_COL = MAIL_LIST_COLS.findIndex(([h]) => h === '구분');   // «구분» 칸 위치 — 칸 순서가 바뀌어도 따라간다
 function addMailSheet(wb, items){
   const ws = wb.addWorksheet('메일 명단', { views: [{ state: 'frozen', ySplit: 1, xSplit: 4 }] });
   const aoa = mailListAoa(items);
@@ -1024,7 +1025,7 @@ function addMailSheet(wb, items){
     const xr = ws.getRow(2 + i);
     xr.values = vals;
     xr.eachCell({ includeEmpty: true }, (cell) => { cell.font = FONT; cell.border = boxOf(); });
-    if(vals[4] !== '담당자') xr.getCell(5).font = { ...FONT, color: { argb: 'FF8A6D00' } };
+    if(vals[KIND_COL] !== '담당자') xr.getCell(KIND_COL + 1).font = { ...FONT, color: { argb: 'FF8A6D00' } };
   });
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: MAIL_LIST_COLS.length } };
   return aoa.length - 1;

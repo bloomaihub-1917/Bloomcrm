@@ -143,16 +143,17 @@ export function mailListRows(m){
   }
   return out;
 }
-/* «메일 명단» 시트 — items = [{ m, source, owner }] (기업 하나에 하나). 머리 + 줄 배열(aoa) */
-export const MAIL_LIST_COLS = [['No', 5], ['명단(출처)', 14], ['국가', 9], ['기업명', 24], ['구분', 9], ['담당자', 12], ['부서·직위', 14],
-  ['이메일', 26], ['전화', 14], ['휴대폰', 14], ['대표 전화', 14], ['담당(우리)', 10], ['비고', 30]];
+/* «메일 명단» 시트 — items = [{ m, source, owner }] (기업 하나에 하나). 머리 + 줄 배열(aoa)
+   이메일은 B열(No 바로 다음) — 12-10 오너 «이메일은 B열에 넣어줘». 나머지 칸 순서는 그대로 */
+export const MAIL_LIST_COLS = [['No', 5], ['이메일', 26], ['명단(출처)', 14], ['국가', 9], ['기업명', 24], ['구분', 9], ['담당자', 12], ['부서·직위', 14],
+  ['전화', 14], ['휴대폰', 14], ['대표 전화', 14], ['담당(우리)', 10], ['비고', 30]];
 const MAIL_KIND = { person: '담당자', rep: '대표 메일', none: '메일 없음' };
 export function mailListAoa(items){
   const rows = [MAIL_LIST_COLS.map(c => c[0])];
   items.forEach(({ m, source, owner }) => {
     const co = coOf(m.org_id), rep = repOf(m.org_id);
-    mailListRows(m).forEach(x => rows.push([rows.length, source || '', co?.country || '', memberName(m), MAIL_KIND[x.kind], x.name, x.title,
-      x.email, x.phone, x.mobile, rep.phone, owner || '', x.note]));
+    mailListRows(m).forEach(x => rows.push([rows.length, x.email, source || '', co?.country || '', memberName(m), MAIL_KIND[x.kind], x.name, x.title,
+      x.phone, x.mobile, rep.phone, owner || '', x.note]));
   });
   return rows;
 }
