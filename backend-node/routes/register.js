@@ -7,6 +7,9 @@
             POST /api/register/<행사>           새 링크 { role, title }
             POST /api/register/<행사>/import    엑셀 명단·직접 입력 { role, rows, via } → 임시 표에
             PUT  /api/register/link/<열쇠>      { enabled }
+            GET  /api/register/link/<열쇠>/fields   받을 항목 + 응답이 든 key(잠글 칸)
+            PUT  /api/register/link/<열쇠>/fields   { fields } 받을 항목 저장(register_links.fields)
+            POST /api/register/link/<열쇠>/preview  { fields, lang } 저장 전 신청서 미리 보기(같은 그리기 함수)
             POST /api/register/sub/<id>/accept  확정 → 마스터DB(연락처 + 참가 확정)로 옮긴다
             POST /api/register/sub/<id>/drop    버린다(마스터DB에 안 남는다)
 
@@ -35,6 +38,8 @@ const ensure = () => ready || (ready = pool.query(`CREATE TABLE IF NOT EXISTS re
     created_at TEXT, decided_at TEXT, decided_by TEXT, contact_id TEXT, via TEXT)`))
   /* 확정 취소용 — 확정이 무엇을 만들었나(참가 기록 id·새로 만든 줄인지·덧붙이기 전 메모·새 연락처인지) */
   .then(() => pool.query(`ALTER TABLE register_submissions ADD COLUMN IF NOT EXISTS undo TEXT`))
+  /* 링크마다 받을 항목(JSON) — db/migrations/add-register-link-fields.js를 먼저 돌린다. 여기서도 한 번 더(빠뜨려도 목록이 안 깨지게) */
+  .then(() => pool.query(`ALTER TABLE register_links ADD COLUMN IF NOT EXISTS fields TEXT`))
   .catch((e) => { ready = null; throw e; }));
 
 const newToken = () => crypto.randomBytes(15).toString('base64url');
@@ -76,7 +81,13 @@ const cleanRow = (b) => {
   if (Object.keys(ex).length) v.extra = ex;
   return v;
 };
-const extraLines = (v) => Object.entries(v.extra || {}).map(([k, x]) => `${k}: ${x}`).join('\n');
+/* 참가 메모에 붙일 «항목: 값» 줄 — 링크에 항목 목록이 있으면 그 순서·그 라벨(국문)로, 목록에 없는 key는 뒤에 key 그대로 */
+const extraLines = (v, items) => {
+  const ex = v.extra || {};
+  if (!items) return Object.entries(ex).map(([k, x]) => `${k}: ${x}`).join('\n');
+  const keys = [...items.filter((i) => !i.base && i.k in ex).map((i) => i.k), ...Object.keys(ex).filter((k) => !items.some((i) => i.k === k))];
+  return keys.map((k) => `${(items.find((i) => i.k === k) || {}).ko || k}: ${ex[k]}`).join('\n');
+};
 
 /* ── 참관·참가 신청서(바이어·참가자 링크) — 행사 홈페이지 visitor.html 폼과 같은 칸·문구·선택지 ──
    홈페이지(JS 제출, POST /r/<열쇠>/submit)가 보내는 extra 키와 같은 이름·같은 한국어 값으로 저장해
@@ -123,10 +134,120 @@ const fieldsFor = (role) => FIELDS.map((f) => (isVisitor(role) && f.k === 'phone
 const missingFor = (role, v) => fieldsFor(role).some((f) => f.need && !v[f.k])
   || (isVisitor(role) && !(v.extra && v.extra.참관목적));
 
+/* ── 링크마다 받을 항목 (register_links.fields, JSON 배열) ──
+   비어 있으면 예전 그대로 — 위 FIELDS(+바이어·참가자 칸)로 그리고 검사한다. 저장한 링크만 목록으로 그린다.
+   항목 { k, ko, en, type, need, hidden, opts:[{ko,en}], base }
+     k     보내는 이름. 기본 5칸(name·org·title·email·phone)은 최상위, 나머지는 extra[k] — 홈페이지 JSON과 같은 모양
+     type  text 한 줄 · area 여러 줄 · select 하나 선택 · multi 복수 선택 · check 체크(동의). 저장값은 선택지의 국문
+   기본 5칸과 응답이 들어온 칸은 k를 못 바꾸고 지우는 대신 숨긴다 — 홈페이지 폼과 옛 응답이 그 이름을 쓴다.
+   홈페이지 JSON 제출(/submit)은 목록과 상관없이 예전 검사(missingFor) 그대로 — 홈페이지가 모르는 새 필수 칸에 막히지 않게 */
+const KINDS = ['text', 'area', 'select', 'multi', 'check'];
+const BASE_KEYS = FIELDS.map((f) => f.k);
+const FIXED_KEYS = ['name', 'org', 'email'];   // 늘 보이고 필수 — 연락처를 만들 수 있어야 한다
+const RESERVED = new Set([...BASE_KEYS, 'consent', 'website', 'extra', '신청언어']);
+const MAX_ITEMS = 28;   // extra는 30개까지 받는다(cleanExtra) — 신청언어 자리를 남긴다
+const CHECK_VALUE = '동의';
+const defaultItems = (role) => [
+  ...fieldsFor(role).map((f) => ({ k: f.k, ko: f.ko, en: f.en, type: 'text', need: !!f.need, hidden: false, opts: [], base: true })),
+  ...(isVisitor(role) ? [
+    { k: '참관목적', ko: V.ko.purpose, en: V.en.purpose, type: 'select', need: true, hidden: false, opts: PURPOSES.map((p) => ({ ko: p.ko, en: p.en })) },
+    { k: '선호분야', ko: V.ko.fields, en: V.en.fields, type: 'multi', need: false, hidden: false, opts: PREF_FIELDS.map((f) => ({ ko: f.ko, en: f.en })) },
+    { k: '문의사항', ko: V.ko.message, en: V.en.message, type: 'area', need: false, hidden: false, opts: [] },
+  ] : []),
+];
+/* 우리가 JSON.stringify로만 쓰는 칸이라 깨질 일이 없다 — 깨졌으면 에러로 드러낸다 */
+const parseItems = (s) => {
+  if (!s) return null;
+  const a = JSON.parse(s);
+  return Array.isArray(a) && a.length ? a : null;
+};
+const itemsOf = (row) => parseItems(row.fields) || defaultItems(row.role);
+/* 편집 창용 — 응답에는 있는데 목록에 없는 key(홈페이지 폼이 보낸 칸 등)를 숨긴 항목으로 붙인다.
+   잠긴 채로 보여야 이름을 겹쳐 쓰지 않고, 되살려 CRM 신청서에도 받을 수 있다 */
+const withAnswered = (items, ans) => [...items, ...Object.keys(ans)
+  .filter((k) => !RESERVED.has(k) && !items.some((i) => i.k === k))
+  .map((k) => ({ k, ko: k, en: '', type: 'text', need: false, hidden: true, opts: [] }))];
+
+/* 이 링크로 받은 응답에 든 key와 개수 — 잠글 칸을 정한다(기본 5칸은 늘 잠김) */
+async function answeredKeys(token) {
+  const { rows } = await pool.query('SELECT data FROM register_submissions WHERE token = $1', [token]);
+  const keys = {};
+  rows.forEach((r) => {
+    const d = subShape(r).data;
+    BASE_KEYS.forEach((k) => { if (d[k]) keys[k] = (keys[k] || 0) + 1; });
+    Object.keys(d.extra || {}).forEach((k) => { keys[k] = (keys[k] || 0) + 1; });
+  });
+  return { total: rows.length, keys };
+}
+
+/* 화면이 보낸 목록을 검사해 저장할 모양으로. prev = 지금 목록, ans = 응답이 든 key */
+function cleanItems(input, role, prev, ans) {
+  if (!Array.isArray(input) || !input.length) return { error: '항목 목록이 비었어요' };
+  const def = defaultItems(role), seen = new Set(), out = [];
+  for (const x of input.slice(0, 60)) {
+    if (!x || typeof x !== 'object') continue;
+    const k = clip(x.k, 40);
+    if (!k) return { error: '보내는 이름이 빈 항목이 있어요' };
+    if (seen.has(k)) return { error: `보내는 이름 «${k}»가 두 번 있어요` };
+    const base = BASE_KEYS.includes(k);
+    if (!base && RESERVED.has(k)) return { error: `«${k}»는 보내는 이름으로 쓸 수 없어요` };
+    seen.add(k);
+    const d = def.find((i) => i.k === k);
+    const ko = clip(x.ko, 80) || (d && d.ko) || k;
+    const type = base ? 'text' : (KINDS.includes(x.type) ? x.type : 'text');
+    const opts = type === 'select' || type === 'multi'
+      ? (Array.isArray(x.opts) ? x.opts : []).slice(0, 30).map((o) => ({ ko: clip(o && o.ko, 100), en: clip(o && o.en, 100) }))
+        .filter((o, i, a) => o.ko && a.findIndex((p) => p.ko === o.ko) === i)
+      : [];
+    if ((type === 'select' || type === 'multi') && !opts.length) return { error: `«${ko}»의 선택지를 적어 주세요` };
+    const fixed = FIXED_KEYS.includes(k), hidden = !fixed && !!x.hidden;
+    out.push({ k, ko, en: clip(x.en, 80), type, need: fixed || (!hidden && !!x.need), hidden, opts, ...(base ? { base: true } : {}) });
+  }
+  /* 기본 5칸이 빠졌으면 숨김으로, 응답이 든 칸을 지웠으면 숨김으로 되살린다(옛 응답의 라벨이 남게) */
+  def.filter((i) => i.base && !seen.has(i.k)).forEach((i) => {
+    const fixed = FIXED_KEYS.includes(i.k);
+    out.push({ ...i, hidden: !fixed, need: fixed }); seen.add(i.k);
+  });
+  (prev || []).filter((p) => !seen.has(p.k) && ans[p.k]).forEach((p) => { out.push({ ...p, hidden: true, need: false }); seen.add(p.k); });
+  if (out.filter((i) => !i.base).length > MAX_ITEMS) return { error: `추가 항목은 ${MAX_ITEMS}개까지예요` };
+  return { items: out };
+}
+
+/* 목록으로 그린 신청서의 제출 → 저장 모양(기본 5칸 최상위 + extra). 폼 칸 이름은 «x.<보내는 이름>» */
+function itemsRow(b, items, role, lang) {
+  const v = cleanRow(b && { ...b, extra: null });
+  items.filter((i) => i.base && i.hidden).forEach((i) => { v[i.k] = ''; });
+  const ex = {};
+  items.filter((i) => !i.base && !i.hidden).forEach((it) => {
+    const raw = b && b['x.' + it.k];
+    const one = String(Array.isArray(raw) ? raw[0] || '' : raw || '');
+    if (it.type === 'select') { const o = it.opts.find((p) => p.ko === one); if (o) ex[it.k] = o.ko; }
+    else if (it.type === 'multi') {
+      const got = [].concat(raw || []).map(String);
+      const sel = it.opts.filter((p) => got.includes(p.ko)).map((p) => p.ko);
+      if (sel.length) ex[it.k] = sel;
+    } else if (it.type === 'check') { if (one) ex[it.k] = CHECK_VALUE; }
+    else ex[it.k] = it.type === 'text' ? clip(one, 200) : one;
+  });
+  if (isVisitor(role)) ex.신청언어 = lang;
+  const clean = cleanExtra(ex);
+  if (Object.keys(clean).length) v.extra = clean;
+  return v;
+}
+const itemVal = (it, v) => (it.base ? v[it.k] : (v.extra || {})[it.k]) || '';
+const itemsMissing = (items, v) => items.some((it) => !it.hidden && it.need && !itemVal(it, v));
+/* 저장값(국문) → 보이는 글자(국·영) */
+const optLabel = (it, val, lang) => {
+  if (it.type !== 'select' && it.type !== 'multi') return val;
+  return String(val).split(', ').map((s) => { const o = it.opts.find((p) => p.ko === s); return o ? (o[lang] || o.ko) : s; }).join(', ');
+};
+
 const shape = (r) => ({
   token: r.token, path: `/r/${r.token}`, role: r.role || '', title: r.title || '',
   enabled: r.enabled === 'yes', created_at: r.created_at || '', created_by: r.created_by || '',
   submits: Number(r.submits) || 0, last_at: r.last_at || '',
+  /* 받을 항목 — custom: 링크에 저장한 목록이 있나(없으면 기본 칸) */
+  items: itemsOf(r), custom: !!parseItems(r.fields),
 });
 const subShape = (r) => {
   let data = {};
@@ -219,6 +340,53 @@ router.put('/link/:token', async (req, res) => {
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 
+/* 받을 항목 — 편집 창이 연다. 응답이 든 key(잠글 칸)와 받은 응답 수를 같이 준다 */
+async function linkRow(token) {
+  return (await pool.query(`SELECT l.*, e.name AS event_name, e.date_start, e.date_end, e.location
+    FROM register_links l LEFT JOIN events e ON e.id = l.event_id WHERE l.token = $1`, [token])).rows[0] || null;
+}
+router.get('/link/:token/fields', async (req, res) => {
+  if (!okToken(req.params.token)) return res.status(400).json({ ok: false, error: '모르는 링크예요' });
+  try {
+    await ensure();
+    const row = await linkRow(req.params.token);
+    if (!row) return res.status(404).json({ ok: false, error: '없는 링크예요' });
+    const ans = await answeredKeys(row.token);
+    res.json({ ok: true, items: withAnswered(itemsOf(row), ans.keys), custom: !!parseItems(row.fields), defaults: defaultItems(row.role),
+      answered: ans.keys, total: ans.total, baseKeys: BASE_KEYS, fixedKeys: FIXED_KEYS, maxItems: MAX_ITEMS });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+router.put('/link/:token/fields', async (req, res) => {
+  if (req.user && req.user.isTest) return res.status(403).json({ ok: false, error: '시험 계정은 바꿀 수 없어요' });
+  if (!okToken(req.params.token)) return res.status(400).json({ ok: false, error: '모르는 링크예요' });
+  try {
+    await ensure();
+    const row = await linkRow(req.params.token);
+    if (!row) return res.status(404).json({ ok: false, error: '없는 링크예요' });
+    const ans = await answeredKeys(row.token);
+    const c = cleanItems(req.body && req.body.fields, row.role, withAnswered(itemsOf(row), ans.keys), ans.keys);
+    if (c.error) return res.status(400).json({ ok: false, error: c.error });
+    await pool.query('UPDATE register_links SET fields = $2 WHERE token = $1', [row.token, JSON.stringify(c.items)]);
+    res.json({ ok: true, link: shape((await pool.query('SELECT * FROM register_links WHERE token = $1', [row.token])).rows[0]) });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+/* 신청서 미리 보기 — 저장 전 목록을 실제 /r/ 페이지와 같은 함수(formPage)로 그려 돌려준다 */
+router.post('/link/:token/preview', async (req, res) => {
+  if (!okToken(req.params.token)) return res.status(400).json({ ok: false, error: '모르는 링크예요' });
+  try {
+    await ensure();
+    const row = await linkRow(req.params.token);
+    if (!row) return res.status(404).json({ ok: false, error: '없는 링크예요' });
+    const ans = await answeredKeys(row.token);
+    const c = cleanItems(req.body && req.body.fields, row.role, withAnswered(itemsOf(row), ans.keys), ans.keys);
+    if (c.error) return res.status(400).json({ ok: false, error: c.error });
+    const lang = langOf(req.body && req.body.lang);
+    res.json({ ok: true, html: formPage({ ...row, fields: JSON.stringify(c.items) }, lang) });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
 /* 확정 — 한 트랜잭션: 신청 줄 잡기 → 연락처 찾기/만들기 → 참가 확정 → 활동 기록 */
 async function accept(id, by) {
   const client = await pool.connect();
@@ -254,7 +422,9 @@ async function acceptWith(client, id, by) {
     /* 이름만 같은 기존 연락처는 새 사람으로 넣되 활동 기록에 남겨 «중복 찾기»에서 보게 한다 */
     const suspectNote = r.suspect ? ` · 같은 이름 기존 연락처 #${r.suspect.id} 있음(확인)` : '';
     const today = kstStamp(Date.now()).slice(0, 10);
-    const note = [[`${viaOf(sub.via)[2]}(${sub.created_at})`, v.memo].filter(Boolean).join(' — '), extraLines(v)]
+    /* 링크에 받을 항목 목록이 있으면 메모 줄을 그 라벨·순서로 */
+    const lk = sub.token ? (await client.query('SELECT fields FROM register_links WHERE token = $1', [sub.token])).rows[0] : null;
+    const note = [[`${viaOf(sub.via)[2]}(${sub.created_at})`, v.memo].filter(Boolean).join(' — '), extraLines(v, lk ? parseItems(lk.fields) : null)]
       .filter(Boolean).join('\n');
     /* 같은 행사·같은 유형으로 이미 있으면 그 줄을 확정하고 메모를 덧붙인다 */
     const dup = (await client.query(`SELECT id, note, confirmed_at FROM participations
@@ -484,12 +654,33 @@ function visitorFields(lang, pick) {
     <textarea id="f-message" name="message" maxlength="2000" placeholder="${esc(t.messagePh)}">${esc(pick.message)}</textarea>`;
 }
 
+/* 받을 항목 하나 → 신청서 칸. 기본 5칸은 예전과 같은 input(name=key), 나머지는 name=«x.<보내는 이름>» */
+const MULTI_HINT = { ko: '(여러 개 고를 수 있어요)', en: '(Multiple selection allowed)' };
+function itemField(it, i, lang, vals) {
+  const lab = esc(it[lang] || it.ko), req = it.need ? '<span class="req">*</span>' : '', id = `f-${i}`;
+  const val = String(itemVal(it, vals));
+  if (it.base) {
+    const f = FIELDS.find((x) => x.k === it.k);
+    return `<label for="${id}">${lab}${req}</label><input id="${id}" name="${f.k}" maxlength="${f.max}"${it.need ? ' required' : ''} type="${f.type || 'text'}" value="${esc(val)}" autocomplete="${{ name: 'name', org: 'organization', title: 'organization-title', email: 'email', phone: 'tel' }[f.k] || 'off'}">`;
+  }
+  const name = esc('x.' + it.k), need = it.need ? ' required' : '';
+  if (it.type === 'area') return `<label for="${id}">${lab}${req}</label><textarea id="${id}" name="${name}" maxlength="2000"${need}>${esc(val)}</textarea>`;
+  if (it.type === 'check') return `<label class="consent"><input type="checkbox" id="${id}" name="${name}" value="${CHECK_VALUE}"${need}${val ? ' checked' : ''}>${lab}${req}</label>`;
+  if (it.type === 'select' || it.type === 'multi') {
+    const multi = it.type === 'multi', sel = new Set(multi ? val.split(', ') : [val]);
+    return `<label>${lab}${req}${multi ? ` <span class="hint">${esc(MULTI_HINT[lang])}</span>` : ''}</label>
+    <div class="chips">${it.opts.map((o, j) => `<label class="chip" for="${id}-${j}"><input type="${multi ? 'checkbox' : 'radio'}" id="${id}-${j}" name="${name}" value="${esc(o.ko)}"${!multi && it.need ? ' required' : ''}${sel.has(o.ko) ? ' checked' : ''}>${esc(o[lang] || o.ko)}</label>`).join('')}</div>`;
+  }
+  return `<label for="${id}">${lab}${req}</label><input id="${id}" name="${name}" maxlength="200" type="text" value="${esc(val)}"${need}>`;
+}
+
 function formPage(row, lang, vals = {}, error = '') {
   const t = L[lang];
   const head = `<div class="lang"><a href="?lang=ko" class="${lang === 'ko' ? 'on' : ''}">한국어</a><a href="?lang=en" class="${lang === 'en' ? 'on' : ''}">English</a></div>
     <h1>${esc(row.event_name || '')}</h1>
     <div class="meta">${esc(row.title || t.sub)}${period(row.date_start, row.date_end) ? ' · ' + esc(period(row.date_start, row.date_end)) : ''}${row.location ? ' · ' + esc(row.location) : ''}</div>`;
-  const fields = fieldsFor(row.role).map((f) => {
+  const items = parseItems(row.fields);
+  const fields = items ? items.map((it, i) => (it.hidden ? '' : itemField(it, i, lang, vals))).join('') : fieldsFor(row.role).map((f) => {
     const lab = `<label for="f-${f.k}">${esc(f[lang])}${f.need ? '<span class="req">*</span>' : ''}</label>`;
     const attrs = `id="f-${f.k}" name="${f.k}" maxlength="${f.max}"${f.need ? ' required' : ''}`;
     return lab + (f.area ? `<textarea ${attrs}>${esc(vals[f.k])}</textarea>`
@@ -510,7 +701,9 @@ function donePage(row, v, lang) {
   const t = L[lang], vt = V[lang], pick = v._pick || {};
   const pur = PURPOSES.find((p) => p.k === pick.purpose);
   const prefLab = (pick.pref || []).map((ko) => (PREF_FIELDS.find((f) => f.ko === ko) || {})[lang] || ko).join(', ');
-  const sum = fieldsFor(row.role).filter((f) => v[f.k]).map((f) => `<tr><th>${esc(f[lang])}</th><td>${esc(v[f.k])}</td></tr>`).join('')
+  const items = parseItems(row.fields);
+  const sum = items ? items.filter((it) => !it.hidden && itemVal(it, v))
+    .map((it) => `<tr><th>${esc(it[lang] || it.ko)}</th><td>${esc(optLabel(it, itemVal(it, v), lang))}</td></tr>`).join('') : fieldsFor(row.role).filter((f) => v[f.k]).map((f) => `<tr><th>${esc(f[lang])}</th><td>${esc(v[f.k])}</td></tr>`).join('')
     + (pur ? `<tr><th>${esc(vt.purpose)}</th><td>${esc(pur[lang])}</td></tr>` : '')
     + (prefLab ? `<tr><th>${esc(vt.fields)}</th><td>${esc(prefLab)}</td></tr>` : '')
     + (pick.message ? `<tr><th>${esc(vt.message)}</th><td>${esc(pick.message)}</td></tr>` : '');
@@ -551,12 +744,14 @@ publicRouter.post('/:token', async (req, res, next) => {
     const b = req.body || {};
     /* 숨은 칸을 채웠으면 사람이 아니다 — 받은 척만 한다 */
     if (clip(b.website)) return res.type('html').send(donePage(row, {}, lang));
-    const v = cleanRow(b);
+    /* 링크에 받을 항목 목록이 있으면 그 목록으로 읽고 검사한다 */
+    const items = parseItems(row.fields);
+    const v = items ? itemsRow(b, items, row.role, lang) : cleanRow(b);
     /* 바이어·참가자 링크는 홈페이지 폼과 같은 칸 — 폼 칸(purpose·pref·message)을 홈페이지와 같은 extra로 바꾼다 */
-    const pick = isVisitor(row.role) ? visitorPick(b) : null;
+    const pick = !items && isVisitor(row.role) ? visitorPick(b) : null;
     if (pick) { const ex = visitorExtra(pick, lang); if (Object.keys(ex).length) v.extra = ex; }
     const back = (msg) => res.status(400).type('html').send(formPage(row, lang, { ...v, _pick: pick || {} }, msg));
-    if (missingFor(row.role, v)) return back(t.need);
+    if (items ? itemsMissing(items, v) : missingFor(row.role, v)) return back(t.need);
     if (!EMAIL.test(v.email)) return back(t.badMail);
     if (b.consent !== 'yes') return back(t.noConsent);
     try {
