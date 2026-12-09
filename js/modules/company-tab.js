@@ -64,7 +64,7 @@ import {
   ROUND_MEMBERS,
   CONTACT_ATTEMPTS,
 } from '../state.js';
-import { fullContacts } from '../domain/rounds.js';
+import { fullContacts, mailListAoa, MAIL_LIST_COLS } from '../domain/rounds.js';
 import { RP, avB, avF } from '../constants.js';
 import { escapeHtml, escAttr, levenshteinDist, phoneMatch, parseSectorScope, sectorKey, countryName, isMobile, td, leftPill, safeUrl, parseLinks, slugifySectorName } from '../utils.js';
 import { postToSheet } from '../api.js';
@@ -746,15 +746,26 @@ export function exportCoXlsx(){
     (c.contacts || []).filter(p => !p.left_at).length, c.events.length,
     shortDate(c.createdAt), shortDate(c.updatedAt),
   ]);
-  const people = [['기업', '이름', '영문 이름', '직함', '메일', '전화', '퇴사']];
-  list.forEach(c => (c.contacts || []).forEach(p => people.push([
-    c.nameKo || c.nameEn, p.name, p.nameEn, p.title, p.email, p.phone, p.left_at ? 'Y' : '',
-  ])));
+  /* 담당자 — 전화 뒤에 기업DB 대표 전화·대표 메일(기업 자체 칸만, 12-10). 재직 담당자가 없는 기업도
+     대표 메일이 있으면 «대표 메일» 한 줄(이름 칸 «대표 메일», 메일 칸에 대표 메일) — 컨택 엑셀 메일 명단과 같은 표기 */
+  const people = [['기업', '이름', '영문 이름', '직함', '메일', '전화', '대표 전화', '대표 메일', '퇴사']];
+  list.forEach(c => {
+    const ps = c.contacts || [];
+    ps.forEach(p => people.push([
+      c.nameKo || c.nameEn, p.name, p.nameEn, p.title, p.email, p.phone, c.phone || '', c.email || '', p.left_at ? 'Y' : '',
+    ]));
+    if(c.email && !ps.some(p => !p.left_at)) people.push([c.nameKo || c.nameEn, '대표 메일', '', '', c.email, c.phone || '', c.phone || '', c.email, '']);
+  });
   const X = window.XLSX, wb = X.utils.book_new();
   const ws = X.utils.aoa_to_sheet([head, ...rows]);
   ws['!cols'] = head.map((h, i) => ({ wch: i < 2 ? 28 : 14 }));
   X.utils.book_append_sheet(wb, ws, '기업');
   X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(people), '담당자');
+  /* 메일 명단 — 메일 받을 사람 한 줄씩(컨택 엑셀과 같은 domain/rounds.js mailListRows 규칙):
+     담당자 메일 줄 + 겹치지 않는 대표 메일 줄(«대표 메일»), 같으면 «대표 메일과 같음»으로 한 줄, 둘 다 없으면 «메일 없음» 한 줄 */
+  const mws = X.utils.aoa_to_sheet(mailListAoa(list.map(c => ({ m: { org_id: c.key }, source: c.source, owner: '' }))));
+  mws['!cols'] = MAIL_LIST_COLS.map(([, w]) => ({ wch: w }));
+  X.utils.book_append_sheet(wb, mws, '메일 명단');
   const label = coListLabel() === '전체' ? '전체' : coListLabel();
   const fname = `기업DB_${label}_${new Date().toISOString().slice(0, 10)}.xlsx`.replace(/[\\/:*?"<>|]/g, '');
   X.writeFile(wb, fname);

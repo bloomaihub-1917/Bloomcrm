@@ -10,6 +10,7 @@ import { sanitizeForCsv } from '../../modules/audit-tab.js';
 import { EVENT_LIST, contactEvents, contacts, evColor, evShort, getContactById, hasLeft, isConfirmedFor, mdbCat, mdbEvFilter, mdbSelected, mdbStat, participations, setMdbCat, setMdbStat, sheetsConnected, contactOrgEn, contactOrgSectors, contactLatestRole } from '../../state.js';
 import { ab, cleanEmail, escAttr, escapeHtml, leftPill, personName, td } from '../../utils.js';
 import { mdbUi } from './mdb-ui.js';
+import { repOf } from '../../domain/rounds.js';
 import { renderChunked, listKey, moreRow, moreDiv } from '../../shared/chunked-list.js';
 import { mdbCatOK, applyMDBSort, contactCountryText, ctryPill, hidingLeft, isBDContact, isCLevelContact, matchesQuery, mdbFilterPairs, renderMDB, setMDBRowOrder, sortMDBBy, toggleMDBSelect, toggleMDBSelectAll } from '../../modules/db-tab.js';
 
@@ -495,8 +496,9 @@ export function filterCat(cat,btn){setMdbCat(cat);document.querySelectorAll('.md
 export function filterStat(s,btn){setMdbStat(mdbStat===s?null:s);document.querySelectorAll('#sbp-mdb .s-s .nr').forEach(b=>b.classList.remove('on'));if(mdbStat)btn.classList.add('on');renderMDB()}
 export function segCat(cat,btn){setMdbCat(cat);document.querySelectorAll('.mdb-seg-b').forEach(b=>b.classList.remove('on'));if(btn)btn.classList.add('on');renderMDB();}
 export function exportCSV(){
-  const h=['경칭','이름','영문명','기업','영문기업','국가','직함(국)','직함(영)','부서(국)','부서(영)','최근 역할','업종 메모','전시품목','언어','이메일1','이메일2','연락처1','연락처2','출처','날짜','상태','태그','메모1','메모2','메모3'];
-  const rows=contacts.map(c=>[
+  /* 연락처2 뒤에 소속 기업(기업DB) 대표 전화·대표 메일 — 기업 자체 칸만(12-10, 컨택 엑셀과 같은 repOf) */
+  const h=['경칭','이름','영문명','기업','영문기업','국가','직함(국)','직함(영)','부서(국)','부서(영)','최근 역할','업종 메모','전시품목','언어','이메일1','이메일2','연락처1','연락처2','대표 전화','대표 메일','출처','날짜','상태','태그','메모1','메모2','메모3'];
+  const rows=contacts.map(c=>{const rep=repOf(c.org_id);return[
     c.prefix||'',
     c.nameKo,c.nameEn,c.orgKo,c.orgEn,contactCountryText(c),
     c.titleKo,c.titleEn,c.deptKo,c.deptEn,
@@ -505,10 +507,11 @@ export function exportCSV(){
     c.products||'',
     c.lang,
     c.email1,c.email2,c.phone1,c.phone2,
+    rep.phone,rep.email,
     c.source,c.date,c.status,
     c.tags||'',
     c.memo1||'',c.memo2||'',c.memo3||''
-  ]);
+  ];});
   const csv=[h,...rows].map(r=>r.map(v=>`"${sanitizeForCsv(v||'').replace(/"/g,'""')}"`).join(',')).join('\n');
   const a=document.createElement('a');a.href='data:text/csv;charset=utf-8,﻿'+encodeURIComponent(csv);a.download='master_db_export.csv';a.click();
 }
