@@ -15,6 +15,7 @@ import { PART_TYPES, contacts, participations } from '../state.js';
 import { loadRegisterLinks, createRegisterLink, setRegisterLink, importRegisterRows, decideRegisterSub, loadRegisterDecided, shareUrl } from '../api/share-register.js';
 import { escapeHtml, escAttr } from '../utils.js';
 import { trackAction } from '../core/audit-log.js';
+import { openRegisterFields } from './register-fields.js';
 
 /* 양식의 열 — 서버 FIELDS와 같은 순서·이름. 머리줄 글자로 칸을 찾는다(국문·영문 둘 다 받는다) */
 const COLS = [
@@ -157,7 +158,8 @@ function linkRow(l){
       <span class="pill p-blue" style="font-size:10px">${escapeHtml(l.role)}</span>
       <div style="font-size:12.5px;font-weight:700;color:var(--i1)">${escapeHtml(l.title || '(제목 없음)')}</div>
       <span class="pill ${l.enabled ? 'p-green' : 'p-gray'}" style="font-size:10px">${l.enabled ? '받는 중' : '닫힘'}</span>
-      <button class="btn" style="margin-left:auto;font-size:11px" onclick="toggleRegisterLink('${escAttr(l.token)}',${!l.enabled})">${l.enabled ? '닫기' : '다시 열기'}</button>
+      <button class="btn" style="margin-left:auto;font-size:11px" onclick="editRegisterFields('${escAttr(l.token)}')"${l.token ? '' : ' disabled'} title="이 링크의 신청서에 받을 항목">✏️ 받을 항목 (${(l.items || []).filter(x => !x.hidden).length})</button>
+      <button class="btn" style="font-size:11px" onclick="toggleRegisterLink('${escAttr(l.token)}',${!l.enabled})">${l.enabled ? '닫기' : '다시 열기'}</button>
     </div>
     ${l.enabled && url ? `<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
       <input class="fi" readonly value="${escapeHtml(url)}" style="flex:1;min-width:0;font-size:11.5px" onclick="this.select()">
@@ -167,17 +169,21 @@ function linkRow(l){
   </div>`;
 }
 
-/* 홈페이지 신청서의 기본 칸 밖 항목 — 확정하면 참가 메모로 옮겨진다 */
-const extraHtml = (x) => {
+/* 홈페이지 신청서의 기본 칸 밖 항목 — 확정하면 참가 메모로 옮겨진다.
+   링크에 저장한 받을 항목 목록이 있으면 key 대신 그 라벨(국문)로 보여 준다(숨긴 칸의 옛 응답도). 기본 칸 링크는 key 그대로 */
+const extraHtml = (x, token) => {
   const e = Object.entries(x || {});
-  return e.length ? `<div style="color:var(--i4);font-size:11px;white-space:pre-line;max-width:320px">${e.map(([k, v]) => `${escapeHtml(k)}: ${escapeHtml(v)}`).join('\n')}</div>` : '';
+  const l = links.find(x => x.token && x.token === token);
+  const items = l && l.custom ? l.items || [] : [];
+  const lab = (k) => (items.find(i => i.k === k) || {}).ko || k;
+  return e.length ? `<div style="color:var(--i4);font-size:11px;white-space:pre-line;max-width:320px">${e.map(([k, v]) => `${escapeHtml(lab(k))}: ${escapeHtml(v)}`).join('\n')}</div>` : '';
 };
 
 function subRow(s){
   const d = s.data || {};
   return `<tr>
     <td style="padding:6px 4px"><span class="pill p-blue" style="font-size:10px">${escapeHtml(s.role)}</span></td>
-    <td style="padding:6px 4px"><b>${escapeHtml(d.name)}</b>${d.title ? `<div style="color:var(--i4)">${escapeHtml(d.title)}</div>` : ''}${extraHtml(d.extra)}</td>
+    <td style="padding:6px 4px"><b>${escapeHtml(d.name)}</b>${d.title ? `<div style="color:var(--i4)">${escapeHtml(d.title)}</div>` : ''}${extraHtml(d.extra, s.token)}</td>
     <td style="padding:6px 4px">${escapeHtml(d.org)}</td>
     <td style="padding:6px 4px">${escapeHtml(d.email)}${d.phone ? `<div style="color:var(--i4)">${escapeHtml(d.phone)}</div>` : ''}</td>
     <td style="padding:6px 4px;white-space:nowrap"><b style="font-weight:600;color:var(--i2)">${escapeHtml(s.created_at)}</b><div style="color:var(--i4)">${VIA_ICON[s.via] || '🔗 링크'}</div></td>
@@ -248,6 +254,15 @@ export async function toggleRegisterLink(token, on){
   links = links.map(l => l.token === token ? r.link : l);
   render();
   trackAction('edit', '등록 링크', openEv, `${r.link.role} 링크 ${on ? '다시 엶' : '닫음'}`);
+}
+/* 받을 항목 편집 창(register-fields.js) — 저장하면 이 링크 줄의 칸 수·신청 대기 라벨이 바뀐다 */
+export function editRegisterFields(token){
+  const l = links.find(x => x.token === token);
+  return openRegisterFields(l, openEv, (link) => {
+    links = links.map(x => x.token === token ? link : x);
+    linkMap.set(openEv, links);
+    render();
+  });
 }
 export async function copyRegisterLink(url, btn){
   try { await navigator.clipboard.writeText(url); if(btn){ btn.textContent = '복사됨'; setTimeout(() => { btn.textContent = '복사'; }, 1500); } }
@@ -433,6 +448,7 @@ window.addRegisterOne = addRegisterOne;
 window.openRegisterLinks = openRegisterLinks;
 window.makeRegisterLink = makeRegisterLink;
 window.toggleRegisterLink = toggleRegisterLink;
+window.editRegisterFields = editRegisterFields;
 window.copyRegisterLink = copyRegisterLink;
 window.decideRegister = decideRegister;
 window.acceptAllRegister = acceptAllRegister;

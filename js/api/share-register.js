@@ -38,6 +38,10 @@ async function registerApi(path, method = 'GET', body){
 export const loadRegisterLinks = (evKey) => registerApi(`/${encodeURIComponent(evKey)}`);
 export const createRegisterLink = (evKey, body) => registerApi(`/${encodeURIComponent(evKey)}`, 'POST', body);
 export const setRegisterLink   = (token, body) => registerApi(`/link/${encodeURIComponent(token)}`, 'PUT', body);
+/* 받을 항목 — 읽기(응답이 든 key 포함)·저장·저장 전 신청서 미리 보기 */
+export const loadRegisterFields    = (token) => registerApi(`/link/${encodeURIComponent(token)}/fields`);
+export const saveRegisterFields    = (token, fields) => registerApi(`/link/${encodeURIComponent(token)}/fields`, 'PUT', { fields });
+export const previewRegisterFields = (token, fields, lang) => registerApi(`/link/${encodeURIComponent(token)}/preview`, 'POST', { fields, lang });
 export const importRegisterRows = (evKey, body) => registerApi(`/${encodeURIComponent(evKey)}/import`, 'POST', body);
 export const decideRegisterSub = (id, act) => registerApi(`/sub/${encodeURIComponent(id)}/${act}`, 'POST', {});
 /* 최근 30일 확정 — «확정 취소»로 되돌릴 수 있게 */
