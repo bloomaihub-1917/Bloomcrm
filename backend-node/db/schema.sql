@@ -1348,3 +1348,16 @@ CREATE TABLE IF NOT EXISTS newsletter_recipients (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_newsletter_email ON newsletter_recipients (lower(email));
 CREATE INDEX IF NOT EXISTS idx_newsletter_contact ON newsletter_recipients (contact_id);
+
+-- 바깥 등록 링크·받은 신청 — routes/register.js가 처음 쓸 때 만드는 표(같은 모양)
+CREATE TABLE IF NOT EXISTS register_links (
+  token TEXT PRIMARY KEY, event_id TEXT, role TEXT, title TEXT, enabled TEXT,
+  created_at TEXT, created_by TEXT, submits INTEGER DEFAULT 0, last_at TEXT
+);
+CREATE TABLE IF NOT EXISTS register_submissions (
+  id TEXT PRIMARY KEY, token TEXT, event_id TEXT, role TEXT, data TEXT, status TEXT,
+  created_at TEXT, decided_at TEXT, decided_by TEXT, contact_id TEXT, via TEXT
+);
+ALTER TABLE register_submissions ADD COLUMN IF NOT EXISTS undo TEXT;   -- 확정 취소용(무엇을 만들었나)
+-- 링크마다 받을 항목 JSON [{k,ko,en,type,need,hidden,opts,base}] — 비면 기본 칸 (2026-12-09, db/migrations/add-register-link-fields.js)
+ALTER TABLE register_links ADD COLUMN IF NOT EXISTS fields TEXT;
