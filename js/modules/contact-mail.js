@@ -24,7 +24,7 @@ import { libItems, libItem } from '../shared/mail/mail-templates.js';
 import { looksHtml, cleanHtml, htmlToText } from '../shared/mail/html-body.js';
 import { exhMailSteps, dropEmptyTitle } from './exh-mail.js';
 import { memberState, renderRoundNav, pickedPersonId } from './contact-tab.js';
-import { roundById, membersOf, attemptsOf, memberName, peopleOf, coOf, evLabel } from '../domain/rounds.js';
+import { roundById, membersOf, attemptsOf, memberName, peopleOf, coOf, evLabel, mailOfPerson, repMails } from '../domain/rounds.js';
 
 const NEXT_DAYS = 3;
 const KO = /^(한국|대한민국|korea|republic of korea|south korea|kr)$/i;
@@ -43,10 +43,8 @@ const enOf = (m) => (cm.lang === 'en' ? true : cm.lang === 'ko' ? false : isEn(m
    «이 기업에 메일»(한 기업) 창에서 대표 메일을 함께 체크한다.
    담당자 메일은 메일1이 없으면 메일2를 쓴다. */
 export const REP = 'co';
-const isMail = (e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
-const mailOfPerson = (p) => [p.email1, p.email2].map(e => String(e || '').trim()).find(isMail) || '';
-/* 기업DB «대표 메일» — 쉼표·세미콜론으로 여러 개 적힌 곳도 있다 */
-export const repMails = (m) => [...new Set(String(coOf(m.org_id)?.email || '').split(/[,;\s]+/).map(e => e.trim()).filter(isMail))];
+/* 담당자 메일(mailOfPerson)·대표 메일(repMails) 판정은 domain/rounds.js — 컨택 엑셀과 같이 쓴다 */
+export { repMails };
 const personRcpt = (p) => ({ id: String(p.id), name: p.nameKo || p.nameEn || '', nameEn: p.nameEn || p.nameKo || '',
   title: p.titleKo || p.titleEn || '', titleEn: p.titleEn || p.titleKo || '', emails: [mailOfPerson(p)], rep: false });
 const repRcpt = (m) => { const e = repMails(m); return e.length ? { id: REP, name: '', nameEn: '', emails: e, rep: true } : null; };

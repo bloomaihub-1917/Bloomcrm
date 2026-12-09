@@ -101,6 +101,13 @@ export function peopleOf(m){
     .map(x => x.c);
 }
 
+/* ── 메일 주소 — 담당자 메일·기업DB «대표 메일» (modules/contact-mail.js에서 옮겼다 — 컨택 엑셀도 같은 판정을 쓴다) ── */
+export const isMail = (e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
+/* 담당자 메일은 메일1이 없으면 메일2 */
+export const mailOfPerson = (p) => [p.email1, p.email2].map(e => String(e || '').trim()).find(isMail) || '';
+/* 기업DB «대표 메일» — 쉼표·세미콜론으로 여러 개 적힌 곳도 있다 */
+export const repMails = (m) => [...new Set(String(coOf(m.org_id)?.email || '').split(/[,;\s]+/).map(e => e.trim()).filter(isMail))];
+
 /* ══════════════════════════════════════════
    차수 분류 — 차수가 기업DB 어느 섹터를 맡나(카드 «분류 바꾸기»)
    - sector 칸이 있으면 그 값, 없으면 이름 «[바이어] - X»의 X를 섹터 목록에서 찾는다
