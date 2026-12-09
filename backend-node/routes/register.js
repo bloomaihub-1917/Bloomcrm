@@ -85,7 +85,7 @@ const cleanRow = (b) => {
 const extraLines = (v, items) => {
   const ex = v.extra || {};
   if (!items) return Object.entries(ex).map(([k, x]) => `${k}: ${x}`).join('\n');
-  const keys = [...items.filter((i) => !i.base && i.k in ex).map((i) => i.k), ...Object.keys(ex).filter((k) => !items.some((i) => i.k === k))];
+  const keys = [...items.filter((i) => !i.base && Object.hasOwn(ex, i.k)).map((i) => i.k), ...Object.keys(ex).filter((k) => !items.some((i) => i.k === k))];
   return keys.map((k) => `${(items.find((i) => i.k === k) || {}).ko || k}: ${ex[k]}`).join('\n');
 };
 
@@ -155,10 +155,14 @@ const defaultItems = (role) => [
     { k: '문의사항', ko: V.ko.message, en: V.en.message, type: 'area', need: false, hidden: false, opts: [] },
   ] : []),
 ];
-/* 우리가 JSON.stringify로만 쓰는 칸이라 깨질 일이 없다 — 깨졌으면 에러로 드러낸다 */
 const parseItems = (s) => {
   if (!s) return null;
-  const a = JSON.parse(s);
+  let a;
+  try { a = JSON.parse(s); } catch (e) {
+    /* 깨진 값이면 기본 칸(옛 FIELDS)으로 — 공개 신청서가 500으로 막히지 않게. 흔적은 남긴다 */
+    console.warn('[register] 받을 항목 JSON이 깨져 기본 칸으로 그립니다:', e.message);
+    return null;
+  }
   return Array.isArray(a) && a.length ? a : null;
 };
 const itemsOf = (row) => parseItems(row.fields) || defaultItems(row.role);
@@ -200,6 +204,8 @@ function cleanItems(input, role, prev, ans) {
         .filter((o, i, a) => o.ko && a.findIndex((p) => p.ko === o.ko) === i)
       : [];
     if ((type === 'select' || type === 'multi') && !opts.length) return { error: `«${ko}»의 선택지를 적어 주세요` };
+    /* 복수 선택 값은 쉼표로 이어 저장한다(cleanExtra) — 선택지에 쉼표가 있으면 다시 읽을 때 갈라진다 */
+    if (type === 'multi' && opts.some((o) => o.ko.includes(','))) return { error: `«${ko}»의 선택지에 쉼표(,)를 쓸 수 없어요 — 복수 선택은 쉼표로 이어 저장해요` };
     const fixed = FIXED_KEYS.includes(k), hidden = !fixed && !!x.hidden;
     out.push({ k, ko, en: clip(x.en, 80), type, need: fixed || (!hidden && !!x.need), hidden, opts, ...(base ? { base: true } : {}) });
   }

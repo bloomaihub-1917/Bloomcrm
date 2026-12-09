@@ -22,6 +22,10 @@ const strip = (it) => ({ k: it.k, ko: it.ko, en: it.en || '', type: it.type, nee
 const optsText = (opts) => (opts || []).map((o) => (o.en ? `${o.ko} | ${o.en}` : o.ko)).join('\n');
 const parseOpts = (s) => String(s || '').split('\n').map((l) => l.split('|')).map(([ko, en]) => ({ ko: (ko || '').trim(), en: (en || '').trim() })).filter((o) => o.ko);
 
+/* 복수 선택 값은 쉼표로 이어 저장한다 — 선택지에 쉼표가 있으면 다시 읽을 때 갈라진다(서버 cleanItems도 거절) */
+const COMMA_MSG = '복수 선택의 선택지에는 쉼표(,)를 쓸 수 없어요 — 가운뎃점(·)이나 «/»로 바꿔 주세요';
+const hasComma = (it) => it.type === 'multi' && (it.opts || []).some((o) => o.ko.includes(','));
+
 let ed = null;   // { token, link, evKey, items, answered, total, fixed, saved, onSaved, lang, previewOn }
 
 export async function openRegisterFields(link, evKey, onSaved){
@@ -74,7 +78,8 @@ function rowHtml(it, i){
     <input class="fi" data-i="${i}" data-p="en" value="${escapeHtml(it.en || '')}" placeholder="라벨(영문)" style="flex:1.4;min-width:120px;font-size:12px">
     <div style="width:110px;flex:none;padding-top:${it.base ? 6 : 0}px">${kind}</div>
     <div class="${hasOpts ? '' : 'rf-noopt'}" style="flex:2;min-width:160px">${hasOpts
-      ? `<textarea class="fi" data-i="${i}" data-p="opts" rows="${Math.min(5, Math.max(2, (it.opts || []).length))}" placeholder="한 줄에 하나 · 국문 | English" style="font-size:11.5px;width:100%;resize:vertical">${escapeHtml(optsText(it.opts))}</textarea>`
+      ? `<textarea class="fi" data-i="${i}" data-p="opts" rows="${Math.min(5, Math.max(2, (it.opts || []).length))}" placeholder="한 줄에 하나 · 국문 | English" style="font-size:11.5px;width:100%;resize:vertical">${escapeHtml(optsText(it.opts))}</textarea>
+        <div data-warn="${i}" style="font-size:11px;color:var(--re);margin-top:2px;display:${hasComma(it) ? 'block' : 'none'}">${COMMA_MSG}</div>`
       : '<span style="font-size:11px;color:var(--i5)">—</span>'}</div>
     <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;color:var(--i3);flex:none;padding-top:5px;white-space:nowrap">
       <input type="checkbox" data-i="${i}" data-p="need"${it.need ? ' checked' : ''}${fixed ? ' disabled' : ''}>필수</label>
@@ -150,7 +155,11 @@ function onInput(e){
     render();
     return;
   }
-  else if(p === 'opts') it.opts = parseOpts(t.value);
+  else if(p === 'opts'){
+    it.opts = parseOpts(t.value);
+    const w = t.closest('.rf-row')?.querySelector(`[data-warn="${i}"]`);
+    if(w) w.style.display = hasComma(it) ? 'block' : 'none';
+  }
   else if(p === 'k'){ it.k = t.value.trim(); it._auto = false; }
   else {
     it[p] = t.value;
@@ -202,6 +211,7 @@ function check(){
     seen.add(it.k);
     if(!it.hidden && !String(it.ko || '').trim()) return `«${it.k}»의 라벨(국문)을 적어 주세요`;
     if(!it.hidden && (it.type === 'select' || it.type === 'multi') && !(it.opts || []).length) return `«${it.ko}»의 선택지를 적어 주세요`;
+    if(hasComma(it)) return `«${it.ko || it.k}» — ${COMMA_MSG}`;
   }
   return '';
 }
