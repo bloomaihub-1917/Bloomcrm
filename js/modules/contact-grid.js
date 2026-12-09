@@ -1018,7 +1018,7 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
 const mailItem = (row, cells) => ({ m: cells[0].m, source: [...row.sources].join(' · '), owner: [...new Set(cells.map(ownerOfCell))].join(', ') });
 const KIND_COL = MAIL_LIST_COLS.findIndex(([h]) => h === '구분');   // «구분» 칸 위치 — 칸 순서가 바뀌어도 따라간다
 function addMailSheet(wb, items){
-  const ws = wb.addWorksheet('메일 명단', { views: [{ state: 'frozen', ySplit: 1, xSplit: 4 }] });
+  const ws = wb.addWorksheet('메일 명단', { views: [{ state: 'frozen', ySplit: 1, xSplit: 5 }] });
   const aoa = mailListAoa(items);
   MAIL_LIST_COLS.forEach(([h, w], i) => { headCell(ws.getCell(1, i + 1), C_HEAD, h); ws.getColumn(i + 1).width = w; });
   aoa.slice(1).forEach((vals, i) => {
