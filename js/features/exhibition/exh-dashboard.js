@@ -601,15 +601,33 @@ function renderChecklistCards(list, all){
 
 /* ── 기업리스트 열 정본(안 A, item 131) ──
    18열이라 긴 기업명이면 «신청순·기업·담당자» 3열만 화면에 남고 진행·입금은 오른쪽 밖이었다.
-   기본은 6열(기업·담당자·진행·신청서·입금/청구·문의), 나머지(신청순·진행 단계 11칸)는 «열 더 보기»에서 켠다 —
+   기본은 9열(기업·담당자·진행·신청서·인보이스·세금계산서·입금·입금/청구·문의), 나머지(신청순·진행 단계 8칸)는 «열 더 보기»에서 켠다 —
    지우지 않고 옮겼다. 켠 열은 이 브라우저에 기억한다(사람마다). 엑셀(exportChecklist)은 화면 열과 상관없이 전체 열 그대로.
    key: 'apply' | 'name' | 'contact' | 'progress' | 'step:<STEPS.key>' | 'money' | 'inq' */
 const EXH_COLS_KEY = 'crm.exhListCols';
-const BASE_STEP = 'app_received_at';   // 신청서 — 단계 중 기본으로 보이는 하나
+const BASE_STEP = 'app_received_at';   // 신청서 — 늘 보이는 단계(끌 수 없음)
+/* 인보이스·세금계산서·입금은 기본으로 켜 둔다(item 253, 12-09 오너: PC에서는 «더보기»로 접지 않는다).
+   12-06에 «열 더 보기»로 숨겼더니 진행 상황이 안 보인다고 했다. 끌 수는 있다(켠 열 목록에 든 것과 같다). */
+const DEFAULT_ON = ['step:calc:invoice', 'step:calc:tax', 'step:calc:payment'];
+/* 열 설정 판 — 2: DEFAULT_ON을 한 번 켜 줬다. 그 뒤에 사용자가 끈 것은 다시 켜지 않는다 */
+const EXH_COLS_VER_KEY = 'crm.exhListCols.v';
+const EXH_COLS_VER = '2';
 const readCols = () => { try { const v = JSON.parse(localStorage.getItem(EXH_COLS_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch(e){ return []; } };
 const writeCols = (arr) => { try { localStorage.setItem(EXH_COLS_KEY, JSON.stringify(arr)); } catch(e){ /* 기억 못 해도 지금 화면은 바뀐다 */ } };
-let extraCols = null;   // 켠 «더 보기» 열 — 처음 그릴 때 읽는다
-const colsOn = () => (extraCols || (extraCols = new Set(readCols())));
+const readVer = () => { try { return localStorage.getItem(EXH_COLS_VER_KEY) || ''; } catch(e){ return ''; } };
+/* 판이 2보다 옛것이면(새 사람·12-06 설정을 가진 사람 모두) 기본 칸을 한 번 켜고 판을 적는다.
+   저장소를 못 쓰는 브라우저는 판을 못 읽으니 매번 켠 채로 시작한다(그 화면 안에서 끈 것은 지켜짐). */
+function loadCols(){
+  const on = new Set(readCols());
+  if(readVer() !== EXH_COLS_VER){
+    DEFAULT_ON.forEach(k => on.add(k));
+    writeCols([...on]);
+    try { localStorage.setItem(EXH_COLS_VER_KEY, EXH_COLS_VER); } catch(e){ /* 위와 같음 */ }
+  }
+  return on;
+}
+let extraCols = null;   // 켠 열(기본 켬 + «더 보기») — 처음 그릴 때 읽는다
+const colsOn = () => (extraCols || (extraCols = loadCols()));
 const moreSteps = () => STEPS.filter(s => s.key !== BASE_STEP);
 
 export function exhListCols(){
@@ -639,7 +657,8 @@ export function toggleExhAllSteps(){
 }
 function exhColsMenuHtml(){
   const on = colsOn();
-  const n = on.size;
+  /* 숫자는 기본 밖에서 더 켠 열 수 — 기본 칸만 켜진 처음 상태에 «3»이 붙으면 뭘 켠 줄 안다 */
+  const n = [...on].filter(k => !DEFAULT_ON.includes(k)).length;
   const allSteps = moreSteps().every(s => on.has('step:' + s.key));
   /* 다시 그려도 판이 열린 채로 — 칸을 하나씩 켜는데 매번 닫히면 번거롭다 */
   const open = !!document.querySelector('#exh-body details.exh-cols[open]');
