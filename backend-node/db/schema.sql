@@ -630,6 +630,13 @@ ALTER TABLE exhibitors ADD COLUMN IF NOT EXISTS work_report_at TEXT;
 ALTER TABLE exhibitors ADD COLUMN IF NOT EXISTS billed_booth_qty TEXT;
 ALTER TABLE exhibitors ADD COLUMN IF NOT EXISTS booth_qty_note   TEXT;
 
+/* ── 인보이스·세금계산서·입금 직접 체크 ──
+   진행 탭에서 ✓+날짜로 직접 체크한 날(빈 칸 = 체크 없음). 정산 기록이 있으면 화면은 기록 날짜를 먼저 쓴다.
+   미수금·재촉은 이 칸을 보지 않는다 (2026-12-11, db/migrations/add-exhibitor-done-dates.js) */
+ALTER TABLE exhibitors ADD COLUMN IF NOT EXISTS invoice_done_at TEXT;
+ALTER TABLE exhibitors ADD COLUMN IF NOT EXISTS tax_done_at     TEXT;
+ALTER TABLE exhibitors ADD COLUMN IF NOT EXISTS payment_done_at TEXT;
+
 /* ── 공동 부스 ──
    한 부스를 두 기관이 나눠 쓰는 일이 있다(2026 KIC 부스 39 — 서울대학교병원과
    분당서울대학교병원). 기업은 둘이지만 부스는 하나다. 그런데 각각 booth_qty=1로
