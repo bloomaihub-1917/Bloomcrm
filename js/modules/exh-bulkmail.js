@@ -26,7 +26,7 @@ import { pendingMarkMsg } from '../shared/mail/pending-mark.js';
 import { escapeHtml, escAttr, nowStamp } from '../utils.js';
 import { normalizeCompanyKey } from '../domain/org-names.js';
 /* exhFollowOf(리마인더 차례)는 진행 단계(STEPS·cellState)로 정해져 전시 탭에 둔다 — 전시 탭이 이 파일을 import하지 않게 */
-import { visibleList, exhNames, exhContacts, exhMailCtx, exhLocked, exhLockNotice, STEPS, cellState, exhFollowOf } from './exh-tab.js';
+import { visibleList, exhNames, exhContacts, exhMailCtx, exhLocked, exhLockNotice, STEPS, recordState, exhFollowOf } from './exh-tab.js';
 import { exhMailSteps, exhIsEnglish, fillExhTemplate, exhMailFileStep, boothChange, exhStepVariants } from './exh-mail.js';
 import { exhLibItems, libItem } from '../shared/mail/mail-templates.js';
 import { followState } from '../shared/mail/follow-up.js';
@@ -215,7 +215,7 @@ function baseState(x, st){
   if(st.custom) return sent ? 'sent' : 'due';
   const step = st.due && STEPS.find(s => s.key === st.due);
   if(step){
-    const c = cellState(x, step);
+    const c = recordState(x, step);
     if(c.state === 'done' || c.state === 'na') return c.state === 'na' ? 'na' : 'done';
     if(sent){ const f = exhFollowOf(x, st); return f && f.state === 'nudge' ? 'late' : 'sent'; }
     return 'due';

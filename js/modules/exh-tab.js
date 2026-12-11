@@ -505,6 +505,9 @@ function withDue(c, x, step){
 }
 
 export function cellState(x, step){ return withDue(rawCellState(x, step), x, step); }
+/* 재촉·안내 메일 대상(리마인더·여러 기업에 메일)은 기록만 본다 — 직접 체크로 입금 재촉에서 빠지지 않게(리드 결정 12-11).
+   직접 체크가 있는 세 단계(MANUAL_DONE) 밖에서는 cellState와 같다 */
+export function recordState(x, step){ return withDue(recordCellState(x, step), x, step); }
 
 /* 요청한 단계의 기다림·리마인더 — 기업에서 받아야 끝나는 단계를 요청했는데 아직 안 왔으면.
    공은 기업에 있지만, 날이 차면 리마인더가 우리 일이다(follow-up.js). 끝났거나 아직 안 보냈으면 null */
@@ -512,7 +515,7 @@ export function exhFollowOf(x, st){
   if(!st || st.custom || st.lib || st.key === 'note' || st.key === 'booth_change') return null;
   const step = st.due && STEPS.find(s => s.key === st.due);
   if(!step) return null;
-  const c = cellState(x, step);
+  const c = recordState(x, step);
   if(c.state === 'done' || c.state === 'na') return null;
   const logs = logsFor(x.id);
   const sends = logs.filter(l => l.kind === `exh-${st.key}` && l.direction !== 'in').map(l => l.ts);
@@ -522,7 +525,21 @@ export function exhFollowOf(x, st){
 }
 
 
+/* ── 인보이스·세금계산서·입금의 «직접 체크» ──
+   진행 탭에서 ✓+날짜로 직접 체크할 수 있다(오너 «CRM에서 직접적으로 체크할 수 있었는데», 12-11).
+   칸 표시는 «정산 기록 또는 직접 체크» 중 하나라도 있으면 완료 — 기록으로 완료면 기록 날짜를 먼저 쓰고,
+   아니면 «직접 MM-DD»로 적어 기록에서 온 ✓와 구분한다. 미수금·재촉(settleState·taxNeed·메일)은
+   이 칸을 보지 않는다 — 금액은 기록에서만 나온다. */
+const MANUAL_DONE = { 'calc:invoice': 'invoice_done_at', 'calc:tax': 'tax_done_at', 'calc:payment': 'payment_done_at' };
+
 export function rawCellState(x, step){
+  const c = recordCellState(x, step);
+  const field = MANUAL_DONE[step.key];
+  if(!field || c.state === 'done' || !x[field]) return c;
+  return { state: 'done', manual: true, text: `직접 ${shortCell(x[field])}` };
+}
+
+function recordCellState(x, step){
   // 프로그램북만 참가하는 곳은 도록 외에는 받을 것이 없다
   if(isBookOnly(x) && step.key !== 'directory_received_at') return { state: 'na' };
   if(step.key === 'calc:invoice'){
@@ -1595,6 +1612,7 @@ export function bookMissing(x){
    나중에 "언제 왜 바뀌었나"를 되짚을 수 있게 한다. */
 const FIELD_LABEL = {
   manual_sent_at:'매뉴얼 발송', manual_replied_at:'매뉴얼 회신',
+  invoice_done_at:'인보이스 발행', tax_done_at:'세금계산서 발행', payment_done_at:'입금 확인',
   app_received:'신청서 수신', app_received_at:'신청서 수신일', app_complete:'신청서 완비',
   app_missing:'누락 항목', extra_equipment:'추가 비품',
   booth_no:'부스 번호', booth_floor:'부스 층', booth_type:'부스 타입', booth_qty:'부스 수량', billed_booth_qty:'청구 부스 수', booth_qty_note:'청구 수 차이 사유',

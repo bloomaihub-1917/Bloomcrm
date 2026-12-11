@@ -91,6 +91,7 @@ const TABLES = {
       'booth_shared', 'scope', 'host_key',
       'fascia_name', 'base_recv_at', 'base_done_at', 'base_note',
       'settled', 'settled_note', 'pay_due_date', 'gap_ack', 'reissue_ack',
+      'invoice_done_at', 'tax_done_at', 'payment_done_at',
       'tax_contact_name', 'tax_contact_email', 'tax_contact_phone',
       'graphic_stage', 'graphic_received_at', 'graphic_to_team_at', 'graphic_team_ok_at', 'graphic_replied_at',
       'graphic_ordered_at', 'graphic_type', 'graphic_spec_ok', 'graphic_spec_note',

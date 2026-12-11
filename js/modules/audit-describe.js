@@ -52,7 +52,7 @@ const F = {
   company_name: '기업명', booth_no: '부스 번호', booth_type: '부스 타입', booth_floor: '층', grade: '등급',
   graphic_spec_ok: '그래픽 규격 확인',
   // 전시 진행 (exhibitors)
-  company_key: '기업', org_id: '기업', manual_sent_at: '매뉴얼 보낸 날', manual_replied_at: '매뉴얼 회신',
+  company_key: '기업', org_id: '기업', manual_sent_at: '매뉴얼 보낸 날', manual_replied_at: '매뉴얼 회신', invoice_done_at: '인보이스 발행 체크', tax_done_at: '세금계산서 발행 체크', payment_done_at: '입금 확인 체크',
   app_received: '신청서 받음', app_received_at: '신청서 받은 날', app_complete: '신청서 다 받음', app_missing: '신청서 빠진 것',
   extra_equipment: '추가 비품', booth_qty: '부스 수', billed_booth_qty: '청구 부스 수', booth_qty_note: '청구 수 차이 사유', booth_confirmed: '부스 확정', booth_confirmed_at: '부스 확정일',
   booth_design_received_at: '도면 받은 날', booth_design_checked_at: '도면 검토일', booth_design_result: '도면 검토 결과',

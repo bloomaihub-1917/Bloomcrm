@@ -7,7 +7,7 @@
 
 import { trackAction } from '../../core/audit-log.js';
 import { BASE_KINDS, applyBoothItems, baseDoneCheck, baseKind, baseRecvAt, baseRecvItems, bookMissing, bookName, boothItemsPending, boothTypeOptions, fasciaName, hostOptions, introOver, isBookOnly, isBoothExc, isBoothGiven, isSharedBooth, patchExh, refreshExhViews } from '../../modules/exh-tab.js';
-import { EXH_APPS, EXH_ITEMS, appsFor, currentUser, exhEvent, getExhibitorById, getOrgById, invoicesFor, isVoided, itemsFor, liveItemsFor, openAppFor } from '../../state.js';
+import { EXH_APPS, EXH_ITEMS, appsFor, currentUser, exhEvent, getExhibitorById, getOrgById, invoicesFor, isVoided, itemsFor, liveItemsFor, openAppFor, paymentsFor } from '../../state.js';
 import { escAttr, escapeHtml, td } from '../../utils.js';
 import { CANCELLED, boothQtyInfo, currencyOf, eventUsesFloor, fmtMoney, invoiceGap, isBillable, money, needsReissue } from './exh-calc.js';
 import { exhDrUi } from './exh-drawer-ui.js';
@@ -695,11 +695,20 @@ function dBook(x){
   `;
 }
 
+/* «입금 확인»을 직접 체크했는데 입금 내역이 한 줄도 없으면 작게 알린다 — 미수금은 기록으로만 계산하므로
+   정산 탭에서는 여전히 미수로 보인다(리드 결정 12-11) */
+const payNoRecord = (x) => !!x.payment_done_at && !paymentsFor(x.id).some(p => p.kind !== 'refund');
+
 function dProgress(x){
   /* 층 없는 행사(EVK 등)는 층 칸을 그리지 않는다(오너 승인, 2026-12-08) — 이 기업에 층이 적혀 있거나 행사에 층 쓰는 곳이 있으면 그린다 */
   const showFloor = !!String(x.booth_floor ?? '').trim() || eventUsesFloor(x.event_id || exhEvent);
   return `
   ${sct('매뉴얼', dateRow(x, 'manual_sent_at', '매뉴얼 발송') + dateRow(x, 'manual_replied_at', '매뉴얼 회신'))}
+
+  ${sct('정산 확인',
+    dateRow(x, 'invoice_done_at', '인보이스 발행') +
+    dateRow(x, 'tax_done_at', '세금계산서 발행') +
+    dateRow(x, 'payment_done_at', '입금 확인', payNoRecord(x) ? '기록 없음' : ''))}
 
   ${sct('부스 배정',
     `<div class="fgr">
