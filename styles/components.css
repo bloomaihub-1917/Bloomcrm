@@ -1263,3 +1263,7 @@ tr.row-sel{background:var(--ad)}
   #exh-drtabs .drtab .pill{padding:0 5px}
   #exh-drtabs .exh-drtab-more .exh-dt-l{display:none}
 }
+
+/* 배치도 — 도면 | 기업 목록. 좁은 화면(휴대폰)에서는 도면을 폭 가득, 목록은 그 아래 */
+.fp-grid{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:12px;align-items:start}
+@media (max-width:760px){.fp-grid{grid-template-columns:minmax(0,1fr)}}

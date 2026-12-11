@@ -5,8 +5,10 @@
    · «어느 기업이 어느 부스»는 exhibitors.booth_no가 정본이다. 배치도에서 배정하면 그 칸을
      고치고(patchExh), 부스 현황·인보이스·메일이 같은 값을 쓴다. 배치도에 따로 적지 않는다.
      10-11처럼 범위로 적힌 기업은 10번·11번 칸 모두에 보인다.
-   · 나중에 도면 이미지(bg_url)를 밑그림으로 깔고 조감도를 보는 기능을 붙일 자리다 —
-     좌표를 m 단위로 두는 것도 그래서다(이미지 크기와 상관없이 실제 치수로 맞춘다).
+   · 밑그림 — 홀 도면 그림(PNG·JPG, PDF는 첫 쪽을 PNG로)을 칸 뒤에 깐다. 자리는 floor_plans.bg_url 하나
+     (그림은 서버 floor_plan_images, api/floor-plans.js). 그림은 도면 테두리 (0,0)~(가로,세로 m)에 맞춰 깐다 —
+     올릴 때 홀 안쪽 벽을 가로:세로 비율 그대로 골라 자른다. 좌표를 m 단위로 두는 것도 그래서다
+     (그림 크기와 상관없이 실제 치수로 맞춘다).
 
    탭(exh-tab.js)은 이 파일을 import하지 않는다 — window로만 부른다. 읽는 것은 app.js.
 ═══════════════════════════════════════════════════════════════ */
@@ -16,6 +18,8 @@ import { parseSectors, sectorName } from '../../domain/sectors.js';
 import { escAttr, escapeHtml, td } from '../../utils.js';
 import { safeFetch } from '../../api.js';
 import { saveFloorPlan, deleteFloorPlan } from '../../api/exh-save.js';
+import { deletePlanBg, loadPlanBg, planBgError, planBgSrc, savePlanBg } from '../../api/floor-plans.js';
+import { loadPdfjs } from '../../shared/pdfjs.js';
 import { activeExhibitors } from './exh-calc.js';
 import { exhNames, exhLocked, isNoBooth, parseBooth, patchExh, boothSortKey, boothTypeText } from '../../modules/exh-tab.js';
 
@@ -48,14 +52,20 @@ const fp = {
   pick: null,                // 배정하려고 고른 기업 id — 그다음 누른 부스에 넣는다
   zoom: 1,                   // 1 = 화면에 맞춤(스크롤 없이 한눈에). 키우면 그만큼 커지고 스크롤된다
   all: false,                // 모든 홀을 나란히 한눈에
+  bg: true,                  // 밑그림 보기(켬/끔) — 올린 그림은 그대로, 화면에서만
+  bgPanel: false,            // 밑그림 줄(보기·바꾸기·지우기) 펼침
   q: '',
 };
+/* 테스트 로그인 — 서버 대신 testdata.js의 가짜 도면(api/load.js가 넣어 준다) */
+let fixturePlans = null;
+export function setFloorPlanFixtures(rows){ fixturePlans = rows || null; fp.ev = null; }
 
 /* ── 불러오기 ── */
 async function loadPlans(ev){
   fp.ev = ev; fp.plans = null; fp.sel = -1; fp.pick = null;
   let rows = [];
-  if(API_BASE_URL && currentUser){
+  if(fixturePlans) rows = fixturePlans.map(p => ({ ...p }));
+  else if(API_BASE_URL && currentUser){
     const r = await safeFetch(API_BASE_URL + '/api/data?sheet=floor_plans', 'floor_plans');
     rows = Array.isArray(r) ? r : [];
   }
@@ -74,9 +84,10 @@ const curPlan = () => (fp.plans || []).find(p => p.id === fp.cur) || null;
 let saveTimer = null;
 function savePlan(p, now){
   clearTimeout(saveTimer);
+  /* bg_url은 보내지 않는다 — 밑그림 올리기·지우기 때 서버가 고친다(옛 주소로 덮지 않게) */
   const go = () => saveFloorPlan({
     id: p.id, event_id: p.event_id, name: p.name, width: String(p.width), height: String(p.height),
-    booths: JSON.stringify(p.booths), zones: JSON.stringify(p.zones || []), bg_url: p.bg_url || '', sort_order: +p.sort_order || 0,
+    booths: JSON.stringify(p.booths), zones: JSON.stringify(p.zones || []), sort_order: +p.sort_order || 0,
     note: p.note || '', updated_at: td(), updated_by: currentUser?.email || '',
   });
   if(now) return go();
@@ -134,6 +145,7 @@ function fpBody(){
       ${curPlan() && !ro ? `<button class="btn bs" onclick="fpEditPlan()">도면 설정</button>
         <button class="btn bs bp" onclick="fpAddRow()">+ 부스 줄 추가</button>
         <button class="btn bs" onclick="fpAddZone()" title="세미나·컨퍼런스·무대·라운지처럼 부스가 아닌 공간">+ 구역 추가</button>` : ''}
+      ${curPlan() && !fp.all ? bgButton(curPlan(), ro) : ''}
       ${curPlan() ? `<span style="margin-left:auto;display:flex;gap:4px;align-items:center">
         <button class="btn bs" onclick="fpZoom(-1)" title="작게">−</button>
         <span style="font-size:var(--fs-11);color:var(--i4);min-width:38px;text-align:center">${fp.zoom <= 1 ? '맞춤' : Math.round(fp.zoom * 100) + '%'}</span>
@@ -146,10 +158,11 @@ function fpBody(){
   }
   const p = curPlan();
   const all = activeExhibitors(exhEvent).filter(x => !isNoBooth(x));
-  if(fp.all) return bar + `<div class="sec" style="display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:12px;align-items:start">
+  const bgRow = fp.bgPanel && p?.bg_url && !fp.all ? bgPanel(p, ro) : '';
+  if(fp.all) return bar + `<div class="sec fp-grid">
       <div>${allPlansSvg(all)}${legend(fp.plans, all)}</div>
       <div>${companyLists(all, ro)}</div></div>`;
-  return bar + `<div class="sec" style="display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:12px;align-items:start">
+  return bar + bgRow + `<div class="sec fp-grid">
       <div>${planSvg(p, all)}${legend(p, all)}</div>
       <div>${sidePanel(p, all, ro)}</div>
     </div>`;
@@ -170,11 +183,12 @@ function planSvg(p, all){
   const W = +p.width || 60, H = +p.height || 40;
   /* 1(맞춤)이면 빈 화면 높이·폭에 맞춰 그린다 — 스크롤 없이 홀 전체가 보이게. 키우면 그때부터 스크롤 */
   const fit = fp.zoom <= 1;
+  const bg = bgLayer(p, W, H);
   const px = 14 * fp.zoom;   // 키웠을 때 1m당 화면 픽셀
   const dupNo = new Set(); { const s = new Set(); p.booths.forEach(b => { const k = String(b.no).trim(); if(s.has(k)) dupNo.add(k); s.add(k); }); }
   const grid = [];
-  for(let x = 0; x <= W; x += 1) grid.push(`<line x1="${x}" y1="0" x2="${x}" y2="${H}" stroke="var(--i7)" stroke-width="${x % 5 ? 0.03 : 0.07}"/>`);
-  for(let y = 0; y <= H; y += 1) grid.push(`<line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="var(--i7)" stroke-width="${y % 5 ? 0.03 : 0.07}"/>`);
+  if(!bg) for(let x = 0; x <= W; x += 1) grid.push(`<line x1="${x}" y1="0" x2="${x}" y2="${H}" stroke="var(--i7)" stroke-width="${x % 5 ? 0.03 : 0.07}"/>`);
+  if(!bg) for(let y = 0; y <= H; y += 1) grid.push(`<line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="var(--i7)" stroke-width="${y % 5 ? 0.03 : 0.07}"/>`);
   /* 여러 부스를 쓰는 기업(10-12)은 한 덩어리로 — 칸마다 이름을 찍지 않고 묶음 테두리 안에 한 번만 */
   const exOf = p.booths.map(b => exhOfBooth(b.no, all));
   const groups = new Map();   // 기업 id → 이 도면의 칸 자리들
@@ -194,7 +208,7 @@ function planSvg(p, all){
     const maxCh = Math.max(3, Math.floor(b.w / (fs * 0.95)));
     const short = name.length > maxCh ? name.slice(0, maxCh - 1) + '…' : name;
     return `<g data-i="${i}" class="fp-booth" style="cursor:${exhLocked() ? 'pointer' : 'move'}">
-      <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${fill}" stroke="${stroke}"
+      <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${fill}"${bg ? ' fill-opacity=".6"' : ''} stroke="${stroke}"
         stroke-width="${sel ? 0.18 : dup ? 0.14 : 0.08}" ${dup ? 'stroke-dasharray="0.15 0.15"' : st.dash ? 'stroke-dasharray="0.3 0.2"' : ''}/>
       ${!ex.length && b.state === 'blocked' ? `<path d="M${b.x} ${b.y}L${b.x + b.w} ${b.y + b.h}M${b.x + b.w} ${b.y}L${b.x} ${b.y + b.h}" stroke="var(--re)" stroke-width="0.06" opacity=".6"/>` : ''}
       ${!ex.length && b.memo ? `<text x="${b.x + b.w / 2}" y="${b.y + b.h / 2 + fs * 0.9}" font-size="${fs * 0.8}" text-anchor="middle" fill="var(--i3)">${escapeHtml(String(b.memo).slice(0, Math.max(3, Math.floor(b.w / (fs * 0.85)))))}</text>` : ''}
@@ -208,7 +222,7 @@ function planSvg(p, all){
   return `<div style="overflow:auto;max-height:calc(100vh - 280px);border:1px solid var(--i6);border-radius:var(--r);background:var(--i9)">
     <svg id="fp-svg" viewBox="0 0 ${W} ${H}" ${size} preserveAspectRatio="xMidYMin meet"
       onpointerdown="fpDown(event)">
-      ${grid.join('')}
+      ${bg}${grid.join('')}
       <rect x="0" y="0" width="${W}" height="${H}" fill="none" stroke="var(--i3)" stroke-width="0.12"/>
       ${zonesSvg(p)}
       ${booths}
@@ -267,9 +281,9 @@ function zonesSvg(p){
     const sel = i === fp.selZ;
     const fs = Math.max(0.8, Math.min(z.w / Math.max(2, z.label.length) * 0.9, z.h * 0.25, 2.2));
     return `<g data-z="${i}" class="fp-zone" style="cursor:${exhLocked() ? 'pointer' : 'move'}">
-      <rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" fill="var(--pb)" stroke="var(--pu)"
+      <rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" fill="var(--pb)"${bgOn(p) ? ' fill-opacity=".45"' : ''} stroke="var(--pu)"
         stroke-width="${sel ? 0.2 : 0.08}" ${sel ? '' : 'stroke-dasharray="0.5 0.3"'}/>
-      <text x="${z.x + z.w / 2}" y="${z.y + z.h / 2 + fs * 0.35}" font-size="${fs}" text-anchor="middle" font-weight="700" fill="var(--pu)">${escapeHtml(z.label)}</text>
+      ${bgOn(p) ? '' : `<text x="${z.x + z.w / 2}" y="${z.y + z.h / 2 + fs * 0.35}" font-size="${fs}" text-anchor="middle" font-weight="700" fill="var(--pu)">${escapeHtml(z.label)}</text>`}
       <title>${escapeHtml(z.label)} · ${z.w}×${z.h}m</title></g>`;
   }).join('');
 }
@@ -494,6 +508,156 @@ function fpUnassign(exhId){
   patchExh(exhId, { booth_no: '' }, '배치도 배정 해제');
 }
 
+/* ── 밑그림 ──
+   한 도면에 그림 한 장. 테두리(0,0)~(가로,세로 m)에 꼭 맞게 깐다 — 올릴 때 홀 안쪽을 비율 그대로 골라 자르므로
+   늘어나지 않는다. 보기 끄기는 이 화면에서만(그림은 그대로). */
+const BG_LONG = 2400;                 // 올리는 그림 긴 변(px) — 3×3m 칸 선이 또렷한 정도
+const BG_MAX = 3 * 1024 * 1024;       // 서버 한도와 같게(routes/floor-plans.js)
+const bgOn = (p) => fp.bg && !!p.bg_url && !!planBgSrc(p.bg_url);
+function bgLayer(p, W, H){
+  if(!fp.bg || !p.bg_url) return '';
+  const src = planBgSrc(p.bg_url);
+  if(!src){ if(!planBgError(p.bg_url)) loadPlanBg(p.bg_url).then(redraw); return ''; }
+  return `<image href="${src}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" style="pointer-events:none"/>`;
+}
+function bgButton(p, ro){
+  if(!p.bg_url) return ro ? '' : `<button class="btn bs" onclick="fpBgPick()" title="홀 도면(PNG·JPG·PDF)을 부스 칸 뒤에 깝니다">밑그림 올리기</button>`;
+  const err = planBgError(p.bg_url);
+  return `<button class="btn bs" onclick="fpBgPanel()" title="${escAttr(err || '밑그림 보기·바꾸기·지우기')}"
+    style="${err ? 'color:var(--re)' : ''}">밑그림${fp.bg ? '' : ' (숨김)'} ${fp.bgPanel ? '▴' : '▾'}</button>`;
+}
+function bgPanel(p, ro){
+  const err = planBgError(p.bg_url);
+  return `<div class="sec sec-bar" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:var(--fs-11_5)">
+    <div class="seg"><button class="seg-b${fp.bg ? ' on' : ''}" onclick="fpBgShow(true)">보기</button><button class="seg-b${fp.bg ? '' : ' on'}" onclick="fpBgShow(false)">숨기기</button></div>
+    ${ro ? '' : `<button class="btn bs" onclick="fpBgPick()">바꾸기…</button>
+      <button class="btn bs" style="color:var(--re)" onclick="fpBgDel()">지우기</button>`}
+    <span style="color:${err ? 'var(--re)' : 'var(--i4)'}">${err ? escapeHtml(err) : `그림은 도면 테두리(${+p.width}×${+p.height}m)에 맞춰 깔려요 — 칸이 그림과 어긋나면 «도면 설정»의 가로·세로나 칸 위치를 맞추세요`}</span>
+  </div>`;
+}
+function fpBgPanel(){ fp.bgPanel = !fp.bgPanel; redraw(); }
+function fpBgShow(on){ fp.bg = !!on; redraw(); }
+async function fpBgDel(){
+  const p = curPlan(); if(!p?.bg_url) return;
+  if(!confirm(`«${p.name}» 밑그림을 지울까요? 부스 칸·배정은 그대로예요.`)) return;
+  const r = await deletePlanBg(p.id);
+  if(!r.ok) return alert(r.error);
+  p.bg_url = ''; fp.bgPanel = false; redraw();
+}
+
+/* 파일 고르기 → (PDF면 첫 쪽을 그림으로) → 홀 안쪽 고르기(가로:세로 = 도면 비율) → 잘라서 올리기 */
+function fpBgPick(){
+  const p = curPlan(); if(!p) return;
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp,application/pdf,.pdf';
+  inp.onchange = async () => {
+    const f = inp.files[0]; if(!f) return;
+    try { openCrop(p, await fileToCanvas(f), f.name); }
+    catch(e){ alert(e.message); }
+  };
+  inp.click();
+}
+async function fileToCanvas(file){
+  const cv = document.createElement('canvas');
+  const paint = (w, h) => { cv.width = w; cv.height = h; const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); return g; };
+  if(/pdf$/i.test(file.type) || /\.pdf$/i.test(file.name)){
+    const lib = await loadPdfjs();
+    const doc = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
+    const page = await doc.getPage(1);   // 도면은 첫 쪽 — 쪽마다 홀이 다르면 홀마다 따로 올린다
+    const base = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: Math.min(6, 4000 / Math.max(base.width, base.height)) });   // 넉넉히 그려 두고 자른다
+    await page.render({ canvasContext: paint(Math.round(vp.width), Math.round(vp.height)), viewport: vp }).promise;
+    return cv;
+  }
+  if(!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error('PNG·JPG·WEBP 그림이나 PDF만 올릴 수 있어요');
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('그림을 읽지 못했어요')); i.src = url; });
+    const k = Math.min(1, 6000 / Math.max(img.naturalWidth, img.naturalHeight));
+    paint(Math.round(img.naturalWidth * k), Math.round(img.naturalHeight * k)).drawImage(img, 0, 0, cv.width, cv.height);
+    return cv;
+  } finally { URL.revokeObjectURL(url); }
+}
+
+let crop = null;   // { p, cv, name, r: 세로/가로, s: {x, y, w}(그림 px) }
+function fitSel(cv, r){   // 그림 안에 들어가는 가장 큰 «가로:세로 = 1:r» 네모, 가운데
+  const w = Math.min(cv.width, cv.height / r);
+  return { x: (cv.width - w) / 2, y: (cv.height - w * r) / 2, w };
+}
+function openCrop(p, cv, name){
+  crop = { p, cv, name, r: (+p.height || 1) / (+p.width || 1) };
+  crop.s = fitSel(cv, crop.r);
+  document.getElementById('fp-crop')?.remove();
+  const el = document.createElement('div');
+  el.id = 'fp-crop'; el.className = 'mw on';
+  el.innerHTML = `<div class="modal" style="width:min(1100px,94vw);max-width:none">
+    <div class="mh"><div class="mt2">밑그림 — ${escapeHtml(p.name || '도면')} (${+p.width}×${+p.height}m)</div>
+      <button class="mc" onclick="document.getElementById('fp-crop')?.remove()">✕</button></div>
+    <div class="mb">
+      <div style="font-size:var(--fs-11_5);color:var(--i3);margin-bottom:8px;line-height:1.6">
+        홀 <b>안쪽 벽</b>의 왼쪽 위에서 오른쪽 벽까지 끌어 고르세요. 세로는 도면 비율(${+p.width}:${+p.height})대로 따라옵니다.
+        고른 네모가 도면 테두리가 돼요. 이미 홀 크기로 잘라 둔 그림이면 «그림 전체».</div>
+      <div id="fp-crop-box" style="position:relative;display:inline-block;max-width:100%;cursor:crosshair;touch-action:none;user-select:none">
+        <img src="${cv.toDataURL('image/png')}" style="display:block;max-width:100%;max-height:64vh" draggable="false">
+        <div id="fp-crop-sel" style="position:absolute;border:2px solid var(--a);box-shadow:0 0 0 9999px rgba(0,0,0,.35);pointer-events:none"></div>
+      </div>
+      <div id="fp-crop-msg" style="font-size:var(--fs-11);color:var(--i4);margin-top:6px"></div>
+    </div>
+    <div class="mf2"><button class="btn bs" onclick="fpCropAll()">그림 전체</button>
+      <button class="btn bs bp" id="fp-crop-ok" onclick="fpCropOk()">이 네모로 올리기</button></div></div>`;
+  document.body.appendChild(el);
+  el.querySelector('#fp-crop-box').addEventListener('pointerdown', cropDown);
+  drawSel();
+}
+function drawSel(){
+  const sel = document.getElementById('fp-crop-sel'); if(!sel || !crop) return;
+  const { cv, s, r } = crop;
+  Object.assign(sel.style, { left: `${s.x / cv.width * 100}%`, top: `${s.y / cv.height * 100}%`,
+    width: `${s.w / cv.width * 100}%`, height: `${s.w * r / cv.height * 100}%` });
+  const m = document.getElementById('fp-crop-msg');
+  if(m) m.textContent = `고른 곳 ${Math.round(s.w)}×${Math.round(s.w * r)}px (그림 ${cv.width}×${cv.height}px) · 1m ≈ ${(s.w / (+crop.p.width || 1)).toFixed(1)}px`;
+}
+function cropAt(e){
+  const img = document.querySelector('#fp-crop-box img').getBoundingClientRect();
+  return { x: (e.clientX - img.left) / img.width * crop.cv.width, y: (e.clientY - img.top) / img.height * crop.cv.height };
+}
+function cropDown(e){
+  if(!crop) return;
+  e.preventDefault();
+  const a = cropAt(e);
+  const move = (ev) => {
+    const b = cropAt(ev), { cv, r } = crop;
+    const sx = Math.sign(b.x - a.x) || 1, sy = Math.sign(b.y - a.y) || 1;
+    /* 가로·세로 중 더 많이 끈 쪽에 맞추고, 그림 밖으로는 못 나가게 */
+    let w = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y) / r);
+    w = Math.min(w, sx > 0 ? cv.width - a.x : a.x, (sy > 0 ? cv.height - a.y : a.y) / r);
+    if(w < 8) return;
+    crop.s = { x: sx > 0 ? a.x : a.x - w, y: sy > 0 ? a.y : a.y - w * r, w };
+    drawSel();
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', () => window.removeEventListener('pointermove', move), { once: true });
+}
+function fpCropAll(){ if(crop){ crop.s = fitSel(crop.cv, crop.r); drawSel(); } }
+async function fpCropOk(){
+  if(!crop) return;
+  const { p, cv, s, r, name } = crop;
+  const k = Math.min(1, BG_LONG / Math.max(s.w, s.w * r));
+  const out = document.createElement('canvas');
+  out.width = Math.max(1, Math.round(s.w * k)); out.height = Math.max(1, Math.round(s.w * r * k));
+  out.getContext('2d').drawImage(cv, s.x, s.y, s.w, s.w * r, 0, 0, out.width, out.height);
+  /* 선 도면은 PNG가 작고 또렷하다. 사진처럼 커지면 JPEG로 */
+  let type = 'image/png', data = out.toDataURL(type).split(',')[1];
+  if(data.length * 3 / 4 > BG_MAX * 0.9){ type = 'image/jpeg'; data = out.toDataURL(type, 0.85).split(',')[1]; }
+  if(data.length * 3 / 4 > BG_MAX) return alert('그림이 너무 커요(3MB까지) — 더 작은 그림으로 올려 주세요');
+  const btn = document.getElementById('fp-crop-ok'); if(btn){ btn.disabled = true; btn.textContent = '올리는 중…'; }
+  const res = await savePlanBg(p.id, { file: /\.pdf$/i.test(name) ? `${name} → PNG` : name, content_type: type, data, px_w: out.width, px_h: out.height });
+  if(!res.ok){ if(btn){ btn.disabled = false; btn.textContent = '이 네모로 올리기'; } return alert(res.error); }
+  p.bg_url = res.bg_url; fp.bg = true;
+  document.getElementById('fp-crop')?.remove(); crop = null;
+  redraw();
+}
+
 /* ── 도면·부스 고치기 ── */
 function askNum(msg, def){
   const v = prompt(msg, def);
@@ -519,6 +683,7 @@ function fpEditPlan(){
   if(!name.trim()){
     if(!confirm(`«${p.name}» 도면과 부스 칸 ${p.booths.length}개를 지울까요?\n기업의 부스 번호는 그대로 남습니다.`)) return;
     fp.plans = fp.plans.filter(q => q.id !== p.id); fp.cur = fp.plans[0]?.id || null; fp.sel = -1;
+    if(p.bg_url) deletePlanBg(p.id);   // 그림이 주인 없이 남지 않게
     deleteFloorPlan(p.id); redraw(); return;
   }
   const w = askNum('홀 가로 길이(m)', p.width); if(!w) return;
@@ -611,4 +776,5 @@ function fpSearch(v){
 }
 
 Object.assign(window, { renderFloorView, fpDown, fpAddPlan, fpEditPlan, fpAddRow, fpSetBooth, fpDupBooth,
-  fpDelBooth, fpAddZone, fpSetZone, fpDelZone, fpSelPlan, fpGoBooth, fpConfirm, fpAll, fpPick, fpZoom, fpSearch, fpUnassign });
+  fpDelBooth, fpAddZone, fpSetZone, fpDelZone, fpSelPlan, fpGoBooth, fpConfirm, fpAll, fpPick, fpZoom, fpSearch, fpUnassign,
+  fpBgPanel, fpBgShow, fpBgPick, fpBgDel, fpCropAll, fpCropOk });

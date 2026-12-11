@@ -13,6 +13,7 @@ import { countryName, normalizeCat } from '../utils.js';
 import { authHeaders, normalizeParticipationRow, safeFetch, setSettingsReady, showSheetsWarning } from '../api.js';
 import { setLazyFixtures, refreshLoadedLogs } from './lazy-logs.js';
 import { setNewsletterFixtures } from '../features/mdb/newsletter.js';
+import { setFloorPlanFixtures } from '../features/exhibition/exh-floor-plan.js';
 import { migratePartTypesToSheet, migrateSectorsToSheet, noteExhCfgBase, noteMailLibraryBase, saveTags } from './settings-save.js';
 
 /* ══════════════════════════════════════════
@@ -40,7 +41,7 @@ import { migratePartTypesToSheet, migrateSectorsToSheet, noteExhCfgBase, noteMai
 /* 테스트 로그인(test/test/test) 전용 — 표 이름 → 행 배열. 있으면 loadFromSheets가
    서버 대신 이것을 읽는다. 쓰기는 API_BASE_URL이 비어 있어 어차피 나가지 않는다. */
 let TEST_FIXTURES = null;
-export function setTestFixtures(fx){ TEST_FIXTURES = fx; setLazyFixtures(fx); setNewsletterFixtures(fx && fx.newsletter_recipients); }
+export function setTestFixtures(fx){ TEST_FIXTURES = fx; setLazyFixtures(fx); setNewsletterFixtures(fx && fx.newsletter_recipients); setFloorPlanFixtures(fx && fx.floor_plans); }
 
 export async function loadFromSheets(hooks = {}){
   // 백엔드 API는 유일한 데이터 소스 — 미연동 시 빈 화면 유지

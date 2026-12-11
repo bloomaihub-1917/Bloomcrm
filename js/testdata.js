@@ -14,6 +14,8 @@
    비워 두므로 저장 요청은 나가지 않는다.
 ═══════════════════════════════════════════════════════════════ */
 
+import { testFloorPlans } from './testdata-floorplans.js';
+
 /* 뉴스레터 발송 명단 — 업체 홍보메일 수신자를 옮겨 온 모양(이름 모르는 주소가 대부분, 아는 사람은 연락처 id만) */
 function newsletter(orgs){
   const SRC = '예시 업체 홍보메일 수신자';
@@ -357,5 +359,6 @@ export function buildTestFixtures(){
     watch_folders: [], watch_files: [],
     contact_rounds: rounds, round_members: members, contact_attempts: attempts,
     newsletter_recipients: newsletter(orgs),
+    floor_plans: testFloorPlans(BK26),
   };
 }
