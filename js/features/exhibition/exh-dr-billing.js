@@ -205,8 +205,6 @@ export function pickItemCat(exhId, cat){
   swapItemList(exhId, cat);
   const row = document.getElementById(`it-row-${exhId}`);
   if(row) row.style.display = '';
-  const note = document.getElementById(`it-boothnote-${exhId}`);   // 부스는 기록만 — 금액은 진행 탭
-  if(note) note.style.display = cat === 'booth' ? '' : 'none';
   document.getElementById(`it-nm-${exhId}`)?.focus();
 }
 

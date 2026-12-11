@@ -349,11 +349,14 @@ function appsSection(x){
      분류(부스/비품/그래픽/기타)가 나오고, 분류를 고르면 그 분류의 품목 줄이 열린다.
      품목은 늘 열린 접수 건에 들어가므로, 열린 건이 없으면 분류도 보이지 않는다. */
   const xid = escAttr(x.id);
-  const cur = open ? (exhDrUi.lastItemCat || '') : '';
+  /* 부스는 여기서 넣지 않는다 — 부스 타입·수·금액은 진행 탭 › 부스 배정 한 곳(2026-12-11 오너
+     «같은 일을 두 곳에서 하는 기능이 없게»). 예전에 넣은 접수 부스 줄은 그대로 «기록»으로 보인다. */
+  const cats = window.itemCats().filter(({ code }) => code !== 'booth');
+  const cur = open && cats.some(c => c.code === exhDrUi.lastItemCat) ? exhDrUi.lastItemCat : '';
   const picker = !open ? '' : `
     <div style="font-size:var(--fs-11);color:var(--a);margin:10px 0 6px">이 접수에 넣을 품목 — 분류를 고르세요</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap" id="it-cats-${xid}">
-      ${window.itemCats().map(({ code: k, label: l }) => `<button class="btn bs${cur === k ? ' bp' : ''}" data-cat="${escapeHtml(k)}"
+      ${cats.map(({ code: k, label: l }) => `<button class="btn bs${cur === k ? ' bp' : ''}" data-cat="${escapeHtml(k)}"
         onclick="pickItemCat('${xid}','${escAttr(k)}')">${escapeHtml(l)}</button>`).join('')}
     </div>
     <input type="hidden" id="it-cat-${xid}" value="${escapeHtml(cur)}">
@@ -370,9 +373,8 @@ function appsSection(x){
         ${window.currencies().map(c => `<option value="${c}"${(exhDrUi.lastItemCur || currencyOf(x.id)) === c ? ' selected' : ''}>${c}</option>`).join('')}</select>
       <button class="btn bp bs" style="flex:0 0 auto" onclick="addItemHere('${xid}')">추가</button>
     </div>
-    <div id="it-boothnote-${xid}" style="font-size:var(--fs-10_5);color:var(--i4);margin-top:4px;${cur === 'booth' ? '' : 'display:none'}">
-      부스는 <b>기록</b>으로만 남아요 — 청구 금액은 진행 탭 › 부스 배정(부스 타입·수·청구 부스 수)이 정해요.
-      바뀐 부스는 거기서도 고쳐 주세요.</div>`;
+    <div style="font-size:var(--fs-10_5);color:var(--i4);margin-top:4px">
+      부스 타입·수·금액은 <b>진행 탭 › 부스 배정</b>에서 바꿔요 — 신청서에서 부스가 바뀌었으면 거기서 고치세요.</div>`;
   const rows = list.map(a => {
     const live = !String(a.handled_at || '').trim();
     const diff = live ? appDiffLines(a.id, x.id) : [];

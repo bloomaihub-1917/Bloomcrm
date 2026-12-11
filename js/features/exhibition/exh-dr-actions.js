@@ -16,7 +16,7 @@ import { EXH_CONTACTS, EXH_INVOICES, EXH_ITEMS, EXH_LOGS, EXH_PAYMENTS, EXH_TAX,
 import { escAttr, escapeHtml, nowStamp, td } from '../../utils.js';
 import { CANCELLED, TAX_STAGES, currencyOf, fmtMoney, isBillable, settleState, stageOf, taxNeed } from './exh-calc.js';
 import { exhDrUi } from './exh-drawer-ui.js';
-import { BOOTH_RECORD_ORIGIN, isBoothRecord } from './exh-booth-price.js';
+import { isBoothRecord } from './exh-booth-price.js';
 import { closeExhDr, deleteExhContact, deleteExhInvoice, deleteExhItem, deleteExhLog, deleteExhPayment, deleteExhTax, localId, openExhDr, openOrgFromExh, orgForField, renderExhDr, saveExhContact, saveExhInvoice, saveExhItem, saveExhLog, saveExhPayment, saveExhTax, saveFailed, setBuilderOrg, switchExhDT, syncNorm } from '../../modules/exh-drawer.js';
 import { addBoothDesignFeedback, assignExhContact, catalogPickMissing, closeNewContact, hideMailCand, mailCandAsBuilder, needsCatalog, openExhPerson, openNewContact, pickCatalogItem, promoteExhContact, setBoothDesignResult, unassignExhContact } from './exh-dr-booth.js';
 import { ackExhAlert, addExhApp, addItemHere, closeExhApp, delExhApp, drawIntroMeter, reopenExhApp, setAppField, unackExhAlert, voidExhItem } from './exh-dr-progress.js';
@@ -195,6 +195,8 @@ export async function addExhItem(exhId){
   if(!name){ alert('항목명을 입력해주세요.'); return; }
 
   const category = val(`it-cat-${exhId}`) || 'etc';
+  /* 부스는 진행 탭 › 부스 배정 한 곳에서만 — 여기로 부스 줄을 넣으면 같은 부스가 두 자리에 생긴다 */
+  if(category === 'booth'){ alert('부스 타입·수·금액은 진행 탭 › 부스 배정에서 바꿔요.'); return; }
   const currency = val(`it-cur-${exhId}`) || currencyOf(exhId);
   exhDrUi.lastItemCat = category;   // 다음 줄도 같은 분류일 가능성이 높다
   if(catalogPickMissing(exhId)) return;
@@ -204,17 +206,13 @@ export async function addExhItem(exhId){
   /* 반영 중인 접수 건이 있으면 이 품목이 그 건으로 들어온 것으로 적는다 —
      사람이 "추가인가 변경인가"를 따로 고르지 않아도 남는다. */
   const openApp = openAppFor(exhId);
-  /* 부스는 진행 탭 › 부스 배정이 금액을 잡는다(exh-booth-price.js). 여기서 넣는 부스 품목은
-     «몇 차에 무엇을 신청했나» 기록으로만 남기고 청구에서 뺀다 — 같은 부스가 두 번 청구되지 않게. */
-  const boothRecord = category === 'booth'
-    ? { origin: BOOTH_RECORD_ORIGIN, billable: 'no' } : {};
   await addRow(EXH_ITEMS, {
     id: localId('XI-'), exhibitor_id: exhId, category,
     catalog_id: catalogId,
     name, qty: val(`it-qty-${exhId}`), unit_price: val(`it-up-${exhId}`), amount,
-    currency, note: boothRecord.origin ? '접수 기록 — 부스 금액은 진행 탭 부스 배정에서' : '',
+    currency, note: '',
     app_id: openApp ? openApp.id : '', change_kind: openApp ? '추가' : '',
-    sort_order: nextItemSort(exhId), ...boothRecord,
+    sort_order: nextItemSort(exhId),
   }, saveExhItem);
   clear(`it-nm-${exhId}`, `it-qty-${exhId}`, `it-up-${exhId}`, `it-amt-${exhId}`);
   // 지난 선택이 남아 있으면 다음에 손으로 적은 항목에 엉뚱한 품목이 붙는다

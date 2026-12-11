@@ -44,6 +44,7 @@ import { boothQtyInfo, isBillable, billedAmount, paidAmount, currencyOf, settleS
 import { openInquiriesFor } from '../state.js';
 import { showSaveErrorToast } from '../api.js';
 import { trackAction } from '../core/audit-log.js';
+import { isBoothRecord } from '../features/exhibition/exh-booth-price.js';
 
 const EXCELJS_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
 
@@ -647,7 +648,7 @@ const stepLabel = (s) => String(s.label || '').replace(/<br>/g, ' ');
 function boothQtyOf(x){
   const q = Number(String(x.booth_qty ?? '').replace(/[^0-9.]/g, ''));
   if(q) return q;
-  const sum = liveItemsFor(x.id).filter(i => i.category === 'booth').reduce((a, i) => a + (Number(i.qty) || 0), 0);
+  const sum = liveItemsFor(x.id).filter(i => i.category === 'booth' && !isBoothRecord(i)).reduce((a, i) => a + (Number(i.qty) || 0), 0);
   return sum || null;
 }
 
