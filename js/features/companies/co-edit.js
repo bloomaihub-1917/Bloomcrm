@@ -15,6 +15,7 @@ import { domainName, domainOfSector, findSectorByName, joinSectors } from '../..
 import { COMPANY_SECTORS, CO_DB, DOMAINS, ORG_KINDS, contacts, selCo } from '../../state.js';
 import { escAttr, escapeHtml, parseLinks, parseSectorScope, safeUrl, slugifySectorName } from '../../utils.js';
 import { coUi } from './co-ui.js';
+import { loadPdfjs } from '../../shared/pdfjs.js';
 import { CATEGORY_CODES, buildCoCAT, renderCoDashboard, renderCoList, renderMDB } from '../../modules/company-tab.js';
 import { assignCategoryCode, renderCoDetail } from './co-detail.js';
 
@@ -178,16 +179,6 @@ export function editCoBizNo(key){ startCoInlineEdit(key, 'bizNo'); }
    뽑지 않고 쪽마다 JPEG로 바꿔 Claude에게 보여 준다(backend-node/routes/ai.js
    /org-pdf-summary). PDF 원본을 그대로 보내면 서버 요청 한도(4.5MB)에 걸린다.
    요약은 회사소개에 넣고(이미 있으면 덮을지 묻는다), 대표 연락처·품목은 빈 칸만 채운다. */
-const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
-function loadPdfjs(){
-  return coUi.pdfjsReady || (coUi.pdfjsReady = new Promise((ok, fail) => {
-    const s = document.createElement('script');
-    s.src = PDFJS + 'pdf.min.js';
-    s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js'; ok(window.pdfjsLib); };
-    s.onerror = () => { coUi.pdfjsReady = null; fail(new Error('PDF 읽기 도구를 못 불러왔어요')); };
-    document.head.appendChild(s);
-  }));
-}
 async function pdfToJpegs(file, maxPages){
   const lib = await loadPdfjs();
   const doc = await lib.getDocument({ data: await file.arrayBuffer() }).promise;

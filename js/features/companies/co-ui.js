@@ -15,6 +15,5 @@ export const coUi = {
   coMoreOpen: false,   // 상세 머리의 «상세 정보» 접힘
   coDashScroll: null,
   coDashQ: '',
-  pdfjsReady: null,
   draggedCoKey: null,
 };
