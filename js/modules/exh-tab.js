@@ -535,7 +535,8 @@ const MANUAL_DONE = { 'calc:invoice': 'invoice_done_at', 'calc:tax': 'tax_done_a
 export function rawCellState(x, step){
   const c = recordCellState(x, step);
   const field = MANUAL_DONE[step.key];
-  if(!field || c.state === 'done' || !x[field]) return c;
+  /* 대상 아님(na — 프로그램북만 등)과 경고(warn — 초과 입금·금액 미입력 등)는 직접 체크로 덮지 않는다(리뷰 12-11) */
+  if(!field || !x[field] || ['done', 'na', 'warn'].includes(c.state)) return c;
   return { state: 'done', manual: true, text: `직접 ${shortCell(x[field])}` };
 }
 

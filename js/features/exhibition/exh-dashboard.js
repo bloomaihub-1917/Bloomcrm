@@ -12,7 +12,7 @@ import { auditLog, exhEvent, invoicesFor, logsFor, openInquiriesFor, taxInvoices
 import { escAttr, escapeHtml, leftPill, td, isMobile } from '../../utils.js';
 import { CANCELLED, GRAPHIC_STAGES, boothQtyInfo, TAX_STAGES, billableItems, billedAmount, billedByCategory, currencyOf, daysSince, eventDeadlines, fmtMoney, money, num, paidAmount, settleByCurrency, settleState, stageAge, stageOf, taxNeed } from './exh-calc.js';
 import { exhUi } from './exh-ui.js';
-import { DUE_STEPS, DUE_TAB, STEPS, applyCell, bookOnlyTip, boothAlertHtml, boothTypes, cancelledExhibitors, cellState, dueInfo, exhContacts, exhFollowOf, exhNames, gradeCls, isBookOnly, isReturning, onsiteAddCard, prevOrgKeys, progressBar, progressOf, rawCellState, setBoothTypeFil, setStepFil, shortCell, toggleStepWarn } from '../../modules/exh-tab.js';
+import { DUE_STEPS, DUE_TAB, STEPS, applyCell, bookOnlyTip, boothAlertHtml, boothTypes, cancelledExhibitors, cellState, dueInfo, exhContacts, exhFollowOf, exhNames, gradeCls, isBookOnly, isReturning, onsiteAddCard, prevOrgKeys, progressBar, progressOf, rawCellState, recordState, setBoothTypeFil, setStepFil, shortCell, toggleStepWarn } from '../../modules/exh-tab.js';
 import { openExhCfg } from './exh-settings-modal.js';
 
 /* ══════════════════════════════════════════
@@ -112,7 +112,8 @@ function renderDashboard(all){
     const st = STEPS.find(s => s.key === key);
     if(!st) return;
     all.forEach(x => {
-      const c = rawCellState(x, st);
+      /* «처리 필요»는 재촉 목록이라 기록만 본다 — 입금을 직접 체크만 하고 기록이 없으면 그대로 남는다(리뷰 12-11) */
+      const c = recordState(x, st);
       if(c.state === 'done' || c.state === 'na') return;
       if(asked.has(`${x.id}|${key}`)) return;
       dueMiss.push({ x, label, days: -d.days, date: d.date, tab: DUE_TAB[key] || 'progress' });
