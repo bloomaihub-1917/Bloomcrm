@@ -11,6 +11,7 @@ const mailRoutes = require('./routes/mail');
 const publicRoutes = require('./routes/public');
 const aiRoutes = require('./routes/ai');
 const photoRoutes = require('./routes/photos');
+const floorPlanRoutes = require('./routes/floor-plans');
 const shareRoutes = require('./routes/share');
 const registerRoutes = require('./routes/register');
 const nametagRoutes = require('./routes/nametag');
@@ -92,6 +93,8 @@ app.use('/api/mail', requireAuth, mailRoutes);
 app.use('/api/ai', requireAuth, aiRoutes);
 // 연사 사진 — OneDrive 원본을 줄인 사본(routes/photos.js)
 app.use('/api/photos', requireAuth, photoRoutes);
+// 배치도 밑그림 — 도면 이미지(routes/floor-plans.js). 주소는 floor_plans.bg_url
+app.use('/api/floor-plans', requireAuth, floorPlanRoutes);
 // 연사 프로그램·수급 현황 바깥 공유 — 켜고 끄기·스냅숏 올리기(routes/share.js)
 app.use('/api/share', requireAuth, shareRoutes);
 app.use('/api/register', requireAuth, registerRoutes);

@@ -1332,6 +1332,15 @@ CREATE TABLE IF NOT EXISTS floor_plans (
 );
 CREATE INDEX IF NOT EXISTS idx_floor_plans_event ON floor_plans(event_id);
 
+-- 배치도 밑그림 (2026-12-11) — 도면 한 장에 그림 한 장. floor_plans.bg_url에는 주소(/api/floor-plans/<id>/bg?v=…)만,
+-- 그림(base64)은 여기. 도면 테두리(0,0)~(가로,세로 m)에 맞춰 자른 그림이다
+-- (db/migrations/add-floor-plan-images.js · routes/floor-plans.js · 화면: 전시 › 배치도 «밑그림»)
+CREATE TABLE IF NOT EXISTS floor_plan_images (
+  plan_id TEXT PRIMARY KEY, event_id TEXT, file TEXT, content_type TEXT, data TEXT,
+  size INTEGER, px_w INTEGER, px_h INTEGER, updated_at TEXT, author_email TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_floor_plan_images_event ON floor_plan_images(event_id);
+
 -- 부스 단가 구간 — 'early'|'pre'|'regular', 비우면 신청일(app_received_at)과 행사 설정 tiers 마감일로 자동
 ALTER TABLE exhibitors ADD COLUMN IF NOT EXISTS price_tier TEXT;
 
