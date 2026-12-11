@@ -14,6 +14,7 @@ import { CANCELLED, GRAPHIC_STAGES, boothQtyInfo, TAX_STAGES, billableItems, bil
 import { exhUi } from './exh-ui.js';
 import { DUE_STEPS, DUE_TAB, STEPS, applyCell, bookOnlyTip, boothAlertHtml, boothTypes, cancelledExhibitors, cellState, dueInfo, exhContacts, exhFollowOf, exhNames, gradeCls, isBookOnly, isReturning, onsiteAddCard, prevOrgKeys, progressBar, progressOf, rawCellState, recordState, setBoothTypeFil, setStepFil, shortCell, toggleStepWarn } from '../../modules/exh-tab.js';
 import { openExhCfg } from './exh-settings-modal.js';
+import { exhMemoCell, exhMemoLine } from './exh-memo.js';   // 참가사 메모(진행 탭 «기타 › 메모») — 표 칸·카드 줄
 
 /* ══════════════════════════════════════════
    대시보드 — 기업 하나하나가 아니라 행사 전체를 본다.
@@ -573,6 +574,7 @@ function renderChecklistCards(list, all){
           ${x.booth_no ? `부스 ${escapeHtml(x.booth_no)}${x.booth_floor ? `·${escapeHtml(x.booth_floor)}층` : ''}${x.booth_type ? ` · ${escapeHtml(x.booth_type)}` : ''}` : '부스 미배정'}
           ${pc && (pc.name || pc.email) ? ` · ${escapeHtml(pc.name || pc.email)}${leftPill(pc)}` : ''}
         </div>
+        ${exhMemoLine(x)}
         <div style="display:flex;align-items:center;gap:8px;margin:9px 0 8px">
           <div style="flex:1">${progressBar(p, p === 100 ? 'var(--g)' : 'var(--a)')}</div>
           <span style="font-size:var(--fs-11);font-weight:700;color:var(--i3);min-width:32px;text-align:right">${p}%</span>
@@ -637,6 +639,7 @@ export function exhListCols(){
     on.has('apply') && { key: 'apply', label: '신청순' },
     { key: 'name', label: '기업' },
     { key: 'contact', label: '기업 담당자' },
+    { key: 'memo', label: '메모' },   // 늘 보인다 — «열 더 보기»에 넣지 않는다(오너: 접지 말 것)
     { key: 'progress', label: '진행' },
     ...STEPS.filter(s => s.key === BASE_STEP || on.has('step:' + s.key)).map(s => ({ key: 'step:' + s.key, label: s.label, step: s })),
     { key: 'money', label: '입금/청구' },
@@ -710,6 +713,7 @@ function renderChecklistTable(list, all){
     apply: '<th style="min-width:44px;text-align:right">신청순</th>',
     name: '<th class="exh-c-name">기업</th>',
     contact: '<th style="min-width:88px">기업 담당자</th>',
+    memo: '<th class="exh-memo-td" title="진행 탭 «기타 › 메모» — 전체는 마우스를 올리면 보여요">메모</th>',
     progress: '<th style="min-width:110px">진행</th>',
     money: '<th style="text-align:right;min-width:110px">입금/청구</th>',
     inq: '<th style="text-align:center;min-width:50px">문의</th>',
@@ -746,6 +750,7 @@ function renderChecklistTable(list, all){
             ${p ? leftPill(p) : ''}
             ${all.length > 1 ? `<div style="font-size:var(--fs-9_5);color:var(--i5)">외 ${all.length - 1}명</div>` : ''}</td>`;
         })(),
+      memo: () => exhMemoCell(x),
       progress: () => `<td><div style="display:flex;align-items:center;gap:5px">${progressBar(p, p === 100 ? 'var(--g)' : 'var(--a)', '52px')}
             <span style="font-size:var(--fs-10);color:var(--i4)">${p}%</span></div>
             <div style="font-size:var(--fs-10);color:${nx ? 'var(--am)' : 'var(--g)'};white-space:nowrap">${nx ? '다음: ' + escapeHtml(nx) : '준비 완료'}</div></td>`,

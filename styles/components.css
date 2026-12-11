@@ -1225,6 +1225,12 @@ tr.row-sel{background:var(--ad)}
 .exh-nm .pill{flex:none}
 .exh-nm-en{font-size:var(--fs-10_5);color:var(--i4);max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .exh-nm-sub{font-size:var(--fs-10);color:var(--i4);max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 참가사 메모(진행 탭 «기타 › 메모») — 표에서 바로 읽게, 적은 줄바꿈 그대로 2줄까지·넘치면 …(전체는 title) */
+.exh-memo-td{min-width:160px;max-width:240px}
+.exh-memo-td.exh-memo-sm{min-width:132px;max-width:200px}   /* 부스 탭 — 칸이 많아 1440에서 넘치지 않게 */
+.exh-memo{font-size:var(--fs-11);line-height:1.4;color:var(--i3);white-space:pre-line;word-break:break-word;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+.exh-memo-card{margin-top:4px}
 .exh-cols{position:relative}
 .exh-cols>summary{list-style:none;display:inline-flex;align-items:center;gap:4px}
 .exh-cols>summary::-webkit-details-marker{display:none}

@@ -9,6 +9,7 @@ import { exhEvent } from '../../state.js';
 import { escAttr, escapeHtml, isMobile, td } from '../../utils.js';
 import { exhUi } from './exh-ui.js';
 import { eventUsesFloor } from './exh-calc.js';
+import { exhMemoCell, exhMemoLine } from './exh-memo.js';   // 참가사 메모(진행 탭 «기타 › 메모»)
 import { exhCategoryHtml } from './exh-category.js';   // 참가 카테고리 — 신청서 참여분야, 없으면 기업DB 섹터
 import { NO_BOOTH_LABEL, NO_BOOTH_TYPE, SELF_BUILD_TYPE, applyCell, boothDesignState, boothSortKey, boothTypeOptions, boothTypeText, boothTypes, coCell, countBy, emptyView, exhNames, gradeCls, groupByHost, hostOf, isNoBooth, isSharedBooth, parseBooth, setBoothTypeFil, setExhField, toggleExhFlag, toggleSharedBooth, viewShell } from '../../modules/exh-tab.js';
 
@@ -116,6 +117,7 @@ function renderBoothView(list){
         const cls = { none: 'p-gray', todo: 'p-amber', warn: 'p-red', done: 'p-green' }[d.state];
         return `<div style="margin-top:4px"><span class="pill ${cls}" style="font-size:var(--fs-9_5)">도면 ${escapeHtml(d.text)}</span></div>`;
       })() : ''}
+      ${exhMemoLine(x)}
     </div>`).join(''), actions);
 
   return typeSeg + viewShell(pills, `<div class="tw"><table><thead><tr>
@@ -123,12 +125,13 @@ function renderBoothView(list){
       <th style="min-width:64px">부스</th>
       <th style="min-width:150px">기업</th>
       <th style="min-width:130px" title="참가신청서에 기업이 고른 참여 분야 — 없으면 기업DB 섹터(«기업DB» 표시)">카테고리</th>
+      <th class="exh-memo-td exh-memo-sm" title="진행 탭 «기타 › 메모» — 전체는 마우스를 올리면 보여요">메모</th>
       ${useFloor ? '<th style="min-width:46px">층</th>' : ''}
       <th style="min-width:130px">타입</th>
       <th style="min-width:50px">수량</th>
       <th style="min-width:70px">등급</th>
       <th style="min-width:60px;text-align:center">확정</th>
-      <th style="min-width:180px">시공사 (독립부스)</th>
+      <th style="min-width:110px">시공사 (독립부스)</th>
       <th style="min-width:110px">부스 도면</th>
     </tr></thead><tbody>
     ${rows.map(x => {
@@ -158,6 +161,7 @@ function renderBoothView(list){
         })()}
         <td style="font-size:var(--fs-11);color:var(--i2);max-width:200px">${exhCategoryHtml(x)
           || '<span style="color:var(--i6)" title="신청서에도 기업DB에도 분야가 없어요">—</span>'}</td>
+        ${exhMemoCell(x, 'exh-memo-sm')}
         ${useFloor ? `<td style="font-size:var(--fs-11_5);color:var(--i3)">${x.booth_floor ? escapeHtml(x.booth_floor) + '층' : '<span style="color:var(--i6)">—</span>'}</td>` : ''}
         <td><select class="fi" style="width:126px;padding:3px 4px;font-size:var(--fs-11)" onclick="event.stopPropagation()"
           onchange="setExhField('${escAttr(x.id)}','booth_type',this.value,'부스 타입')">${boothTypeOptions(x.booth_type)}</select></td>
