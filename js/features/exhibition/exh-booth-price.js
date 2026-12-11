@@ -10,6 +10,8 @@
    · 금액 줄은 «부스» 분류에 origin='booth_price'로 한 줄 둔다. 부스 타입·수량·구간이
      바뀌면 그 줄만 고친다. 사람이 직접 넣은 부스 금액 줄이 있으면 손대지 않는다 —
      둘 다 두면 부스 값을 두 번 청구한다.
+   · 신청항목(접수)에서 넣은 부스 품목은 기록일 뿐 금액 줄이 아니다(origin='booth_app', 청구 제외).
+     부스 금액의 정본은 진행 탭 부스 배정 하나다.
    · VAT: 단가표는 VAT 별도(정가표 그대로)로 두고, 금액 줄은 받을 돈 기준인 VAT 포함으로 넣는다
      — 원화(KRW)만 ×1.1(원 단위 반올림). 해외기업 USD는 부가세를 받지 않으니 단가 그대로.
      (2026-12-08 오너 «VAT 포함으로 진행해» — 1부스 조기 1,250,000 → 1,375,000)
@@ -92,7 +94,16 @@ function boothRow(x){
 const boothQtyOf = (x) => (isSharedBooth(x) || isBookOnly(x) || isNoBooth(x) ? 0
   : Math.max(1, Number(String(x.booth_qty || '').replace(/[^0-9.]/g, '')) || 1));
 
-const isManualBooth = (i) => i.category === 'booth' && i.origin !== PRICE_ORIGIN && !i.voided_at && i.billable !== 'no';
+/* 신청항목(접수 회차)에서 넣은 부스 품목 — «몇 차에 부스를 무엇으로 몇 개 신청했나»를 남기는 기록이다.
+   부스 금액은 진행 탭 › 부스 배정(syncBoothPrice) 한 곳에서만 잡는다. 접수 줄까지 청구하면 같은 부스가
+   정산·인보이스에 두 줄로 나간다(2026-12-11 테이너). 그래서 이 줄은 청구 제외(billable='no')로 넣는다. */
+export const BOOTH_RECORD_ORIGIN = 'booth_app';
+export const isBoothRecord = (i) => i.origin === BOOTH_RECORD_ORIGIN;
+
+/* 직접 넣은 부스 «금액» 줄 — 이런 줄이 있으면 자동 줄을 두지 않는다(이중 청구 방지).
+   금액이 빈 줄은 금액 줄이 아니다: 빈 줄 때문에 자동 줄이 걷히면 부스 금액이 0이 된다. */
+const isManualBooth = (i) => i.category === 'booth' && i.origin !== PRICE_ORIGIN && !isBoothRecord(i)
+  && !i.voided_at && i.billable !== 'no' && String(i.amount ?? '').trim() !== '';
 
 /* 이 기업의 부스 금액이 어떻게 잡히는지 — 드로어 안내와 동기화가 같은 답을 본다 */
 export function boothPriceFor(x){

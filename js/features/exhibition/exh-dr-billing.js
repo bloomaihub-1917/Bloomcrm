@@ -13,7 +13,7 @@ import { exhDrUi } from './exh-drawer-ui.js';
 import { sct, switchExhDT, taxStageBar } from '../../modules/exh-drawer.js';
 import { ackExhAlert, ackedNote, appMark, appSeqLabel, gapAckToken, reissueAckToken, voidExhItem } from './exh-dr-progress.js';
 import { discountBlock, discountOf, listPriceOf } from './exh-discount.js';
-import { PRICE_ORIGIN, VAT_RATE, hasVat } from './exh-booth-price.js';
+import { PRICE_ORIGIN, VAT_RATE, hasVat, isBoothRecord } from './exh-booth-price.js';
 
 /* 부스 단가에서 자동으로 넣은 줄 — 단가표(VAT 별도)에 ×1.1을 한 VAT 포함 금액이다. 원화만.
    직접 넣은 줄은 VAT를 따로 따지지 않으니(적은 금액 그대로) 표시하지 않는다. */
@@ -71,7 +71,7 @@ export function toggleItemGroup(key){
    이력이 되므로 묶지 않는다(취소 여부까지 키에 넣는다). */
 const itemGroupKey = (i) => [
   i.category || 'etc', i.name || '', String(i.unit_price || ''),
-  i.currency || 'KRW', isBillable(i) ? 'y' : 'n', isVoided(i) ? 'v' : '',
+  i.currency || 'KRW', isBillable(i) ? 'y' : 'n', isVoided(i) ? 'v' : '', isBoothRecord(i) ? 'r' : '',
 ].join('');
 
 function groupSameItems(list){
@@ -205,10 +205,17 @@ export function pickItemCat(exhId, cat){
   swapItemList(exhId, cat);
   const row = document.getElementById(`it-row-${exhId}`);
   if(row) row.style.display = '';
+  const note = document.getElementById(`it-boothnote-${exhId}`);   // 부스는 기록만 — 금액은 진행 탭
+  if(note) note.style.display = cat === 'booth' ? '' : 'none';
   document.getElementById(`it-nm-${exhId}`)?.focus();
 }
 
 const itemAmount = (i) => Number(String(i.amount || '').replace(/[^0-9.-]/g, '') || 0);
+
+/* 줄 앞 배지 — 청구하면 분류, 뺐으면 «제외». 신청항목에서 넣은 부스 품목은 «기록»:
+   부스 금액은 진행 탭 부스 배정 줄 하나가 청구하고, 이 줄은 몇 차에 무엇을 신청했는지만 남긴다. */
+const RECORD_TIP = '신청항목에서 넣은 부스 기록이에요 — 청구에 넣지 않아요. 부스 금액은 진행 탭 › 부스 배정에서 정해요';
+const linePill = (i, l) => isBoothRecord(i) ? ['p-blue', '기록'] : isBillable(i) ? ['p-gray', l] : ['p-amber', '제외'];
 
 /* 통화는 줄마다 다르다. 전에는 저장할 때 그 기업의 주 통화를 그대로 붙였는데,
    부스는 달러로 받고 비품은 원화로 받는 기업이 실제로 있어서 한 번 잘못 붙으면
@@ -231,7 +238,7 @@ function sumByCurrency(list){
 /* 청구에서 뺀 항목만 따로 — 얼마가 빠졌는지 보이지 않으면 합계가 틀린 것처럼 보인다 */
 function excludedSum(list){
   const by = {};
-  list.filter(i => !isBillable(i)).forEach(i => {
+  list.filter(i => !isBillable(i) && !isBoothRecord(i)).forEach(i => {
     const c = i.currency || 'KRW';
     by[c] = (by[c] || 0) + itemAmount(i);
   });
@@ -466,11 +473,12 @@ function dBilling(x){
           return `
         <div class="bl-row bl-item" style="padding:6px 8px;background:var(--i9);border-radius:6px${
           open ? ';outline:2px solid var(--a);outline-offset:-2px' : ''}">
-          <span class="pill ${isBillable(i) ? 'p-gray' : 'p-amber'}" style="text-align:center;cursor:${open ? 'pointer' : 'default'}"
-            ${open ? `onclick="toggleItemBillable('${escAttr(i.id)}')"` : ''}
-            title="${open ? (isBillable(i) ? '클릭하면 청구에서 제외합니다' : '청구에서 빠져 있어요 — 클릭하면 되돌립니다')
+          <span class="pill ${linePill(i, l)[0]}" style="text-align:center;cursor:${open && !isBoothRecord(i) ? 'pointer' : 'default'}"
+            ${open && !isBoothRecord(i) ? `onclick="toggleItemBillable('${escAttr(i.id)}')"` : ''}
+            title="${isBoothRecord(i) ? RECORD_TIP
+                   : open ? (isBillable(i) ? '클릭하면 청구에서 제외합니다' : '청구에서 빠져 있어요 — 클릭하면 되돌립니다')
                           : (isBillable(i) ? '청구에 들어가는 항목이에요' : '청구에서 빠져 있어요')}">${
-            isBillable(i) ? escapeHtml(l) : '제외'}</span>
+            escapeHtml(linePill(i, l)[1])}</span>
           <span class="bl-nm" style="${
             isVoided(i) ? 'color:var(--i5);text-decoration:line-through' : isBillable(i) ? '' : 'color:var(--i5)'}"
             title="${escapeHtml(i.name || '')}">${escapeHtml(i.name || '')}${appMark(i)}${editMark(i)}</span>
@@ -483,6 +491,8 @@ function dBilling(x){
           ${open
             ? `<input class="fi bl-amt-in" value="${escapeHtml(i.amount || '')}" placeholder="금액"
                  onchange="setItemFieldDirect('${escAttr(i.id)}','amount',this.value)">`
+            : isBoothRecord(i) ? `<span class="bl-amt-in" style="text-align:right;font-size:var(--fs-11);padding:5px 2px;color:var(--i5)"
+                 title="${escapeHtml(RECORD_TIP)}">청구 안 함</span>`
             : `<span class="bl-amt-in" style="text-align:right;font-size:var(--fs-12);padding:5px 2px">${
                  i.amount ? escapeHtml(money(i.amount)) : '<span style="color:var(--am)">금액 미입력</span>'}</span>`}
           ${open
@@ -513,14 +523,14 @@ function dBilling(x){
         <div class="bl-row bl-item" style="padding:6px 8px;background:var(--i9);border-radius:var(--rd-6);cursor:pointer"
           onclick="toggleItemGroup('${escAttr(gkey)}')"
           title="${open ? '접어서 한 줄로 봅니다' : `회차별로 ${gr.rows.length}줄이에요 — 눌러서 펼치고 고칩니다`}">
-          <span class="pill ${isBillable(head) ? 'p-gray' : 'p-amber'}" style="text-align:center">${
-            isBillable(head) ? escapeHtml(l) : '제외'}</span>
+          <span class="pill ${linePill(head, l)[0]}" style="text-align:center">${escapeHtml(linePill(head, l)[1])}</span>
           <span class="bl-nm" style="${isBillable(head) ? '' : 'color:var(--i5)'}"
             title="${escapeHtml(head.name || '')}">${escapeHtml(head.name || '')}
             <span class="pill p-gray" style="font-size:var(--fs-9)">${open ? '▾' : '▸'} ${gr.rows.length}줄</span></span>
           <span class="bl-qty">${qty || ''}${
             head.unit_price ? `<span class="bl-up">${qty ? ' × ' : ''}${money(head.unit_price)}</span>` : ''}</span>
-          <span class="bl-amt-in" style="text-align:right;font-size:var(--fs-12);padding:5px 2px;font-weight:700">${money(amt)}</span>
+          ${isBoothRecord(head) ? `<span class="bl-amt-in" style="text-align:right;font-size:var(--fs-11);padding:5px 2px;color:var(--i5)">청구 안 함</span>`
+            : `<span class="bl-amt-in" style="text-align:right;font-size:var(--fs-12);padding:5px 2px;font-weight:700">${money(amt)}</span>`}
           <span style="font-size:var(--fs-11);color:var(--i5);text-align:center">${escapeHtml(head.currency || 'KRW')}</span>
           <span></span><span></span>
         </div>` + (open ? gr.rows.map(itemRow).join('') : '');

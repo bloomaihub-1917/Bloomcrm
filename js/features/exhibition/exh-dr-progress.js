@@ -11,6 +11,7 @@ import { EXH_APPS, EXH_ITEMS, appsFor, currentUser, exhEvent, getExhibitorById, 
 import { escAttr, escapeHtml, td } from '../../utils.js';
 import { CANCELLED, boothQtyInfo, currencyOf, eventUsesFloor, fmtMoney, invoiceGap, isBillable, money, needsReissue } from './exh-calc.js';
 import { exhDrUi } from './exh-drawer-ui.js';
+import { isBoothRecord } from './exh-booth-price.js';
 import { discountOf } from './exh-discount.js';
 import { builderBlock, dateRow, deleteExhApp, flagRow, grades, localId, saveExhApp, sct, syncTag, textRow } from '../../modules/exh-drawer.js';
 import { boothDesignBlock, catalogDatalist, catalogPickMissing, itemListId, pickCatalogItem } from './exh-dr-booth.js';
@@ -227,6 +228,10 @@ export async function voidExhItem(id){
 /* 접수 이름 — 현장에서 받은 건 차수 대신 «현장» */
 export function appSeqLabel(a){ return a.channel === '현장' ? '현장' : `${a.seq}차`; }
 
+/* 부스 기록 배지 — 신청항목에서 넣은 부스 품목은 청구하지 않는다(부스 금액은 진행 탭 부스 배정 한 곳) */
+const recordMark = (i) => isBoothRecord(i)
+  ? ` <span class="pill p-blue" style="font-size:var(--fs-9)" title="부스 기록 — 청구에 넣지 않아요. 부스 금액은 진행 탭 › 부스 배정에서 정해요">기록</span>` : '';
+
 /* 품목이 몇 차 접수에서 어떻게 됐는지 — 이름 옆 배지 */
 export function appMark(i){
   if(!i.app_id) return '';
@@ -263,11 +268,12 @@ function appItemRows(a, x, live){
         dead ? ';opacity:.55' : ''}">
         <span class="pill ${cls}" style="font-size:var(--fs-9);min-width:34px;text-align:center">${lbl}</span>
         <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap${
-          dead ? ';text-decoration:line-through' : ''}" title="${escapeHtml(i.name || '')}">${sg} ${escapeHtml(i.name || '')}</span>
+          dead ? ';text-decoration:line-through' : ''}" title="${escapeHtml(i.name || '')}">${sg} ${escapeHtml(i.name || '')}${recordMark(i)}</span>
         ${live ? `<input class="fi" style="width:52px;font-size:var(--fs-11);padding:3px 5px" value="${escapeHtml(i.qty || '')}"
             placeholder="수량" onchange="setItemFieldDirect('${escAttr(i.id)}','qty',this.value)">
-          <input class="fi" style="width:86px;font-size:var(--fs-11);padding:3px 5px;text-align:right" value="${escapeHtml(i.amount || '')}"
-            placeholder="금액" onchange="setItemFieldDirect('${escAttr(i.id)}','amount',this.value)">
+          ${isBoothRecord(i) ? `<span style="width:86px;font-size:var(--fs-11);color:var(--i5);text-align:right">청구 안 함</span>`
+          : `<input class="fi" style="width:86px;font-size:var(--fs-11);padding:3px 5px;text-align:right" value="${escapeHtml(i.amount || '')}"
+            placeholder="금액" onchange="setItemFieldDirect('${escAttr(i.id)}','amount',this.value)">`}
           <button class="btn bs" style="font-size:var(--fs-10_5);padding:2px 7px" onclick="voidExhItem('${escAttr(i.id)}')"
             title="${dead ? '취소를 되돌립니다' : '지우지 않고 내립니다 — 이력은 남아요'}">${dead ? '되돌리기' : '취소'}</button>`
         : `<span style="color:var(--i4)">${escapeHtml(i.qty || '')}${i.qty && i.amount ? ' · ' : ''}${
@@ -303,9 +309,10 @@ function appFinalRows(x){
     </div>
     ${live.map(i => `<div style="display:flex;align-items:center;gap:6px;font-size:var(--fs-11_5);padding:2px 0">
       <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
-        title="${escapeHtml(i.name || '')}">${escapeHtml(i.name || '')}${appMark(i)}</span>
+        title="${escapeHtml(i.name || '')}">${escapeHtml(i.name || '')}${appMark(i)}${recordMark(i)}</span>
       <span style="color:var(--i4)">${escapeHtml(i.qty || '')}</span>
-      <span style="min-width:76px;text-align:right">${i.amount ? escapeHtml(money(i.amount)) : '-'}</span>
+      <span style="min-width:76px;text-align:right${isBoothRecord(i) ? ';color:var(--i5)' : ''}">${
+        isBoothRecord(i) ? '청구 안 함' : i.amount ? escapeHtml(money(i.amount)) : '-'}</span>
       ${open ? `<button class="btn bs" style="font-size:var(--fs-10_5);padding:2px 7px" onclick="voidExhItem('${escAttr(i.id)}')"
         title="${escapeHtml(open.seq + '차 접수에 취소로 기록됩니다')}">취소</button>` : ''}
     </div>`).join('')}
@@ -362,7 +369,10 @@ function appsSection(x){
       <select class="fi bl-cur" id="it-cur-${xid}" onchange="rememberItemCur(this.value)">
         ${window.currencies().map(c => `<option value="${c}"${(exhDrUi.lastItemCur || currencyOf(x.id)) === c ? ' selected' : ''}>${c}</option>`).join('')}</select>
       <button class="btn bp bs" style="flex:0 0 auto" onclick="addItemHere('${xid}')">추가</button>
-    </div>`;
+    </div>
+    <div id="it-boothnote-${xid}" style="font-size:var(--fs-10_5);color:var(--i4);margin-top:4px;${cur === 'booth' ? '' : 'display:none'}">
+      부스는 <b>기록</b>으로만 남아요 — 청구 금액은 진행 탭 › 부스 배정(부스 타입·수·청구 부스 수)이 정해요.
+      바뀐 부스는 거기서도 고쳐 주세요.</div>`;
   const rows = list.map(a => {
     const live = !String(a.handled_at || '').trim();
     const diff = live ? appDiffLines(a.id, x.id) : [];
