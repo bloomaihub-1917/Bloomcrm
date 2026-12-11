@@ -1377,3 +1377,5 @@ CREATE TABLE IF NOT EXISTS register_submissions (
 ALTER TABLE register_submissions ADD COLUMN IF NOT EXISTS undo TEXT;   -- 확정 취소용(무엇을 만들었나)
 -- 링크마다 받을 항목 JSON [{k,ko,en,type,need,hidden,opts,base}] — 비면 기본 칸 (2026-12-09, db/migrations/add-register-link-fields.js)
 ALTER TABLE register_links ADD COLUMN IF NOT EXISTS fields TEXT;
+-- 링크마다 신청서 맨 위 헤더 이미지 파일 이름(assets/register-headers/) — 비면 헤더 없음 (2026-12-11, db/migrations/add-register-link-header.js)
+ALTER TABLE register_links ADD COLUMN IF NOT EXISTS header TEXT;
