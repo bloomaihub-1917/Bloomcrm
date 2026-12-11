@@ -53,6 +53,7 @@ import './features/exhibition/exh-book.js';   // 도록 순번·기본 제공·�
 import './features/exhibition/exh-item-views.js';   // 금액·비품·그래픽 현황 보기 — 스스로 window에 건다
 import './features/exhibition/exh-graphic-views.js';   // 그래픽 현황 — 독립부스·받을 파일 계획·품목별·기업별 진행 — 스스로 window에 건다
 import './features/exhibition/exh-dashboard.js';   // 전시 대시보드 — 스스로 window에 건다
+import './features/exhibition/exh-share-view.js';   // 기업리스트 «현황 공유»·«연락처» 보기 — 스스로 window에 건다
 import './features/exhibition/exh-add.js';   // 참가기업 직접 추가·불러오기 — 스스로 window에 건다
 import './modules/exh-drawer.js';
 import './features/exhibition/exh-dr-booth.js';   // 상세 창 독립부스 도면 검토·품목 고르기 — 스스로 window에 건다

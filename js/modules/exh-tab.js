@@ -755,6 +755,7 @@ export function setExhView(v){
 }
 export function setExhEvent2(key){
   exhUi.boothTypeFil = '';
+  exhUi.shareRep = ''; exhUi.shareCat = ''; exhUi.shareTag = '';   // 현황 공유의 담당·카테고리·배지는 행사마다 다르다
   exhUi.payFil = 'all';
   exhUi.qtyDiffFil = false;
   setExhEvent(key);
@@ -1317,8 +1318,13 @@ function renderChecklist(list, all){
   // 모바일에서는 표를 쓰지 않는다. layout.css가 모든 table을 마스터DB용 카드
   // 규칙(헤더 숨김 + 특정 열 강제 숨김)으로 바꿔버려 15열짜리 체크리스트는
   // 의미를 잃고 뭉개진다. 그래서 아예 전용 카드 목록으로 그린다.
-  if(isMobile()) return window.renderChecklistCards(list, all);
-  return window.renderChecklistTable(list, all);
+  /* 보기 셋(현황 공유·진행 단계·연락처, features/exhibition/exh-share-view.js) — 진행 단계가 전부터 있던 표·카드 */
+  const mode = window.exhListMode?.() || 'steps';
+  const bar = window.exhListModeBar?.() || '';
+  if(mode === 'share' && window.renderShareView) return bar + window.renderShareView(list, all);
+  if(mode === 'contact' && window.renderContactView) return bar + window.renderContactView(list);
+  if(isMobile()) return bar + window.renderChecklistCards(list, all);
+  return bar + window.renderChecklistTable(list, all);
 }
 
 /* ══════════════════════════════════════════
