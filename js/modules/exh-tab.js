@@ -535,8 +535,10 @@ const MANUAL_DONE = { 'calc:invoice': 'invoice_done_at', 'calc:tax': 'tax_done_a
 export function rawCellState(x, step){
   const c = recordCellState(x, step);
   const field = MANUAL_DONE[step.key];
-  /* 대상 아님(na — 프로그램북만 등)과 경고(warn — 초과 입금·금액 미입력 등)는 직접 체크로 덮지 않는다(리뷰 12-11) */
-  if(!field || !x[field] || ['done', 'na', 'warn'].includes(c.state)) return c;
+  if(!field || !x[field] || c.state === 'done') return c;
+  /* 직접 체크는 미완·부분 입금·기한 지남·선발행(청구용)·청구 없음까지 «✓ 직접»으로 덮는다.
+     덮지 않는 것은 둘뿐 — 프로그램북만 참가하는 기업(대상 아님)과 초과 입금(돌려줄 돈이 있다는 경고) (QA 12-11) */
+  if(isBookOnly(x) || c.over) return c;
   return { state: 'done', manual: true, text: `직접 ${shortCell(x[field])}` };
 }
 
@@ -574,7 +576,7 @@ function recordCellState(x, step){
     const s = settleState(x);
     if(s.state === 'settled') return { state: 'done', text: '완납 처리' };
     if(s.state === 'paid')    return { state: 'done', text: '완납' };
-    if(s.state === 'over')    return { state: 'warn', text: '초과 입금' };
+    if(s.state === 'over')    return { state: 'warn', over: true, text: '초과 입금' };
     if(s.state === 'none')    return { state: 'todo' };
     if(s.state === 'partial') return { state: 'part', text: Math.round(s.paid / s.billed * 100) + '%' };
     return s.overdue ? { state: 'warn', text: '기한 지남' } : { state: 'todo' };
