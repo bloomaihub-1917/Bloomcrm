@@ -6,6 +6,7 @@
      CRM    GET  /api/register/<행사>           이 행사의 링크·신청 대기
             POST /api/register/<행사>           새 링크 { role, title }
             POST /api/register/<행사>/import    엑셀 명단·직접 입력 { role, rows, via } → 임시 표에
+            GET  /api/register/<행사>/exh-categories  전시참가기업 신청서의 참여분야(소속·분야만) — 부스·요약 탭
             PUT  /api/register/link/<열쇠>      { enabled }
             GET  /api/register/link/<열쇠>/fields   받을 항목 + 응답이 든 key(잠글 칸)
             PUT  /api/register/link/<열쇠>/fields   { fields } 받을 항목 저장(register_links.fields)
@@ -550,6 +551,26 @@ router.get('/:eventId/decided', async (req, res) => {
     const { rows } = await pool.query(`SELECT * FROM register_submissions WHERE event_id = $1 AND status = 'done'
       AND decided_at >= $2 ORDER BY decided_at DESC, created_at`, [String(req.params.eventId), since]);
     res.json({ ok: true, decided: rows.map((r) => ({ ...subShape(r), decided_at: r.decided_at || '', decided_by: r.decided_by || '', contact_id: r.contact_id || '' })) });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+/* 전시 참가 카테고리 — 전시부스 참가신청서(역할 «전시참가기업»)에 기업이 고른 분야.
+   홈페이지 신청서는 «참여분야», 엑셀 명단은 «업종구분»으로 들어온다. exhibitors에는 이 칸이
+   없어 부스·요약 탭이 여기서 받아 기업마다 붙인다(js/features/exhibition/exh-category.js).
+   소속·분야·확정 때 이어진 기업 id만 내준다 — 이름·메일·전화는 보내지 않는다.
+   버린 신청도 넣는다: 담당자를 마스터DB에 안 넣었을 뿐 기업이 고른 분야는 그대로 맞다. */
+router.get('/:eventId/exh-categories', async (req, res) => {
+  try {
+    await ensure();
+    if (req.user && req.user.isTest) return res.json({ ok: true, categories: [] });
+    const { rows } = await pool.query(`SELECT s.data, s.created_at, c.org_id FROM register_submissions s
+      LEFT JOIN contacts c ON c.id::text = s.contact_id WHERE s.event_id = $1 AND s.role = '전시참가기업'
+      ORDER BY s.created_at`, [String(req.params.eventId)]);
+    const categories = rows.map((r) => {
+      const d = subShape(r).data, ex = d.extra || {};
+      return { org: String(d.org || ''), org_id: r.org_id || '', category: String(ex.참여분야 || ex.업종구분 || '').trim(), at: r.created_at || '' };
+    }).filter((c) => c.category && (c.org || c.org_id));
+    res.json({ ok: true, categories });
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 

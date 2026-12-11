@@ -64,6 +64,8 @@ const ORG_SRC = [
   ['초록기획',       'Chorok Planning',    '대한민국'],
   ['다온디자인',     'Daon Design',        '대한민국'],
 ];
+/* 전시 참가기업 8곳의 기업DB 섹터 — 부스·요약 탭의 «참가 카테고리»가 보이게. 둘은 비워 «카테고리 없음»도 보이게 */
+const ORG_SECTORS = ['세포·유전자치료', '바이오의약품|CDMO', '체외진단', '바이오의약품', '의료기기', '', '세포·유전자치료', ''];
 
 /* 사람 — [이름, 영문, 기업 번호, 직함] */
 const PEOPLE = [
@@ -100,7 +102,7 @@ const WAITING = 4;   // 류하은 — 9일 전에 초청하고 아직 답이 없
 export function buildTestFixtures(){
   const orgs = ORG_SRC.map(([ko, en, country], i) => ({
     id: `O-T${String(i + 1).padStart(3, '0')}`, name_ko: ko, name_en: en, abbr: '', aliases: '',
-    kind: i < 8 ? '전시참가기업' : '벤더시공사', status: '활성', sectors: '', country,
+    kind: i < 8 ? '전시참가기업' : '벤더시공사', status: '활성', sectors: ORG_SECTORS[i] || '', country,
     hq: '', website: `www.${en.toLowerCase().replace(/[^a-z]/g, '')}.example.com`, biz_no: '',
     cat_code: '', notes: '', source: '테스트 데이터', created_at: at(-60), updated_at: at(-5),
     products: '', phone: `02-0000-${String(1000 + i)}`, email: `info${i + 1}@example.com`,

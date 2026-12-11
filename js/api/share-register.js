@@ -46,4 +46,6 @@ export const importRegisterRows = (evKey, body) => registerApi(`/${encodeURIComp
 export const decideRegisterSub = (id, act) => registerApi(`/sub/${encodeURIComponent(id)}/${act}`, 'POST', {});
 /* 최근 30일 확정 — «확정 취소»로 되돌릴 수 있게 */
 export const loadRegisterDecided = (evKey) => registerApi(`/${encodeURIComponent(evKey)}/decided`);
+/* 전시참가기업 신청서의 참여분야 — 부스·요약 탭의 카테고리(features/exhibition/exh-category.js) */
+export const loadExhCategories = (evKey) => registerApi(`/${encodeURIComponent(evKey)}/exh-categories`);
 
