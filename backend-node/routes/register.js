@@ -11,6 +11,9 @@
             GET  /api/register/link/<열쇠>/fields   받을 항목 + 응답이 든 key(잠글 칸)
             PUT  /api/register/link/<열쇠>/fields   { fields } 받을 항목 저장(register_links.fields)
             POST /api/register/link/<열쇠>/preview  { fields, lang } 저장 전 신청서 미리 보기(같은 그리기 함수)
+            GET  /api/register/headers               고를 수 있는 헤더 이미지 파일 이름
+            PUT  /api/register/link/<열쇠>/header   { header } 신청서 맨 위 헤더 이미지(허용 목록의 파일 이름만, 빈 값 = 없앰)
+     공개   GET  /r/h/<파일>        헤더 이미지(assets/register-headers/ 안의 파일만)
             POST /api/register/sub/<id>/accept  확정 → 마스터DB(연락처 + 참가 확정)로 옮긴다
             POST /api/register/sub/<id>/drop    버린다(마스터DB에 안 남는다)
 
@@ -26,6 +29,8 @@
    연락처는 contactUpserter로 넣는다(같은 사람 찾기·16자리 id·기업DB 연결 — CLAUDE.md).
 ══════════════════════════════════════════════════════════════ */
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const pool = require('../db/pool');
 const { contactUpserter } = require('../db/contact-upsert');
@@ -41,6 +46,8 @@ const ensure = () => ready || (ready = pool.query(`CREATE TABLE IF NOT EXISTS re
   .then(() => pool.query(`ALTER TABLE register_submissions ADD COLUMN IF NOT EXISTS undo TEXT`))
   /* 링크마다 받을 항목(JSON) — db/migrations/add-register-link-fields.js를 먼저 돌린다. 여기서도 한 번 더(빠뜨려도 목록이 안 깨지게) */
   .then(() => pool.query(`ALTER TABLE register_links ADD COLUMN IF NOT EXISTS fields TEXT`))
+  /* 링크마다 헤더 이미지 파일 이름 — db/migrations/add-register-link-header.js를 먼저 돌린다. 여기서도 한 번 더 */
+  .then(() => pool.query(`ALTER TABLE register_links ADD COLUMN IF NOT EXISTS header TEXT`))
   .catch((e) => { ready = null; throw e; }));
 
 const newToken = () => crypto.randomBytes(15).toString('base64url');
@@ -249,12 +256,58 @@ const optLabel = (it, val, lang) => {
   return String(val).split(', ').map((s) => { const o = it.opts.find((p) => p.ko === s); return o ? (o[lang] || o.ko) : s; }).join(', ');
 };
 
+/* ── 신청서 맨 위 헤더 이미지 (register_links.header = 파일 이름) ──
+   이미지는 서버와 같이 배포하는 assets/register-headers/에 둔다(로고 폴더처럼). 링크에는 파일 이름만 저장하고,
+   그 폴더에 실제로 있는 jpg·png만 허용 목록으로 쓴다 — 바깥 주소·폴더 밖 경로는 넣을 수도 내보낼 수도 없다.
+   빈 칸이면 예전 그대로(행사명 글자만) — 헤더 없는 링크의 HTML은 바이트까지 같다.
+   휴대폰도 같은 이미지를 폭 100%로 줄여 쓴다(따로 만들지 않는다). */
+const HEADER_DIR = path.join(__dirname, '..', 'assets', 'register-headers');
+const HEADER_NAME = /^[a-z0-9][a-z0-9._-]{0,80}\.(jpe?g|png)$/i;
+let headerCache = null;
+/* 파일 이름 → { w, h } — 폴더를 한 번 읽어 둔다(파일은 배포와 함께만 바뀐다) */
+function headerFiles() {
+  if (headerCache) return headerCache;
+  const m = new Map();
+  let names = [];
+  try { names = fs.readdirSync(HEADER_DIR); } catch (e) { /* 폴더가 배포본에 없다 — 헤더 없이 그린다 */ }
+  names.filter((n) => HEADER_NAME.test(n)).sort().forEach((n) => {
+    try { const d = imageSize(fs.readFileSync(path.join(HEADER_DIR, n))); if (d) m.set(n, d); } catch (e) { /* 못 읽는 파일은 뺀다 */ }
+  });
+  return (headerCache = m);
+}
+/* 그림 크기 — <img width height>로 비율을 적어 두면 불러오는 동안 글자가 덜컥 내려가지 않는다 */
+function imageSize(b) {
+  if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47) return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+  if (b[0] !== 0xff || b[1] !== 0xd8) return null;
+  for (let i = 2; i + 9 < b.length;) {
+    if (b[i] !== 0xff) { i++; continue; }
+    const mk = b[i + 1];
+    if (mk >= 0xc0 && mk <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(mk)) return { w: b.readUInt16BE(i + 7), h: b.readUInt16BE(i + 5) };
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  return null;
+}
+const headerOf = (row) => {
+  const n = String((row && row.header) || '');
+  const d = n && headerFiles().get(n);
+  return d ? { name: n, ...d } : null;
+};
+const HERO_CSS = `
+  .hero { display:block; width:100%; height:auto; border-radius:12px; margin:0 0 16px; background:#0b1020; }`;
+/* base = 이미지 주소 앞부분. /r/ 페이지는 같은 서버라 비우고, 미리 보기(CRM 화면의 iframe)는 서버 주소를 붙인다 */
+const heroImg = (row, base = '') => {
+  const h = headerOf(row);
+  return h ? `<img class="hero" src="${esc(`${base}/r/h/${encodeURIComponent(h.name)}`)}" width="${h.w}" height="${h.h}" alt="${esc(row.event_name || '')}">` : '';
+};
+
 const shape = (r) => ({
   token: r.token, path: `/r/${r.token}`, role: r.role || '', title: r.title || '',
   enabled: r.enabled === 'yes', created_at: r.created_at || '', created_by: r.created_by || '',
   submits: Number(r.submits) || 0, last_at: r.last_at || '',
   /* 받을 항목 — custom: 링크에 저장한 목록이 있나(없으면 기본 칸) */
   items: itemsOf(r), custom: !!parseItems(r.fields),
+  /* 헤더 이미지 파일 이름 — 비면 헤더 없음 */
+  header: r.header || '',
 });
 const subShape = (r) => {
   let data = {};
@@ -274,6 +327,11 @@ async function stage(eventId, role, token, via, v) {
 
 /* ── CRM 쪽 (로그인 필요 — app.js에서 requireAuth) ── */
 const router = express.Router();
+
+/* 헤더 이미지 — 고를 수 있는 파일 목록(서버 폴더에 있는 것만). /:eventId보다 먼저 둔다 — 아니면 «headers»를 행사 id로 읽는다) */
+router.get('/headers', (req, res) => {
+  res.json({ ok: true, headers: [...headerFiles()].map(([name, d]) => ({ name, w: d.w, h: d.h })) });
+});
 
 router.get('/:eventId', async (req, res) => {
   try {
@@ -390,7 +448,21 @@ router.post('/link/:token/preview', async (req, res) => {
     const c = cleanItems(req.body && req.body.fields, row.role, withAnswered(itemsOf(row), ans.keys), ans.keys);
     if (c.error) return res.status(400).json({ ok: false, error: c.error });
     const lang = langOf(req.body && req.body.lang);
-    res.json({ ok: true, html: formPage({ ...row, fields: JSON.stringify(c.items) }, lang) });
+    res.json({ ok: true, html: formPage({ ...row, fields: JSON.stringify(c.items) }, lang, {}, '', `${req.protocol}://${req.get('host')}`) });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+/* 헤더 이미지 설정 — 허용 목록의 파일 이름만. 빈 값이면 없앤다(헤더 없는 예전 화면) */
+router.put('/link/:token/header', async (req, res) => {
+  if (req.user && req.user.isTest) return res.status(403).json({ ok: false, error: '시험 계정은 바꿀 수 없어요' });
+  if (!okToken(req.params.token)) return res.status(400).json({ ok: false, error: '모르는 링크예요' });
+  const name = String((req.body && req.body.header) || '').trim();
+  if (name && !headerFiles().has(name)) return res.status(400).json({ ok: false, error: '고를 수 있는 헤더 이미지가 아니에요' });
+  try {
+    await ensure();
+    const u = await pool.query('UPDATE register_links SET header = $2 WHERE token = $1', [req.params.token, name || null]);
+    if (!u.rowCount) return res.status(404).json({ ok: false, error: '없는 링크예요' });
+    res.json({ ok: true, link: shape((await pool.query('SELECT * FROM register_links WHERE token = $1', [req.params.token])).rows[0]) });
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 
@@ -661,10 +733,11 @@ const L = {
 const langOf = (q) => (q === 'en' ? 'en' : 'ko');
 const period = (a, b) => [a, b].filter(Boolean).filter((x, i, arr) => arr.indexOf(x) === i).join(' ~ ');
 
-function shell(title, body, lang) {
+/* css = 이 페이지에만 더할 규칙(헤더 이미지가 있을 때만) — 없으면 예전과 같은 바이트 */
+function shell(title, body, lang, css = '') {
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
-<title>${esc(title)}</title><style>${PAGE_CSS}</style></head><body><main>${body}</main></body></html>`;
+<title>${esc(title)}</title><style>${PAGE_CSS}${css}</style></head><body><main>${body}</main></body></html>`;
 }
 
 /* 바이어·참가자 링크에만 붙는 칸 — 참가목적(필수)·선호분야·문의사항 */
@@ -701,9 +774,9 @@ function itemField(it, i, lang, vals) {
   return `<label for="${id}">${lab}${req}</label><input id="${id}" name="${name}" maxlength="200" type="text" value="${esc(val)}"${need}>`;
 }
 
-function formPage(row, lang, vals = {}, error = '') {
-  const t = L[lang];
-  const head = `<div class="lang"><a href="?lang=ko" class="${lang === 'ko' ? 'on' : ''}">한국어</a><a href="?lang=en" class="${lang === 'en' ? 'on' : ''}">English</a></div>
+function formPage(row, lang, vals = {}, error = '', base = '') {
+  const t = L[lang], hero = heroImg(row, base);
+  const head = `${hero}<div class="lang"><a href="?lang=ko" class="${lang === 'ko' ? 'on' : ''}">한국어</a><a href="?lang=en" class="${lang === 'en' ? 'on' : ''}">English</a></div>
     <h1>${esc(row.event_name || '')}</h1>
     <div class="meta">${esc(row.title || t.sub)}${period(row.date_start, row.date_end) ? ' · ' + esc(period(row.date_start, row.date_end)) : ''}${row.location ? ' · ' + esc(row.location) : ''}</div>`;
   const items = parseItems(row.fields);
@@ -720,7 +793,7 @@ function formPage(row, lang, vals = {}, error = '') {
       <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
       <label class="consent"><input type="checkbox" name="consent" value="yes" required>${esc(t.consent)}</label>
       <button type="submit">${esc(t.send)}</button>
-    </form></div>`, lang);
+    </form></div>`, lang, hero ? HERO_CSS : '');
 }
 
 /* 접수 완료 — 무엇이 어디로 접수됐는지 보여 준다(나중에 «제대로 냈나» 묻는 일이 줄도록) */
@@ -734,14 +807,15 @@ function donePage(row, v, lang) {
     + (pur ? `<tr><th>${esc(vt.purpose)}</th><td>${esc(pur[lang])}</td></tr>` : '')
     + (prefLab ? `<tr><th>${esc(vt.fields)}</th><td>${esc(prefLab)}</td></tr>` : '')
     + (pick.message ? `<tr><th>${esc(vt.message)}</th><td>${esc(pick.message)}</td></tr>` : '');
-  return shell(t.done, `<div class="card done">
+  const hero = heroImg(row);
+  return shell(t.done, `${hero}<div class="card done">
     <div class="tick" aria-hidden="true">✓</div>
     <h1>${esc(t.done)}</h1>
     <p class="lead">${esc(t.doneLead(row.event_name || ''))}</p>
     <p>${esc(t.doneNext)}</p>
     ${sum ? `<div class="sum"><div class="sum-h">${esc(t.doneSum)}</div><table>${sum}
       <tr><th>${esc(t.doneAt)}</th><td>${esc(kstStamp(Date.now()))} (KST)</td></tr></table></div>` : ''}
-    <p class="close">${esc(t.doneClose)}</p></div>`, lang);
+    <p class="close">${esc(t.doneClose)}</p></div>`, lang, hero ? HERO_CSS : '');
 }
 
 const msgPage = (title, msg, lang) => shell(title, `<div class="card"><h1>${esc(title)}</h1><p style="color:#374151">${esc(msg)}</p></div>`, lang);
@@ -752,6 +826,15 @@ publicRouter.use((req, res, next) => {
   res.set('Cache-Control', 'no-store');
   res.set('X-Robots-Tag', 'noindex, nofollow');
   next();
+});
+
+/* 헤더 이미지 — 허용 목록(폴더에 있는 jpg·png 이름)에 있을 때만 그 파일을 보낸다. 경로를 이어 붙이지 않으니 폴더 밖으로 못 나간다.
+   이미지는 배포와 함께만 바뀌니 하루 캐시(위의 no-store를 덮는다) */
+publicRouter.get('/h/:file', (req, res) => {
+  const name = String(req.params.file || '');
+  if (!headerFiles().has(name)) return res.status(404).type('text').send('not found');
+  res.set('Cache-Control', 'public, max-age=86400');
+  res.sendFile(name, { root: HEADER_DIR, dotfiles: 'deny' });
 });
 
 publicRouter.get('/:token', async (req, res, next) => {
