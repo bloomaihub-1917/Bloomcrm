@@ -924,7 +924,7 @@ export function renderExh(){
 
   const bodyHtml = searchOverride ? searchNote + renderChecklist(list, all)
     /* 요약 = 대시보드. 기업리스트 위에 있던 참가 구성 요약(renderExhSummary)을 여기 맨 위로 옮겼다(안 A) */
-    : exhUi.exhView === 'dash'    ? `<div class="sec">${renderExhSummary(all)}</div>` + renderExhCategories(all) + window.renderDashboard(all)
+    : exhUi.exhView === 'dash'    ? `<div class="sec">${renderExhSummary(all)}</div>` + window.renderDashboard(all)
     : exhUi.exhView === 'booth'   ? window.renderBoothView(list)
     : exhUi.exhView === 'floor'   ? window.renderFloorView(list)
     : exhUi.exhView === 'equip'   ? window.renderEquipView(list)
@@ -1293,32 +1293,24 @@ export function renderExhSummary(all){
               .map(([k, v]) => `<span class="pill ${gradeCls(k)}" style="font-size:var(--fs-9_5)">${escapeHtml(k)} ${v}</span>`).join('')
           }</div>${sub(`일반 ${s.all.length - Object.values(s.grade).reduce((a, b) => a + b, 0)}곳`)}`)
         : ''}
+
+      ${categoryBlock(all, block, sub)}
     </div></div>`;
 }
 
-/* ── 카테고리별 기업 수·부스 수 ──
-   오너 «부스에서 이 기업이 어떤 카테고리인지 확인하고 싶은데, 요약에도 넣고»(2026-12-11).
-   값은 신청서의 참여분야, 없으면 기업DB 섹터(features/exhibition/exh-category.js).
-   부스 수는 위 요약과 같은 boothQty로 센다 — 두 숫자가 어긋나면 어느 쪽도 믿지 않게 된다. */
-function renderExhCategories(all){
-  if(!all.length) return '';
+/* ── 참가 카테고리 — 요약 카드 안의 한 칸(부스 타입·스폰서 등급과 같은 알약 모양) ──
+   오너 «부스에서 이 기업이 어떤 카테고리인지 확인하고 싶은데, 요약에도 넣고»(2026-12-11),
+   «따로 떨어져 보이니 다른 항목과 같은 모양으로»(12-11). 값은 신청서 참여분야, 없으면 기업DB 섹터이고
+   이름은 domain/category-groups.js로 묶어 센다(features/exhibition/exh-category.js).
+   알약 숫자 = 기업 수. 부스 수는 위 «부스»와 같은 boothQty로 세어 알약에 마우스를 올리면 보인다. */
+function categoryBlock(all, block, sub){
   const c = categorySummary(all, boothQty);
-  const numTd = (v, b) => `<td style="text-align:right;font-variant-numeric:tabular-nums${b ? ';font-weight:700' : ''}">${v}</td>`;
-  const max = Math.max(1, ...c.rows.map(r => r.co));
-  const bar = (v) => `<div style="height:4px;border-radius:var(--rd-2);background:var(--a);opacity:.55;margin-top:3px;width:${Math.round(v / max * 100)}%"></div>`;
-  const rows = c.rows.map(r => `<tr style="cursor:default">
-      <td style="white-space:normal">${escapeHtml(r.name)}${bar(r.co)}</td>${numTd(r.co, true)}${numTd(r.booth)}</tr>`).join('')
-    + (c.src.none ? `<tr style="cursor:default" title="신청서에도 기업DB에도 분야가 없어요 — 기업DB에서 섹터를 붙이면 여기서 빠집니다">
-      <td style="color:var(--am)">카테고리 없음</td>${numTd(`<span style="color:var(--am)">${c.src.none}</span>`, true)}${numTd(c.src.noneBooth)}</tr>` : '');
-  return `<div class="sec"><div class="uc">
-    <div class="uc-ttl">참가 카테고리 <span style="font-weight:400;font-size:var(--fs-10_5);color:var(--i4)">신청서 ${c.src.app} · 기업DB ${c.src.org}${
-      c.src.none ? ` · <span style="color:var(--am)">없음 ${c.src.none}</span>` : ''}</span></div>
-    ${c.error ? `<div style="font-size:var(--fs-10_5);color:var(--re);margin-bottom:6px">신청서 참여분야를 못 불러와 기업DB 섹터만 보여요 — ${escapeHtml(c.error)}</div>` : ''}
-    <table style="max-width:560px"><thead><tr><th>카테고리</th><th style="text-align:right;width:70px">기업</th><th style="text-align:right;width:70px">부스</th></tr></thead>
-      <tbody>${rows}</tbody></table>
-    <div style="font-size:var(--fs-10);color:var(--i5);margin-top:6px">참가신청서에 고른 참여 분야를 먼저, 없으면 기업DB 섹터로 셉니다${
-      c.multi ? ` · 여러 분야를 고른 ${c.multi}곳은 분야마다 한 번씩 세어 합계가 전체보다 많아요` : ''}</div>
-  </div></div>`;
+  if(!c.rows.length && !c.src.none) return '';
+  const pills = c.rows.map(r => `<span class="pill p-gray" style="font-size:var(--fs-9_5)" title="${escapeHtml(r.name)} — 기업 ${r.co}곳 · 부스 ${r.booth}">${escapeHtml(r.name)} ${r.co}</span>`).join('')
+    + (c.src.none ? `<span class="pill p-amber" style="font-size:var(--fs-9_5)" title="신청서에도 기업DB에도 분야가 없어요 — 기업DB에서 섹터를 붙이면 빠집니다 · 부스 ${c.src.noneBooth}">카테고리 없음 ${c.src.none}</span>` : '');
+  return block('참가 카테고리', `<div style="display:flex;flex-wrap:wrap;gap:3px">${pills}</div>
+    ${sub(`<span title="참가신청서에 고른 참여 분야를 먼저, 없으면 기업DB 섹터로 셉니다${c.multi ? ` — 여러 분야를 고른 ${c.multi}곳은 분야마다 한 번씩 세어 합계가 전체보다 많아요` : ''}">기업 수 기준 · 신청서 ${c.src.app} · 기업DB ${c.src.org}</span>`)}
+    ${c.error ? sub(`<span style="color:var(--re)">신청서 참여분야를 못 불러와 기업DB 섹터만 보여요 — ${escapeHtml(c.error)}</span>`) : ''}`, 3);
 }
 
 function renderChecklist(list, all){

@@ -20,6 +20,7 @@ import { orgIdForName } from '../../domain/orgs.js';
 import { normalizeCompanyKey } from '../../domain/org-names.js';
 import { loadExhCategories } from '../../api/share-register.js';
 import { escapeHtml } from '../../utils.js';
+import { groupCategories, groupCategory, groupKey } from '../../domain/category-groups.js';   // 신청서 이름 → 기업DB 섹터 이름(표시할 때만)
 
 /* 신청서는 «대행사, IT솔루션»처럼 쉼표로 여럿 — «판촉(기념품,굿즈)»처럼 괄호 안 쉼표는 나누지 않는다 */
 const splitApp = (v) => String(v || '').split(/[,，](?![^(]*\))/).map(s => s.trim()).filter(Boolean);
@@ -63,24 +64,29 @@ export function exhCategory(x){
   const o = x.org_id ? getOrgById(x.org_id) : null;
   const fromApp = (x.org_id && app.byOrg.get(x.org_id))
     || [x.company_name, o && o.name_ko, o && o.name_en].map(normalizeCompanyKey).filter(Boolean).map(k => app.byName.get(k)).find(Boolean);
-  if(fromApp) return { list: fromApp, src: 'app' };
+  /* list = 묶인 이름(부스 탭·요약에 보이는 것), raw = 원래 적힌 이름(칸에 마우스를 올리면 보인다) */
+  if(fromApp) return { list: groupCategories(fromApp), raw: fromApp, src: 'app' };
   const fromOrg = o && o.sectors ? parseSectors(o.sectors).map(sectorName).filter(Boolean) : [];
-  return fromOrg.length ? { list: fromOrg, src: 'org' } : { list: [], src: '' };
+  return fromOrg.length ? { list: groupCategories(fromOrg), raw: fromOrg, src: 'org' } : { list: [], raw: [], src: '' };
 }
 
-const ORG_TAG = '<span title="신청서에 참여 분야가 없어 기업DB의 섹터로 대신 보여 줘요" style="font-size:var(--fs-9);color:var(--i5);border:1px solid var(--i7);border-radius:var(--rd-4);padding:0 4px;margin-left:4px;white-space:nowrap">기업DB</span>';
-
-/* 부스 표 칸·카드 줄에 넣는 글자 — 없으면 null(부른 쪽이 «—»를 그린다) */
+/* 부스 표 칸·카드 줄에 넣는 글자 — 없으면 null(부른 쪽이 «—»를 그린다).
+   옆 칸(층·타입·수량)과 같은 글자 모양으로, 기업DB에서 대신 가져온 값만 끝에 흐린 «기업DB»를 붙인다.
+   묶여서 이름이 바뀐 것은 마우스를 올리면 원래 이름이 보인다. */
 export function exhCategoryHtml(x){
   const c = exhCategory(x);
   if(!c.list.length) return null;
-  return `${c.list.map(escapeHtml).join(' · ')}${c.src === 'org' ? ORG_TAG : ''}`;
+  const renamed = c.raw.filter(n => groupCategory(n) !== String(n).trim());
+  const tip = [c.src === 'org' ? '신청서에 참여 분야가 없어 기업DB 섹터로 대신 보여 줘요' : '참가신청서에 고른 참여 분야',
+    renamed.length ? `원래 이름: ${c.raw.join(', ')}` : ''].filter(Boolean).join(' · ');
+  return `<span title="${escapeHtml(tip)}">${c.list.map(escapeHtml).join(' · ')}${
+    c.src === 'org' ? '<span style="color:var(--i5);margin-left:5px;white-space:nowrap">기업DB</span>' : ''}</span>`;
 }
 
-/* 요약 표 — 분야마다 기업 수·부스 수. 여러 분야를 고른 기업은 각 분야에 한 번씩 센다.
-   «LED/LCD디스플레이»(신청서)와 «LED/LCD 디스플레이»(기업DB)처럼 띄어쓰기만 다른 이름은 한 줄로,
-   이름은 기업DB 섹터에 같은 것이 있으면 그 이름을 쓴다. boothQty는 요약의 부스 수 계산 그대로 받는다. */
-const catKey = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
+/* 요약 — 분야마다 기업 수·부스 수. 여러 분야를 고른 기업은 각 분야에 한 번씩 센다.
+   이름은 domain/category-groups.js로 묶은 뒤 세고(«판촉/굿즈»=«판촉(기념품,굿즈)»), 띄어쓰기만 다른 이름도 한 줄로,
+   기업DB 섹터에 같은 것이 있으면 그 이름을 쓴다. boothQty는 요약의 부스 수 계산 그대로 받는다. */
+const catKey = groupKey;
 export function categorySummary(all, boothQty){
   const rows = new Map();   // key → { name, co, booth }
   const src = { app: 0, org: 0, none: 0, noneBooth: 0 };

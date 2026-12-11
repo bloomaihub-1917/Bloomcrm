@@ -108,9 +108,8 @@ function renderBoothView(list){
         ${isSharedBooth(x) ? '<span class="pill p-blue" title="부스 수에서 빠져요">공동 부스</span>' : ''}
       </div>
       ${exhNames(x).en ? `<div style="font-size:var(--fs-11);color:var(--i4);margin:-2px 0 3px">${escapeHtml(exhNames(x).en)}</div>` : ''}
-      ${(() => { const c = exhCategoryHtml(x);
-        return `<div style="font-size:var(--fs-11);color:${c ? 'var(--i2)' : 'var(--i5)'};margin-bottom:3px">${c || '카테고리 없음'}</div>`; })()}
-      <div style="font-size:var(--fs-11);color:var(--i4)">${[x.booth_floor && x.booth_floor + '층', boothTypeText(x.booth_type), x.booth_qty && x.booth_qty + '부스', x.grade].filter(Boolean).map(escapeHtml).join(' · ') || '정보 없음'}</div>
+      <div style="font-size:var(--fs-11);color:var(--i4)">${[...[x.booth_floor && x.booth_floor + '층', boothTypeText(x.booth_type), x.booth_qty && x.booth_qty + '부스', x.grade].filter(Boolean).map(escapeHtml),
+        exhCategoryHtml(x)].filter(Boolean).join(' · ') || '정보 없음'}</div>
       ${x.builder ? `<div style="font-size:var(--fs-11);color:var(--i3);margin-top:3px">🔧 ${escapeHtml(x.builder)}${x.builder_mobile ? ' · ' + escapeHtml(x.builder_mobile) : ''}</div>` : ''}
       ${x.booth_type === SELF_BUILD_TYPE ? (() => {
         const d = boothDesignState(x);
@@ -124,7 +123,7 @@ function renderBoothView(list){
       <th style="min-width:44px;text-align:right">신청순</th>
       <th style="min-width:64px">부스</th>
       <th style="min-width:150px">기업</th>
-      <th style="min-width:130px" title="참가신청서에 기업이 고른 참여 분야 — 없으면 기업DB 섹터(«기업DB» 표시)">카테고리</th>
+      <th style="min-width:130px" title="참가신청서에 기업이 고른 참여 분야(기업DB 섹터 이름으로 묶어 보여 줌) — 없으면 기업DB 섹터(«기업DB» 표시)">카테고리</th>
       <th class="exh-memo-td exh-memo-sm" title="진행 탭 «기타 › 메모» — 전체는 마우스를 올리면 보여요">메모</th>
       ${useFloor ? '<th style="min-width:46px">층</th>' : ''}
       <th style="min-width:130px">타입</th>
@@ -159,7 +158,7 @@ function renderBoothView(list){
             `<td style="min-width:150px;padding-left:22px;position:relative" title="${escapeHtml(exhNames(h).ko)} 예하">
               <span style="position:absolute;left:8px;color:var(--i5);font-size:var(--fs-11)">↳</span>`);
         })()}
-        <td style="font-size:var(--fs-11);color:var(--i2);max-width:200px">${exhCategoryHtml(x)
+        <td style="font-size:var(--fs-11_5);color:var(--i3);max-width:200px;white-space:normal">${exhCategoryHtml(x)
           || '<span style="color:var(--i6)" title="신청서에도 기업DB에도 분야가 없어요">—</span>'}</td>
         ${exhMemoCell(x, 'exh-memo-sm')}
         ${useFloor ? `<td style="font-size:var(--fs-11_5);color:var(--i3)">${x.booth_floor ? escapeHtml(x.booth_floor) + '층' : '<span style="color:var(--i6)">—</span>'}</td>` : ''}
