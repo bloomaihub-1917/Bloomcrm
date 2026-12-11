@@ -11,7 +11,7 @@ import { EXH_APPS, EXH_ITEMS, appsFor, currentUser, exhEvent, getExhibitorById, 
 import { escAttr, escapeHtml, td } from '../../utils.js';
 import { CANCELLED, boothQtyInfo, currencyOf, eventUsesFloor, fmtMoney, invoiceGap, isBillable, money, needsReissue } from './exh-calc.js';
 import { exhDrUi } from './exh-drawer-ui.js';
-import { isBoothRecord } from './exh-booth-price.js';
+import { BOOTH_LOCK_MSG, isBoothLine, isBoothRecord } from './exh-booth-price.js';
 import { discountOf } from './exh-discount.js';
 import { builderBlock, dateRow, deleteExhApp, flagRow, grades, localId, saveExhApp, sct, syncTag, textRow } from '../../modules/exh-drawer.js';
 import { boothDesignBlock, catalogDatalist, catalogPickMissing, itemListId, pickCatalogItem } from './exh-dr-booth.js';
@@ -115,6 +115,8 @@ export async function addExhApp(exhId, preset = {}){
    접수를 여는 데 실패하면 넣지 않는다: 회차 없이 들어간 품목은 나중에 어디서
    왔는지 알 수 없다. */
 const ITEM_FIELDS = ['cat', 'nm', 'qty', 'up', 'amt', 'cur'];
+/* 접수에서 넣을 수 있는 분류 — 비품 하나(exh-dr-actions addExhItem도 이것만 받는다) */
+export const ITEM_CAT_OPEN = 'equip';
 export async function addItemHere(exhId){
   if(!openAppFor(exhId)){
     const keep = {};
@@ -201,6 +203,7 @@ const voidMemo = {};
 export async function voidExhItem(id){
   const i = EXH_ITEMS.find(r => r.id === id);
   if(!i) return;
+  if(isBoothLine(i)){ alert(BOOTH_LOCK_MSG); return; }
   if(isVoided(i)){
     if(!await window.setItemField(id, 'voided_at', '')) return;   // 못 되살렸으면(잠금·실패) 배지도 그대로
     if(i.change_kind === '취소'){
@@ -269,16 +272,16 @@ function appItemRows(a, x, live){
         <span class="pill ${cls}" style="font-size:var(--fs-9);min-width:34px;text-align:center">${lbl}</span>
         <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap${
           dead ? ';text-decoration:line-through' : ''}" title="${escapeHtml(i.name || '')}">${sg} ${escapeHtml(i.name || '')}${recordMark(i)}</span>
-        ${live ? `<input class="fi" style="width:52px;font-size:var(--fs-11);padding:3px 5px" value="${escapeHtml(i.qty || '')}"
+        ${live && !isBoothLine(i) ? `<input class="fi" style="width:52px;font-size:var(--fs-11);padding:3px 5px" value="${escapeHtml(i.qty || '')}"
             placeholder="수량" onchange="setItemFieldDirect('${escAttr(i.id)}','qty',this.value)">
           ${isBoothRecord(i) ? `<span style="width:86px;font-size:var(--fs-11);color:var(--i5);text-align:right">청구 안 함</span>`
           : `<input class="fi" style="width:86px;font-size:var(--fs-11);padding:3px 5px;text-align:right" value="${escapeHtml(i.amount || '')}"
             placeholder="금액" onchange="setItemFieldDirect('${escAttr(i.id)}','amount',this.value)">`}
           <button class="btn bs" style="font-size:var(--fs-10_5);padding:2px 7px" onclick="voidExhItem('${escAttr(i.id)}')"
             title="${dead ? '취소를 되돌립니다' : '지우지 않고 내립니다 — 이력은 남아요'}">${dead ? '되돌리기' : '취소'}</button>`
-        : `<span style="color:var(--i4)">${escapeHtml(i.qty || '')}${i.qty && i.amount ? ' · ' : ''}${
-            i.amount ? escapeHtml(money(i.amount)) : ''}</span>`}
-        ${dead ? `<button class="btn bs" style="font-size:var(--fs-10_5);padding:2px 7px;color:var(--re)" onclick="if(confirm('취소된 줄을 완전히 지울까요? 이력에서도 사라져요.')) delExhItem('${escAttr(i.id)}')"
+        : `<span style="color:var(--i4)"${isBoothLine(i) ? ` title="${escapeHtml(BOOTH_LOCK_MSG)}"` : ''}>${escapeHtml(i.qty || '')}${i.qty && i.amount ? ' · ' : ''}${
+            isBoothRecord(i) ? '청구 안 함' : i.amount ? escapeHtml(money(i.amount)) : ''}${live && isBoothLine(i) ? ' · 진행 탭에서' : ''}</span>`}
+        ${dead && !isBoothLine(i) ? `<button class="btn bs" style="font-size:var(--fs-10_5);padding:2px 7px;color:var(--re)" onclick="if(confirm('취소된 줄을 완전히 지울까요? 이력에서도 사라져요.')) delExhItem('${escAttr(i.id)}')"
             title="취소된 줄을 완전히 지웁니다 — 이력에서도 사라져요">삭제</button>` : ''}
       </div>`; }).join('')}
   </div>`;
@@ -313,8 +316,9 @@ function appFinalRows(x){
       <span style="color:var(--i4)">${escapeHtml(i.qty || '')}</span>
       <span style="min-width:76px;text-align:right${isBoothRecord(i) ? ';color:var(--i5)' : ''}">${
         isBoothRecord(i) ? '청구 안 함' : i.amount ? escapeHtml(money(i.amount)) : '-'}</span>
-      ${open ? `<button class="btn bs" style="font-size:var(--fs-10_5);padding:2px 7px" onclick="voidExhItem('${escAttr(i.id)}')"
-        title="${escapeHtml(open.seq + '차 접수에 취소로 기록됩니다')}">취소</button>` : ''}
+      ${open && !isBoothLine(i) ? `<button class="btn bs" style="font-size:var(--fs-10_5);padding:2px 7px" onclick="voidExhItem('${escAttr(i.id)}')"
+        title="${escapeHtml(open.seq + '차 접수에 취소로 기록됩니다')}">취소</button>`
+        : open ? `<span style="font-size:var(--fs-10_5);color:var(--i5)" title="${escapeHtml(BOOTH_LOCK_MSG)}">진행 탭에서</span>` : ''}
     </div>`).join('')}
     ${!open ? `<div style="font-size:var(--fs-10_5);color:var(--i4);margin-top:4px">빼려면 접수를 하나 열어야 해요 — 몇 차에서 뺐는지가 남아야 하니까요.</div>` : ''}
   </div>`;
@@ -349,12 +353,12 @@ function appsSection(x){
      분류(부스/비품/그래픽/기타)가 나오고, 분류를 고르면 그 분류의 품목 줄이 열린다.
      품목은 늘 열린 접수 건에 들어가므로, 열린 건이 없으면 분류도 보이지 않는다. */
   const xid = escAttr(x.id);
-  /* 부스는 여기서 넣지 않는다 — 부스 타입·수·금액은 진행 탭 › 부스 배정 한 곳(2026-12-11 오너
-     «같은 일을 두 곳에서 하는 기능이 없게»). 예전에 넣은 접수 부스 줄은 그대로 «기록»으로 보인다. */
-  const cats = window.itemCats().filter(({ code }) => code !== 'booth');
-  const cur = open && cats.some(c => c.code === exhDrUi.lastItemCat) ? exhDrUi.lastItemCat : '';
+  /* 접수로 넣는 것은 비품만(2026-12-11 오너 «같은 일을 두 곳에서 하는 기능이 없게»).
+     부스 타입·수·금액은 진행 탭 › 부스 배정 한 곳. 예전에 넣은 부스·그래픽·기타 줄은 지우지 않고 그대로 보인다. */
+  const cats = window.itemCats().filter(({ code }) => code === ITEM_CAT_OPEN);
+  const cur = open ? ITEM_CAT_OPEN : '';
   const picker = !open ? '' : `
-    <div style="font-size:var(--fs-11);color:var(--a);margin:10px 0 6px">이 접수에 넣을 품목 — 분류를 고르세요</div>
+    <div style="font-size:var(--fs-11);color:var(--a);margin:10px 0 6px">이 접수에 넣을 품목 — 비품만 넣어요</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap" id="it-cats-${xid}">
       ${cats.map(({ code: k, label: l }) => `<button class="btn bs${cur === k ? ' bp' : ''}" data-cat="${escapeHtml(k)}"
         onclick="pickItemCat('${xid}','${escAttr(k)}')">${escapeHtml(l)}</button>`).join('')}
@@ -374,7 +378,7 @@ function appsSection(x){
       <button class="btn bp bs" style="flex:0 0 auto" onclick="addItemHere('${xid}')">추가</button>
     </div>
     <div style="font-size:var(--fs-10_5);color:var(--i4);margin-top:4px">
-      부스 타입·수·금액은 <b>진행 탭 › 부스 배정</b>에서 바꿔요 — 신청서에서 부스가 바뀌었으면 거기서 고치세요.</div>`;
+      접수에서는 <b>비품</b>만 넣어요. 부스 타입·수·금액은 <b>진행 탭 › 부스 배정</b>에서 바꿔요 — 신청서에서 부스가 바뀌었으면 거기서 고치세요.</div>`;
   const rows = list.map(a => {
     const live = !String(a.handled_at || '').trim();
     const diff = live ? appDiffLines(a.id, x.id) : [];

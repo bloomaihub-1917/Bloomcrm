@@ -476,6 +476,7 @@ async function assign(exhId, no){
   /* 여러 부스는 «시작-끝»으로 적는다 — 붙은 칸을 누르면 늘리고, 부스 수가 정해진 기업은 처음부터 그만큼 */
   if(n !== null && old && ['single', 'range'].includes(op.kind) && (n === op.last + 1 || n === op.first - 1)
      && confirm(`${exhNames(x).ko}의 부스를 ${old} → ${Math.min(n, op.first)}-${Math.max(n, op.last)}(으)로 늘릴까요?
+부스 수는 진행 탭 값(${String(x.booth_qty || '—')}) 그대로예요 — 바꾸려면 진행 탭 › 부스 배정에서.
 (취소하면 ${no} 한 칸으로 바꿀지 묻습니다)`)){
     const a = Math.min(n, op.first), b = Math.max(n, op.last);
     newNo = `${a}-${b}`; qty = b - a + 1;
@@ -491,9 +492,11 @@ async function assign(exhId, no){
   const taken = exhOfBooth(no, activeExhibitors(exhEvent)).filter(e => e.id !== exhId);
   if(taken.length && !confirm(`부스 ${no}에는 이미 ${taken.map(e => exhNames(e).ko).join(', ')}이(가) 있어요. 같이 쓰는 부스로 넣을까요?`)) return redraw();
   fp.sel = curPlan().booths.findIndex(b => b.no === no);
-  const patch = { booth_no: newNo };
-  if(qty > 1 || /-/.test(old)) patch.booth_qty = String(qty);   // 번호와 부스 수가 어긋나면 청구액이 틀어진다
-  await patchExh(exhId, patch, '배치도 배정');
+  /* 배치도는 자리(번호)만 정한다. 부스 수·금액은 진행 탭 › 부스 배정 한 곳(오너 12-11) —
+     예전에는 여러 칸을 잡으면 booth_qty를 칸 수로 바꿔 청구액까지 따라 바뀌었다. 칸 수와 부스 수가 다르면 알려만 준다. */
+  const want = Math.max(1, parseInt(String(x.booth_qty || '').replace(/[^0-9]/g, ''), 10) || 1);
+  await patchExh(exhId, { booth_no: newNo }, '배치도 배정');
+  if(qty !== want) alert(`${exhNames(x).ko}: 배치도 ${qty}칸 / 진행 탭 부스 수 ${want} — 부스 수(청구)는 진행 탭 › 부스 배정에서 맞춰 주세요.`);
 }
 /* 진행현황 «부스 배정 확정»과 같은 칸을 켜고 끈다 — 켤 때 오늘 날짜를 함께 찍는다(toggleExhFlag와 같은 규칙) */
 function fpConfirm(exhId, on){

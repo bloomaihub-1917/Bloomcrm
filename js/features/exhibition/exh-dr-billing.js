@@ -6,14 +6,14 @@
 ═══════════════════════════════════════════════════════════════ */
 
 import { boothTypes, isBoothGiven, progressBar, refreshExhViews } from '../../modules/exh-tab.js';
-import { catalogFor, catalogItem, codeLabel, codeList, exhEvent, invoicesFor, isVoided, itemsFor, openAppFor, paymentsFor, taxInvoicesFor } from '../../state.js';
+import { EXH_ITEMS, catalogFor, catalogItem, codeLabel, codeList, exhEvent, invoicesFor, isVoided, itemsFor, openAppFor, paymentsFor, taxInvoicesFor } from '../../state.js';
 import { escAttr, escapeHtml, td } from '../../utils.js';
 import { CANCELLED, billedAmount, boothQtyInfo, lineBillQty, currencyOf, daysSince, eventDeadlines, fmtMoney, invoiceGap, isBillable, isPendingRefund, mixedCurrency, money, needsReissue, paidBreakdown, refundDue, settleState, taxNeed } from './exh-calc.js';
 import { exhDrUi } from './exh-drawer-ui.js';
 import { sct, switchExhDT, taxStageBar } from '../../modules/exh-drawer.js';
 import { ackExhAlert, ackedNote, appMark, appSeqLabel, gapAckToken, reissueAckToken, voidExhItem } from './exh-dr-progress.js';
 import { discountBlock, discountOf, listPriceOf } from './exh-discount.js';
-import { PRICE_ORIGIN, VAT_RATE, hasVat, isBoothRecord } from './exh-booth-price.js';
+import { BOOTH_LOCK_MSG, PRICE_ORIGIN, VAT_RATE, hasVat, isBoothLine, isBoothRecord } from './exh-booth-price.js';
 
 /* 부스 단가에서 자동으로 넣은 줄 — 단가표(VAT 별도)에 ×1.1을 한 VAT 포함 금액이다. 원화만.
    직접 넣은 줄은 VAT를 따로 따지지 않으니(적은 금액 그대로) 표시하지 않는다. */
@@ -43,6 +43,7 @@ const vatRow = (i) => !isVatLine(i) ? '' : `
 export function openTaxAnyway(id){ exhDrUi.taxOpenFor = id; refreshExhViews(); }
 
 export function editItemRow(id){
+  if(isBoothLine(EXH_ITEMS.find(r => r.id === id))){ alert(BOOTH_LOCK_MSG); return; }
   exhDrUi.editingItem = exhDrUi.editingItem === id ? null : id;
   refreshExhViews();
 }
@@ -467,7 +468,7 @@ function dBilling(x){
              그래도 고쳐야 할 때가 있다. 기업이 엑스렌탈과 직접 주고받아 바뀌는
              경우다. 그건 신청서를 안 거치니 여기서 고치는 게 맞다. 대신 연필을
              한 번 눌러야 열리고, 고친 것은 기록에 남는다. */
-          const open = exhDrUi.editingItem === i.id;
+          const open = exhDrUi.editingItem === i.id && !isBoothLine(i);
           return `
         <div class="bl-row bl-item" style="padding:6px 8px;background:var(--i9);border-radius:6px${
           open ? ';outline:2px solid var(--a);outline-offset:-2px' : ''}">
@@ -500,6 +501,8 @@ function dBilling(x){
             <button class="btn bs bl-mini" onclick="voidExhItem('${escAttr(i.id)}')"
               title="${isVoided(i) ? '취소를 되돌립니다' : '취소 처리 — 지우지 않고 내려서 이력이 남아요'}">${isVoided(i) ? '↩' : '⊘'}</button>
             <button class="btn bs bl-mini" onclick="delExhItem('${escAttr(i.id)}')" title="완전히 삭제 — 잘못 넣은 줄에만 쓰세요">✕</button>`
+            : isBoothLine(i) ? `<button class="btn bs bl-mini" disabled style="opacity:.4;cursor:not-allowed"
+                 title="${escapeHtml(BOOTH_LOCK_MSG)}">✎</button>`
             : `<button class="btn bs bl-mini" onclick="editItemRow('${escAttr(i.id)}')"
                  title="정산에서 직접 고칩니다 — 신청서를 거치지 않은 변경이라 기록에 남아요">✎</button>
                <span></span>`}

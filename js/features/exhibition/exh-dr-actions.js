@@ -16,10 +16,10 @@ import { EXH_CONTACTS, EXH_INVOICES, EXH_ITEMS, EXH_LOGS, EXH_PAYMENTS, EXH_TAX,
 import { escAttr, escapeHtml, nowStamp, td } from '../../utils.js';
 import { CANCELLED, TAX_STAGES, currencyOf, fmtMoney, isBillable, settleState, stageOf, taxNeed } from './exh-calc.js';
 import { exhDrUi } from './exh-drawer-ui.js';
-import { isBoothRecord } from './exh-booth-price.js';
+import { BOOTH_LOCK_MSG, isBoothLine, isBoothRecord } from './exh-booth-price.js';
 import { closeExhDr, deleteExhContact, deleteExhInvoice, deleteExhItem, deleteExhLog, deleteExhPayment, deleteExhTax, localId, openExhDr, openOrgFromExh, orgForField, renderExhDr, saveExhContact, saveExhInvoice, saveExhItem, saveExhLog, saveExhPayment, saveExhTax, saveFailed, setBuilderOrg, switchExhDT, syncNorm } from '../../modules/exh-drawer.js';
 import { addBoothDesignFeedback, assignExhContact, catalogPickMissing, closeNewContact, hideMailCand, mailCandAsBuilder, needsCatalog, openExhPerson, openNewContact, pickCatalogItem, promoteExhContact, setBoothDesignResult, unassignExhContact } from './exh-dr-booth.js';
-import { ackExhAlert, addExhApp, addItemHere, closeExhApp, delExhApp, drawIntroMeter, reopenExhApp, setAppField, unackExhAlert, voidExhItem } from './exh-dr-progress.js';
+import { ITEM_CAT_OPEN, ackExhAlert, addExhApp, addItemHere, closeExhApp, delExhApp, drawIntroMeter, reopenExhApp, setAppField, unackExhAlert, voidExhItem } from './exh-dr-progress.js';
 import { editItemRow, openTaxAnyway, pickItemCat, rememberItemCat, rememberItemCur, swapItemList, toggleItemGroup } from './exh-dr-billing.js';
 
 /* ══════════════════════════════════════════
@@ -195,8 +195,13 @@ export async function addExhItem(exhId){
   if(!name){ alert('항목명을 입력해주세요.'); return; }
 
   const category = val(`it-cat-${exhId}`) || 'etc';
-  /* 부스는 진행 탭 › 부스 배정 한 곳에서만 — 여기로 부스 줄을 넣으면 같은 부스가 두 자리에 생긴다 */
-  if(category === 'booth'){ alert('부스 타입·수·금액은 진행 탭 › 부스 배정에서 바꿔요.'); return; }
+  /* 접수로는 비품만 넣는다(오너 12-11). 부스는 진행 탭 › 부스 배정 한 곳 — 여기로 부스 줄을 넣으면
+     같은 부스가 두 자리에 생긴다. 품목표에서 그래픽 품목을 고르면 분류가 그래픽으로 바뀌므로 여기서 막는다. */
+  if(category !== ITEM_CAT_OPEN){
+    alert(category === 'booth' ? '부스 타입·수·금액은 진행 탭 › 부스 배정에서 바꿔요.'
+      : '접수에서는 비품만 넣어요 — 품목표에서 비품을 골라 주세요.');
+    return;
+  }
   const currency = val(`it-cur-${exhId}`) || currencyOf(exhId);
   exhDrUi.lastItemCat = category;   // 다음 줄도 같은 분류일 가능성이 높다
   if(catalogPickMissing(exhId)) return;
@@ -219,7 +224,10 @@ export async function addExhItem(exhId){
   const nmEl = document.getElementById(`it-nm-${exhId}`);
   if(nmEl) delete nmEl.dataset.catalogId;
 }
-export const delExhItem = (id) => removeRow(EXH_ITEMS, id, deleteExhItem, '금액 항목', 'exhibitor_items');
+export function delExhItem(id){
+  if(isBoothLine(EXH_ITEMS.find(r => r.id === id))){ alert(BOOTH_LOCK_MSG); return; }
+  return removeRow(EXH_ITEMS, id, deleteExhItem, '금액 항목', 'exhibitor_items');
+}
 
 /* 신청서에 적은 추가 비품 내역을 금액 항목으로 옮겨 담는다 —
    적어둔 걸 다시 타이핑하지 않게 하려는 연결고리. */
@@ -310,6 +318,7 @@ const TRACKED = ['qty', 'amount', 'unit_price'];
 export async function setItemFieldDirect(id, field, value){
   const i = EXH_ITEMS.find(r => r.id === id);
   if(!i) return;
+  if(isBoothLine(i)){ alert(BOOTH_LOCK_MSG); refreshExhViews(); return; }
   const was = String(i[field] ?? '');
   if(was === String(value ?? '')) return;
   const x = getExhibitorById(i.exhibitor_id);

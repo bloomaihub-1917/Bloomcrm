@@ -11,7 +11,7 @@ import { exhUi } from './exh-ui.js';
 import { eventUsesFloor } from './exh-calc.js';
 import { exhMemoCell, exhMemoLine } from './exh-memo.js';   // 참가사 메모(진행 탭 «기타 › 메모»)
 import { exhCategoryHtml } from './exh-category.js';   // 참가 카테고리 — 신청서 참여분야, 없으면 기업DB 섹터
-import { NO_BOOTH_LABEL, NO_BOOTH_TYPE, SELF_BUILD_TYPE, applyCell, boothDesignState, boothSortKey, boothTypeOptions, boothTypeText, boothTypes, coCell, countBy, emptyView, exhNames, gradeCls, groupByHost, hostOf, isNoBooth, isSharedBooth, parseBooth, setBoothTypeFil, setExhField, toggleExhFlag, toggleSharedBooth, viewShell } from '../../modules/exh-tab.js';
+import { NO_BOOTH_LABEL, NO_BOOTH_TYPE, SELF_BUILD_TYPE, applyCell, boothDesignState, boothSortKey, boothTypeText, boothTypes, coCell, countBy, emptyView, exhNames, gradeCls, groupByHost, hostOf, isNoBooth, isSharedBooth, parseBooth, setBoothTypeFil, toggleExhFlag, toggleSharedBooth, viewShell } from '../../modules/exh-tab.js';
 
 function renderBoothView(list){
   if(!list.length){ exhUi.boothShown = { rows: [], dupBooth: new Set(), typeFil: exhUi.boothTypeFil }; return emptyView('표시할 기업이 없어요'); }
@@ -163,8 +163,8 @@ function renderBoothView(list){
           || '<span style="color:var(--i6)" title="신청서에도 기업DB에도 분야가 없어요">—</span>'}</td>
         ${exhMemoCell(x, 'exh-memo-sm')}
         ${useFloor ? `<td style="font-size:var(--fs-11_5);color:var(--i3)">${x.booth_floor ? escapeHtml(x.booth_floor) + '층' : '<span style="color:var(--i6)">—</span>'}</td>` : ''}
-        <td><select class="fi" style="width:126px;padding:3px 4px;font-size:var(--fs-11)" onclick="event.stopPropagation()"
-          onchange="setExhField('${escAttr(x.id)}','booth_type',this.value,'부스 타입')">${boothTypeOptions(x.booth_type)}</select></td>
+        <td style="font-size:var(--fs-11_5);color:var(--i2)" title="부스 타입·수는 상세 › 진행 탭 › 부스 배정에서 바꿔요">${
+          x.booth_type ? escapeHtml(boothTypeText(x.booth_type)) : '<span style="color:var(--i6)">—</span>'}</td>
         <td style="font-size:var(--fs-11_5);color:var(--i3);text-align:center">${x.booth_qty ? escapeHtml(x.booth_qty) : '<span style="color:var(--i6)">—</span>'}</td>
         <td>${x.grade ? `<span class="pill ${gradeCls(x.grade)}">${escapeHtml(x.grade)}</span>` : '<span style="color:var(--i6)">—</span>'}</td>
         <td style="text-align:center">

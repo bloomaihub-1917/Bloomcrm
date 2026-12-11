@@ -102,6 +102,11 @@ const boothQtyOf = (x) => (isSharedBooth(x) || isBookOnly(x) || isNoBooth(x) ? 0
 export const BOOTH_RECORD_ORIGIN = 'booth_app';
 export const isBoothRecord = (i) => i.origin === BOOTH_RECORD_ORIGIN;
 
+/* 부스 줄은 화면에서 손으로 고치지 않는다 — 수량·금액·취소·삭제 모두(오너 12-11 «진행 탭만 남김»).
+   자동 줄은 syncBoothPrice가, 옛 접수 줄은 기록으로 남는다. 정산 ✎·신청항목 카드·지우기가 같은 답을 본다. */
+export const isBoothLine = (i) => (i?.category || '') === 'booth';
+export const BOOTH_LOCK_MSG = '부스 줄은 여기서 고치지 않아요 — 부스 타입·수·청구 부스 수는 진행 탭 › 부스 배정에서 바꾸면 금액이 따라가요.';
+
 /* 직접 넣은 부스 «금액» 줄 — 이런 줄이 있으면 자동 줄을 두지 않는다(이중 청구 방지).
    금액이 빈 줄은 금액 줄이 아니다: 빈 줄 때문에 자동 줄이 걷히면 부스 금액이 0이 된다. */
 const isManualBooth = (i) => i.category === 'booth' && i.origin !== PRICE_ORIGIN && !isBoothRecord(i)
@@ -206,7 +211,7 @@ export function boothPriceBlock(x){
   const opt = (v, l) => `<option value="${v}"${(x.price_tier || '') === v ? ' selected' : ''}>${l}</option>`;
   const autoL = `자동 (${tierLabel(tierOf({ ...x, price_tier: '' }).tier)})`;
   const note = p.state === 'ok' ? `부스 금액 ${p.cur} ${p.vat ? `${p.base.toLocaleString()}(VAT 별도) → ${p.unit.toLocaleString()}(VAT 포함)` : `${p.unit.toLocaleString()}(VAT 없음)`} × ${p.billedQty}${p.billedQty !== p.qty ? `(청구 부스 수, 실제 ${p.qty})` : ''} = <b>${p.amount.toLocaleString()}</b> — 금액 탭에 자동으로 들어가요`
-    : p.state === 'manual' ? '직접 넣은 부스 금액 줄이 있어 자동으로 넣지 않아요 — 단가대로 하려면 그 줄을 지우세요'
+    : p.state === 'manual' ? '직접 넣은 부스 금액 줄(옛 방식)이 있어 자동 금액을 넣지 않아요 — 진행 탭 값으로 옮기는 정리가 필요해요(관리자)'
     : p.state === 'noprice' ? `«${escapeHtml(p.label)}» ${tierLabel(p.tier)} ${p.cur} 단가가 비어 있어요 — 행사 › 부스에서 적으세요`
     : '부스 타입을 고르면 단가대로 금액이 들어가요';
   return `<div class="fg"><label class="fl">단가 구간</label>
@@ -220,8 +225,9 @@ export function boothPriceBlock(x){
 }
 
 /* 청구 부스 수 저장 — 칸을 고치면 단가대로 넣는 금액 줄이 따라간다(patchExh → syncBoothPrice).
-   직접 넣은 부스 금액 줄이 있으면 자동 줄이 없으니, 그 줄(들)의 금액을 청구 수 × 단가로 맞춘다
-   (줄마다 수량 한도까지 앞에서부터 채우고 남는 몫은 마지막 줄에). 빈 값이면 줄 금액은 그대로 둔다. */
+   예전에는 자동 줄 없이 직접 넣은 부스 금액 줄이 있으면 그 줄 금액을 여기서 따로 «청구 수 × 단가»로
+   다시 계산했다 — 부스 금액을 정하는 두 번째 계산이라 걷어냈다(오너 12-11 «진행 탭만 남김»).
+   직접 줄(옛 방식)이 남은 기업은 금액이 따라가지 않으니 그렇다고 알려만 준다. */
 export async function setBilledBoothQty(exhId, raw){
   const x = getExhibitorById(exhId);
   if(!x) return;
@@ -235,36 +241,8 @@ export async function setBilledBoothQty(exhId, raw){
   const v = t === '' ? '' : String(Number(t));
   if(v === String(x.billed_booth_qty ?? '')) return;
   await patchExh(exhId, { billed_booth_qty: v }, '청구 부스 수');
-  if(v === '') return;
-  const lines = itemsFor(exhId).filter(i => isManualBooth(i) && Number(i.unit_price) > 0);
-  if(!lines.length || boothPriceFor(getExhibitorById(exhId)).state !== 'manual') return;
-
-  /* 줄마다 수량 한도까지 앞에서부터 채우고, 남는 몫은 마지막 줄에(그 줄 금액이 수량×단가를 넘을 수 있다 —
-     줄·인보이스는 금액÷단가를 청구 수로 읽으니 그대로 맞는다). 한 번에 저장하고 하나라도 실패하면 모두 되돌린다.
-     신청서 변경 표시(이전 금액·접수 회차)는 남기지 않는다 — 청구 부스 수 기록 하나만 남긴다. */
-  let left = Number(v);
-  const plan = lines.map((i, k) => {
-    const take = k === lines.length - 1 ? left : Math.min(Number(i.qty) || 0, left);
-    left -= take;
-    return { i, amount: String(take * Number(i.unit_price)) };
-  }).filter(p => String(p.i.amount ?? '') !== p.amount);
-  const done = [];
-  for(const { i, amount } of plan){
-    const prev = i.amount;
-    i.amount = amount;
-    if((await saveExhItem(i)).ok){ done.push({ i, prev }); continue; }
-    i.amount = prev;
-    for(const d of done){ d.i.amount = d.prev; await saveExhItem(d.i); }
-    alert('부스 금액 줄 저장에 실패해 모두 되돌렸어요. 다시 시도해 주세요.');
-    refreshExhViews();
-    return;
-  }
-  if(done.length){
-    trackAction('edit', '청구 부스 수', x.company_name || '',
-      `<b>${escapeHtml(x.company_name || '')}</b> 청구 부스 수 ${escapeHtml(v)} — 부스 금액 줄 ${done.length}개를 청구 수 × 단가로 맞췄어요`,
-      { kind: 'exhibitor', id: exhId, tab: 'billing' });
-    refreshExhViews();
-  }
+  if(boothPriceFor(getExhibitorById(exhId)).state === 'manual')
+    alert('이 기업은 직접 넣은 부스 금액 줄(옛 방식)이 있어 금액이 자동으로 따라가지 않아요. 그 줄을 진행 탭 값으로 옮기는 정리가 필요해요 — 관리자에게 알려 주세요.');
 }
 
 Object.assign(window, { syncBoothPrice, applyBoothPricesToEvent, boothPriceBlock, setBilledBoothQty });

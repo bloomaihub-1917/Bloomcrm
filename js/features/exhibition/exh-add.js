@@ -352,8 +352,9 @@ export async function confirmExhImport(){
 
 
 /* 참가 확정하면 전시 진행관리에 바로 — 행사 DB·등록 링크에서 «전시참가기업»을 확정하면
-   그 기업을 진행관리에 넣는다(이미 있는 기업은 건너뜀). 신청서의 부스형태·부스수는
-   참가 기록 메모(«부스형태: …» 줄)에서 읽어 같이 넣는다. 실패해도 확정은 그대로 둔다 —
+   그 기업을 진행관리에 넣는다(이미 있는 기업은 건너뜀). 부스 타입·수는 채우지 않는다 —
+   진행 탭 › 부스 배정 한 곳에서 정한다(오너 12-11). 신청서의 부스형태·부스수는 참가 기록 메모에
+   그대로 남아 있어 진행 탭에서 보고 적으면 된다. 실패해도 확정은 그대로 둔다 —
    «참가기업 불러오기»로 언제든 다시 넣을 수 있다. */
 export async function autoAddExhibitorsFor(evKey, contactIds){
   try{
@@ -366,7 +367,6 @@ export async function autoAddExhibitorsFor(evKey, contactIds){
     const have = exhibitorsForEvent(evKey);
     const haveKey = new Set(have.map(x => x.company_key));
     const haveOrg = new Set(have.map(x => String(x.org_id || '')).filter(Boolean));
-    const line = (note, k) => ((String(note || '').match(new RegExp('^' + k + ':\\s*(.+)$', 'm')) || [])[1] || '').trim();
     const rows = new Map();
     parts.forEach(p => {
       const c = contacts.find(x => String(x.id) === String(p.contactId));
@@ -377,9 +377,8 @@ export async function autoAddExhibitorsFor(evKey, contactIds){
       const name = (org && (org.name_ko || org.name_en)) || raw;
       const key = normalizeCompanyKey(name);
       if(haveKey.has(key) || (orgId && haveOrg.has(orgId)) || rows.has(key)) return;
-      const qty = parseInt(line(p.note, '부스수'), 10);
       rows.set(key, { event_id: evKey, org_id: orgId, company_key: key, company_name: name, status: '준비중',
-        updated_at: td(), booth_type: line(p.note, '부스형태'), booth_qty: qty > 0 ? String(qty) : '' });
+        updated_at: td() });
     });
     if(!rows.size) return 0;
     const r = await batchCreateExhibitors([...rows.values()]);
