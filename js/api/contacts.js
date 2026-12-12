@@ -10,7 +10,7 @@
 
    시험 로그인(서버 없음)에서는 같은 기준을 화면 데이터로 흉내 낸다.
 ══════════════════════════════════════════════════════════════ */
-import { API_BASE_URL, contacts, ORGS, nextContactId } from '../state.js';
+import { API_BASE_URL, contacts, ORGS, nextContactId, getOrgById, orgName } from '../state.js';
 import { authHeaders, postToSheet } from '../api.js';
 import { normalizeCompanyKey } from '../domain/org-names.js';
 
@@ -64,6 +64,18 @@ export async function upsertContact(raw, opts){
   return r.ok ? { ok: true, ...r.results[0] } : r;
 }
 const byId = (id) => contacts.find((c) => String(c.id) === String(id)) || null;
+
+/* 같은 사람으로 이어졌는데 다른 기업 소속인 연락처 — contactUpserter는 빈 칸만 채우니 소속(org_id)은 그대로다.
+   그 사람은 이 기업 담당자로 붙지 않았으니 담당자로 세지도 고르지도 않는다(같은 사람 기준은 그대로).
+   기업 추가 창(org-add.js)과 컨택 «담당자 추가»(contact-tab.js)가 같이 쓴다 */
+export function otherOrgContact(r, orgId){
+  const c = r && r.contact;
+  return r && r.id && !r.created && c && s(c.org_id) && s(orgId) && String(c.org_id) !== String(orgId) ? c : null;
+}
+export function otherOrgNote(c){
+  const other = getOrgById(c.org_id);
+  return `«${s(c.nameKo) || s(c.nameEn)}»은(는) 다른 기업(${other ? orgName(other) : (s(c.orgKo) || s(c.orgEn) || c.org_id)}) 소속이라 이 기업 담당자로 붙지 않았어요.`;
+}
 
 /* ── 시험 로그인용 — 서버 기준(db/contact-upsert.js)을 화면 데이터로 ── */
 const mailKey = (v) => s(v).toLowerCase();

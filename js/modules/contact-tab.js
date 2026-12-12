@@ -20,7 +20,7 @@
 import {
   EVENT_LIST, CO_DB, contacts, participations, currentUser, hasLeft, isWalkInOnly, crmV, curApp,
   CONTACT_ROUNDS, ROUND_MEMBERS, CONTACT_ATTEMPTS, COMPANY_SECTORS,
-  nextContactId, exhibitorsForEvent, EXHIBITORS, EXH_LOGS, getOrgById,
+  exhibitorsForEvent, EXHIBITORS, EXH_LOGS, getOrgById,
 } from '../state.js';
 import { ensureLogs, logsLoaded } from '../api/lazy-logs.js';
 import { anyOverlayOpen } from '../overlay-nav.js';
@@ -37,7 +37,7 @@ import { buildCoDB } from '../domain/co-db.js';
 import { markSalesTargets } from '../domain/sales-targets.js';
 import { openOrgAddModal } from '../features/companies/org-add.js';   // 공용 «기업 추가» 창
 import { aiContactPitch } from '../api/ai.js';
-import { upsertContact } from '../api/contacts.js';   // 연락처 한 길(서버 contactUpserter) — «담당자로 바꾸기»
+import { upsertContact, otherOrgContact, otherOrgNote } from '../api/contacts.js';   // 연락처 한 길(서버 contactUpserter) — «담당자로 바꾸기»·«담당자 추가»
 
 /* ── 반응 — 채널마다 누를 수 있는 것이 다르다. next: 다음 연락까지 며칠(0=곧바로),
    close: 이 반응이면 끝낸다. more: 카드에 크게 두지 않고 «⋯» 메뉴에 둔다(드문 반응).
@@ -105,6 +105,7 @@ const histOpen = new Set();        // 기록을 펼친 명단 줄
 const personForm = {};             // 줄마다 열어 둔 담당자 칸 — { mid: 'new' | 연락처 id }
 const editOpen = new Set();        // 주의사항 등을 고치는 중인 줄
 const pickedContact = {};          // 줄마다 고른 사람 — 반응 단추를 누르면 이 사람으로 기록된다
+const personNote = {};             // 줄마다 «담당자 추가» 뒤 알림 — { mid: { text, warn } } (같은 사람에 이음·다른 기업 소속·닮은 사람)
 /* 고른 사람 — 저장해 둔 받을 사람(round_members.contact_id) › 지난번에 연락한 사람 › 맨 위 사람(이 행사·최근 행사에 온 사람).
    한꺼번에 메일 보내기도 이 사람에게 간다(contact-mail.js) */
 export function pickedPersonId(m, people = peopleOf(m)){
@@ -658,6 +659,7 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
             : personForm[m.id] === 'new' ? personFormHtml(m, null)
             : String(m.org_id).startsWith('name:') || (!people.length && co && (co.phone || co.email)) ? ''
             : `<a href="javascript:void(0)" class="ct-sub ct-add" onclick="openPersonForm('${escAttr(m.id)}','new')">+ 담당자 추가</a>`}
+          ${personNote[m.id] ? `<div class="ct-pnote${personNote[m.id].warn ? ' warn' : ''}">${escapeHtml(personNote[m.id].text)}</div>` : ''}
         </div>
         ${last ? `${atts.slice(0, 2).map((a, i) => `<div class="ct-last">
           <b>${escapeHtml(String(a.at || '').slice(5))}</b> ${escapeHtml(a.by_name || '')} · ${escapeHtml(a.channel || '')}
@@ -955,6 +957,7 @@ function personFormHtml(m, p, rep = null){
   </div>`;
 }
 export function openPersonForm(mid, k){
+  delete personNote[mid];
   if(k && personForm[mid] !== k) personForm[mid] = k; else delete personForm[mid];
   renderToday();
 }
@@ -963,8 +966,6 @@ export function openPersonForm(mid, k){
 const contactRow23 = (c) => [c.id, c.nameKo, c.nameEn, c.orgKo, c.orgEn, c.titleKo, c.titleEn, c.deptKo, c.deptEn,
   c.country, c.cat, c.lang, c.source, c.date, c.status, c.email1, c.email2, c.phone1, c.phone2,
   c.beat, c.products, c.tags || '', c.org_id || ''];
-/* 새 연락처 id — 16자리 이하(CLAUDE.md). max(지금 ms × 1000, 기존 최대 + 1) */
-const newContactId = () => nextContactId();   // 무작위 3자리는 겹칠 수 있었다 — state.js 규칙 하나로
 
 export async function savePersonForm(mid, k){
   const m = ROUND_MEMBERS.find(x => x.id === mid);
@@ -999,30 +1000,37 @@ export async function savePersonForm(mid, k){
       { kind: 'contact', id: res.id });
     if(dup || res.suspect) alert(`${name}${dup || ' — 비슷한 사람이 이미 있어요(' + (res.suspect.name || res.suspect.nameKo || res.suspect.nameEn || '') + '). 새 사람으로 넣었어요. Master DB에서 확인해 주세요.'}`);
   } else if(k === 'new'){
+    /* 새 담당자도 연락처 한 길(upsertContact → /api/contacts/upsert → contactUpserter) — «담당자로 바꾸기»·기업 추가 창과 같다.
+       같은 사람(메일+이름 → 전화 끝 8자리+이름 → 이름+소속)이면 그 사람에 잇고 빈 칸만 채운다. 새 id·org_id도 서버가 붙인다.
+       같은 사람인데 다른 기업 소속이면 이 기업 담당자가 아니니 받을 사람으로 고르지 않고 알린다(기업 추가 창과 같은 문구) */
     const name = v('name');
     if(!name){ alert('이름을 적어주세요.'); return; }
     const ko = /[가-힣]/.test(name);
     const r = roundById(m.round_id);
-    const c = {
-      id: newContactId(), nameKo: ko ? name : '', nameEn: ko ? '' : name,
+    // 기업DB에 없어 이름으로만 잡은 명단 줄(«name:…»)은 기업 id가 아니다 — 연락처에 넣지 않는다
+    const orgId = String(m.org_id || '').startsWith('name:') ? '' : m.org_id;
+    const raw = {
+      nameKo: ko ? name : '', nameEn: ko ? '' : name,
       orgKo: co?.nameKo || org.name_ko || m.org_name || '', orgEn: co?.nameEn || org.name_en || '',
-      titleKo: v('title'), titleEn: '', deptKo: v('dept'), deptEn: '',
-      country: co?.country || '', cat: 'attendee', lang: ko ? 'KO' : 'EN',
-      source: `${evLabel(r?.event_id)} 컨택(${r?.name || ''})`, date: td(), status: 'new',
-      email1: email, email2: '', phone1: v('phone1'), phone2: v('phone2'),
-      // 기업DB에 없어 이름으로만 잡은 명단 줄(«name:…»)은 기업 id가 아니다 — 연락처에 넣지 않는다
-      beat: '', products: '', tags: '', org_id: String(m.org_id || '').startsWith('name:') ? '' : m.org_id,
-      left_at: '', moved_to_id: '', memo1: '', memo2: '', memo3: '', prefix: '',
+      titleKo: v('title'), deptKo: v('dept'), country: co?.country || '', cat: 'attendee', lang: ko ? 'KO' : 'EN',
+      email1: email, phone1: v('phone1'), phone2: v('phone2'), org_id: orgId,
     };
-    if(!Number.isSafeInteger(c.id)){ alert('연락처 번호를 만들지 못했어요. 다시 눌러 주세요.'); return; }
-    contacts.push(c);
-    const res = await postToSheet({ sheet: 'contacts', row: contactRow23(c) }, '담당자 추가');
-    if(!res.ok){ contacts.splice(contacts.indexOf(c), 1); return; }
+    const res = await upsertContact(raw, { source: `${evLabel(r?.event_id)} 컨택(${r?.name || ''})` });
+    if(!res.ok || res.error || !res.id){ alert(`담당자를 추가하지 못했어요 — ${res.error || '저장 실패'}`); return; }
     try { buildCoDB(); } catch(e){}
-    pickedContact[mid] = String(c.id);      // 방금 넣은 사람과 연락 중일 테니 그 사람을 고른다
     delete personForm[mid];
-    trackAction('add', '연락처 추가', name, `${escapeHtml(name)} / ${escapeHtml(c.orgKo || c.orgEn)} 추가 — 컨택 «${escapeHtml(r?.name || '')}»에서`,
-      { kind: 'contact', id: c.id });
+    const other = otherOrgContact(res, orgId);
+    const was = res.contact?.nameKo || res.contact?.nameEn || name;
+    if(other){
+      personNote[mid] = { warn: true, text: `${otherOrgNote(other)} 옮겨야 하면 Master DB에서 그 사람의 소속을 고쳐 주세요.` };
+    } else {
+      pickedContact[mid] = String(res.id);      // 방금 넣은(이은) 사람과 연락 중일 테니 그 사람을 고른다
+      if(!res.created) personNote[mid] = { text: `이미 있는 사람(«${was}»)이라 그 연락처에 이었어요 — 빈 칸만 채웠어요(${res.by || '같은 사람'} 기준).` };
+      else if(res.suspect) personNote[mid] = { warn: true, text: `비슷한 사람이 이미 있어요(«${res.suspect.nameKo || res.suspect.nameEn || res.suspect.name || ''}» — ${res.why || '확인 필요'}). 새 사람으로 넣었어요. Master DB에서 확인해 주세요.` };
+    }
+    const how = other ? ' — 같은 사람이 다른 기업 소속이라 담당자로 붙지 않음' : !res.created ? ` — 이미 있는 사람(${was})에 이음` : '';
+    trackAction('add', '연락처 추가', name, `${escapeHtml(name)} / ${escapeHtml(raw.orgKo || raw.orgEn)} 추가 — 컨택 «${escapeHtml(r?.name || '')}»에서${escapeHtml(how)}`,
+      { kind: 'contact', id: res.id });
   } else {
     const c = contacts.find(x => String(x.id) === String(k));
     if(!c) return;

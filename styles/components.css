@@ -266,6 +266,7 @@ tr.row-sel{background:var(--ad)}
 .ct-hist{display:flex;align-items:center;flex-wrap:wrap;gap:4px;max-width:100%;font-size:var(--fs-11);color:var(--i4)}
 .ct-notes{display:flex;flex-direction:column;gap:2px;font-size:var(--fs-11);color:var(--i3)}.ct-notes:empty{display:none}
 .ct-note-am{color:var(--am)}.ct-note-re{color:var(--re)}
+.ct-pnote{font-size:var(--fs-11);color:var(--i3);background:var(--i9);border-radius:var(--rs);padding:6px 8px;margin-top:4px;line-height:1.5}.ct-pnote.warn{color:var(--yk);background:var(--yb)}
 .ct-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,30rem);gap:6px 16px;align-items:stretch}
 .ct-act-area{display:flex;flex-wrap:wrap;align-content:flex-start;align-items:center;gap:6px;padding-left:14px;border-left:1px solid var(--i7)}
 .ct-acts{display:contents}

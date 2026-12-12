@@ -29,7 +29,7 @@ import { escapeHtml, escAttr } from '../../utils.js';
 import { normalizeCompanyKey } from '../../domain/org-names.js';
 import { findOrgCandidates } from '../../domain/orgs.js';
 import { patchOrgFields } from '../../domain/org-save.js';
-import { upsertContacts } from '../../api/contacts.js';
+import { upsertContacts, otherOrgContact, otherOrgNote } from '../../api/contacts.js';
 import { buildCoDB } from '../../domain/co-db.js';
 /* createOrg(co-detail.js)는 window로 부른다 — co-detail이 기업 탭(company-tab.js)을 import하고 그 탭이 이 창을 import해 고리가 생긴다(company-tab도 같은 까닭으로 window로 부른다) */
 
@@ -328,7 +328,7 @@ export async function oaSubmit(){
 
     /* 같은 사람으로 판정됐지만 다른 기업 소속인 연락처 — contactUpserter는 빈 칸만 채우니 소속이 그대로다.
        이 기업 담당자로 붙지 않았으니 수에서 빼고 알린다(같은 사람 기준은 건드리지 않는다) */
-    const otherOrg = (r) => { const c = r.contact; return !!(r.id && !r.created && c && s(c.org_id) && String(c.org_id) !== String(org.id)); };
+    const otherOrg = (r) => !!otherOrgContact(r, org.id);
     const others = results.filter(otherOrg);
     const mine = results.filter((r) => r.id && !otherOrg(r));
     const created = mine.filter((r) => r.created).length;
@@ -350,10 +350,7 @@ export async function oaSubmit(){
     if(others.length){
       /* 창을 닫지 않고 남긴다 — 닫으면 경고가 사라진다. 저장은 끝났으니 단추는 «닫기» */
       st.done = true;
-      const who = others.map((r) => {
-        const c = r.contact, other = getOrgById(c.org_id);
-        return `«${s(c.nameKo) || s(c.nameEn)}»은(는) 다른 기업(${other ? orgName(other) : (s(c.orgKo) || s(c.orgEn) || c.org_id)}) 소속이라 이 기업 담당자로 붙지 않았어요.`;
-      }).join(' ');
+      const who = others.map((r) => otherOrgNote(r.contact)).join(' ');
       say(`저장했어요 — ${who} 이 기업 담당자는 ${peopleOf(org.id).length}명이에요. 옮겨야 하면 Master DB에서 그 사람의 소속을 고쳐 주세요.`, 'warn');
       /* 저장은 끝났다 — «취소»는 숨기고(되돌릴 게 없다) 경고가 화면 안에 오게 한다(휴대폰에선 창 맨 아래라 안 보였다) */
       const cancel = document.getElementById('oa-cancel'); if(cancel) cancel.hidden = true;
