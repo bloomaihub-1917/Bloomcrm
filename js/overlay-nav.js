@@ -30,7 +30,7 @@ const OVERLAYS = [
   { open: 'openExhImport',        close: 'closeExhImport',        isOpen: byId('exh-import-modal') },
   { open: 'openMDBBulkEditModal', close: 'closeMDBBulkEditModal',  isOpen: byId('mdb-bulk-modal') },
   { open: 'openAddContactModal',  close: 'closeAddContactModal',   isOpen: byId('add-contact-modal') },
-  { open: 'openAddOrgModal',      close: 'closeAddOrgModal',       isOpen: byId('add-org-modal') },
+  { open: 'openAddOrgModal',      close: 'closeAddOrgModal',       isOpen: byId('org-add-modal') },
   { open: 'openNewCatalogItem',   close: 'closeNewCatalogItem',    isOpen: byId('new-eq-modal') },
   { open: 'openExhCfg',           close: 'closeExhCfg',           isOpen: byId('exh-cfg-modal') },
   { open: 'openNewGraphicOrder',  close: 'closeNewGraphicOrder',   isOpen: byId('new-gr-modal') },

@@ -7,7 +7,12 @@
    넣는 일은 없으니, 명함 한 장처럼 기업명 → 담당자를 한 화면에 받는다.
 
    - 담당자 1명 이상이 기본(이름 + 전화나 메일). 여러 명은 «+ 담당자 더».
-   - 담당자를 모르면 «대표 연락처로 넣기» — 대표 전화·메일을 기업DB에 넣는다(목록에 «대표만»으로 보이는 기업과 같은 규칙).
+   - 대표 전화·메일은 «기업 정보» 칸 — 담당자와 함께 넣을 수 있다(옛 기업 추가 창처럼).
+     담당자를 모르면 «대표 연락처만 넣기»를 켠다 — 담당자 필수의 예외만 켜고, 그때는 대표 전화나 메일 중 하나가 필요하다
+     (목록에 «대표만»으로 보이는 기업과 같은 규칙). 적어 둔 담당자가 있는데 켜면 저장되지 않는다고 알린다.
+   - 같은 사람으로 판정된 연락처가 다른 기업 소속이면 이 기업 담당자로 붙지 않는다(contactUpserter는 빈 칸만 채움) —
+     저장 뒤 그 사람을 담당자 수에서 빼고 «다른 기업(A) 소속이라…»를 창에 남긴다(같은 사람 기준은 그대로).
+   - 저장 중에는 배경·✕·뒤로가기로 닫히지 않는다.
    - 기업DB에 같은·비슷한 이름이 있으면 거기에 잇는다(findOrgCandidates). 이미 담당자가 있는 기업이면 담당자는 더 넣을 사람만.
    - 담당자 저장은 연락처 한 길(api/contacts.js upsertContacts → 서버 contactUpserter):
      같은 사람(메일+이름 → 전화 끝 8자리+이름 → 이름+소속)이면 빈 칸만 채우고, 아니면 16자리 id로 넣고 org_id를 붙인다.
@@ -39,8 +44,9 @@ const hangul = (v) => /[가-힣]/.test(v);
 const peopleOf = (orgId) => orgId ? contacts.filter((c) => String(c.org_id || '') === String(orgId) && !hasLeft(c) && !s(c.moved_to_id)) : [];
 
 export function openOrgAddModal(opts = {}){
-  closeOrgAddModal();
-  oa = { opts: { saveLabel: '등록', source: '기업 추가', ...opts }, rows: 1, rep: false, more: false, picked: '', madeOrgId: '', busy: false };
+  if(oa && oa.busy && document.getElementById(ID)) return;   // 저장 중인 창 위에 또 열지 않는다
+  removeModal();
+  oa = { opts: { saveLabel: '등록', source: '기업 추가', ...opts }, rows: 1, rep: false, more: false, picked: '', madeOrgId: '', busy: false, done: false };
   const el = document.createElement('div');
   el.id = ID;
   el.className = 'mw on oa-mw';   // 다른 창(컨택 «명단 채우기», CRM «타겟 기업 추가») 위에서도 열리니 그보다 위에
@@ -65,13 +71,14 @@ export function openOrgAddModal(opts = {}){
         <button type="button" class="btn bs" onclick="oaAddPerson()">+ 담당자 더</button>
       </div>
       <label class="oa-rep"><input type="checkbox" id="oa-rep" onchange="oaToggleRep(this.checked)">
-        <span>담당자를 아직 몰라요 — <b>대표 연락처로 넣기</b> (대표 전화·메일을 기업DB에)</span></label>
-      <div class="fgr" id="oa-rep-box" hidden>
-        <div class="fg"><label class="fl">대표 전화</label><input class="fi" id="oa-phone" placeholder="02-000-0000"></div>
-        <div class="fg"><label class="fl">대표 메일</label><input class="fi" id="oa-email" placeholder="info@example.com"></div>
-      </div>
+        <span>담당자를 아직 몰라요 — <b>대표 연락처만 넣기</b> (아래 대표 전화·메일 중 하나는 적어요)</span></label>
+      <div class="oa-warn" id="oa-rep-warn" hidden></div>
 
       <div class="oa-h"><b>기업 정보</b></div>
+      <div class="fgr">
+        <div class="fg"><label class="fl" id="oa-phone-l">대표 전화</label><input class="fi" id="oa-phone" type="tel" placeholder="02-000-0000"></div>
+        <div class="fg"><label class="fl" id="oa-email-l">대표 메일</label><input class="fi" id="oa-email" type="email" placeholder="info@example.com"></div>
+      </div>
       ${o.kindPick ? `<div class="fg"><label class="fl">종류</label>
         <select class="fi" id="oa-kind">${ORG_KINDS.map((k) =>
           `<option value="${escapeHtml(k.key)}"${k.key === (o.kind || '잠재고객사') ? ' selected' : ''}>${escapeHtml(k.label)}</option>`).join('')}</select></div>` : ''}
@@ -90,7 +97,7 @@ export function openOrgAddModal(opts = {}){
       <div id="oa-msg" class="oa-msg"></div>
     </div>
     <div class="mf2">
-      <button class="btn" onclick="closeOrgAddModal()">취소</button>
+      <button class="btn" id="oa-cancel" onclick="closeOrgAddModal()">취소</button>
       <button class="btn bp" id="oa-save" onclick="oaSubmit()">${escapeHtml(o.saveLabel)}</button>
     </div></div>`;
   document.body.appendChild(el);
@@ -101,7 +108,12 @@ export function openOrgAddModal(opts = {}){
   const first = s(o.name) ? 'oa-p0-name' : 'oa-nameKo';
   setTimeout(() => document.getElementById(first)?.focus(), 30);
 }
-export function closeOrgAddModal(){ document.getElementById(ID)?.remove(); }
+/* 닫기 — 저장 중에는 닫지 않는다(배경 클릭·✕·취소·뒤로가기 모두 여기로 온다). 닫으면 저장이 끝나도 결과를 보여 줄 곳이 없다 */
+export function closeOrgAddModal(){
+  if(oa && oa.busy && document.getElementById(ID)){ say('저장 중이에요 — 끝나면 닫을 수 있어요.', false); return; }
+  removeModal();
+}
+function removeModal(){ document.getElementById(ID)?.remove(); }
 
 function personRowHtml(i){
   const f = (k, ph, type = 'text') => `<input class="fi" id="oa-p${i}-${k}" type="${type}" placeholder="${ph}" autocomplete="off">`;
@@ -119,14 +131,26 @@ export function oaAddPerson(){
 }
 export function oaRemovePerson(i){ document.getElementById(`oa-p${i}`)?.remove(); }
 
-/* 대표 연락처로 넣기 — 켜면 담당자 줄을 접고 대표 전화·메일을 받는다 */
+/* 대표 연락처만 넣기 — 담당자 필수의 예외만 켠다. 담당자 줄은 접고(저장하지 않음), 대표 전화·메일 칸에 «*»를 단다.
+   이미 적어 둔 담당자가 있으면 그 사람들은 저장되지 않는다고 바로 알린다 — 끄면 적은 그대로 다시 보인다. */
 export function oaToggleRep(on){
   if(!oa) return;
   oa.rep = !!on;
   ['oa-people', 'oa-people-btns'].forEach((id) => { const e = document.getElementById(id); if(e) e.hidden = oa.rep; });
-  const box = document.getElementById('oa-rep-box'); if(box) box.hidden = !oa.rep;
+  const filled = filledPeople();
+  const w = document.getElementById('oa-rep-warn');
+  if(w){
+    w.hidden = !(oa.rep && filled);
+    w.textContent = oa.rep && filled ? `적어 둔 담당자 ${filled}명은 저장되지 않아요 — 담당자와 대표 연락처를 함께 넣으려면 체크를 풀고 아래 대표 전화·메일을 적으세요.` : '';
+  }
+  ['oa-phone-l', 'oa-email-l'].forEach((id, k) => { const e = document.getElementById(id); if(e) e.textContent = (k ? '대표 메일' : '대표 전화') + (oa.rep ? ' *' : ''); });
   pplHint();
   if(oa.rep) document.getElementById('oa-phone')?.focus();
+}
+/* 칸 하나라도 적은 담당자 줄 수 */
+function filledPeople(){
+  return [...document.querySelectorAll('#oa-people .oa-person')]
+    .filter((row) => [...row.querySelectorAll('input')].some((i) => s(i.value))).length;
 }
 export function oaToggleMore(){
   if(!oa) return;
@@ -141,7 +165,7 @@ function pplHint(){
   if(!el || !oa) return;
   const ex = linkTarget();
   const n = ex ? peopleOf(ex.id).length : 0;
-  el.textContent = oa.rep ? '대표 전화나 메일 중 하나는 적어요'
+  el.textContent = oa.rep ? '담당자 없이 — 아래 대표 전화나 메일 중 하나는 적어요'
     : n ? `이미 담당자 ${n}명 — 더 넣을 사람만 적어요` : '이름 + 전화나 메일 — 첫 줄은 꼭 적어요';
 }
 
@@ -208,38 +232,42 @@ function readPeople(){
 
 function say(t, bad = true){
   const m = document.getElementById('oa-msg');
-  if(m){ m.textContent = t; m.classList.toggle('bad', !!bad); }
+  if(!m) return;
+  m.textContent = t;
+  m.classList.toggle('bad', bad === true);
+  m.classList.toggle('warn', bad === 'warn');
 }
-function busy(on){
-  if(!oa) return;
-  oa.busy = on;
+function busy(st, on){
+  st.busy = on;
   const b = document.getElementById('oa-save');
-  if(b){ b.disabled = on; b.textContent = on ? '저장 중…' : oa.opts.saveLabel; }
+  if(b){ b.disabled = on; b.textContent = on ? '저장 중…' : st.done ? '닫기' : st.opts.saveLabel; }
 }
 
 export async function oaSubmit(){
-  if(!oa || oa.busy) return;
-  const o = oa.opts;
+  const st = oa;   // 저장 중에 다른 창이 열려 oa가 바뀌어도 이 창 것만 쓴다
+  if(!st || st.busy) return;
+  if(st.done){ removeModal(); if(oa === st) oa = null; return; }   // 다른 기업 소속 경고를 본 뒤 «닫기»
+  const o = st.opts;
   const vals = {
     nameKo: val('oa-nameKo'), nameEn: val('oa-nameEn'),
     kind: o.kindPick ? val('oa-kind') : (o.kind || '잠재고객사'),
     sector: val('ao-sector'),
     country: val('oa-country'), website: val('oa-website'), bizNo: val('oa-bizNo'),
     products: val('oa-products'), notes: val('oa-notes'),
-    phone: oa.rep ? val('oa-phone') : '', email: oa.rep ? val('oa-email') : '',
+    phone: val('oa-phone'), email: val('oa-email'),   // 대표 연락처 — 담당자와 함께 넣을 수 있다
     get: val,   // 입구 고유 칸(신청순 등)을 읽을 때
   };
   const name = vals.nameKo || vals.nameEn;
   if(!name) return say('기업명을 적어 주세요.');
 
   const ex = linkTarget();
-  const { people, bad } = oa.rep ? { people: [], bad: [] } : readPeople();
+  const { people, bad } = st.rep ? { people: [], bad: [] } : readPeople();
   if(bad.length) return say(bad[0]);
-  if(oa.rep){
+  if(vals.email && !isMail(vals.email)) return say('대표 메일 주소 모양이 아니에요.');
+  if(st.rep){
     if(!vals.phone && !vals.email) return say('대표 전화나 대표 메일 중 하나는 적어 주세요.');
-    if(vals.email && !isMail(vals.email)) return say('대표 메일 주소 모양이 아니에요.');
   } else if(!people.length && !(ex && peopleOf(ex.id).length)){
-    return say('담당자를 한 명 이상 적어 주세요(이름 + 전화나 메일). 담당자를 모르면 «대표 연락처로 넣기»를 켜세요.');
+    return say('담당자를 한 명 이상 적어 주세요(이름 + 전화나 메일). 담당자를 모르면 «대표 연락처만 넣기»를 켜세요.');
   }
   const stop = o.validate ? o.validate({ ...vals, existing: ex }) : '';
   if(stop) return say(stop);
@@ -251,68 +279,92 @@ export async function oaSubmit(){
       return say('기업DB의 후보 중에서 골라 주세요.', false);
   }
 
-  busy(true);
-  /* ① 기업 — 있으면 잇고, 없으면 만든다 */
-  let org = ex, existing = !!ex && !oa.madeOrgId;
-  if(!org){
-    const r = await window.createOrg({
-      nameKo: vals.nameKo, nameEn: vals.nameEn, kind: vals.kind, sectors: vals.sector ? [vals.sector] : [],
-      country: vals.country, website: vals.website, bizNo: vals.bizNo, products: vals.products,
-      phone: vals.phone, email: vals.email, notes: vals.notes,
-    });
-    if(!r.ok && !r.org){ busy(false); return say(r.error || '기업DB에 넣지 못했어요.'); }
-    org = r.ok ? getOrgById(r.id) : r.org;
-    existing = !r.ok;
-    if(r.ok) oa.madeOrgId = r.id;   // 담당자 저장이 실패해 다시 눌러도 기업을 또 만들지 않게
-  } else if(oa.rep){
-    /* 있는 기업에 대표 연락처로 — 비어 있는 칸만 채운다 */
-    const cols = {};
-    if(vals.phone && !s(org.phone)) cols.phone = vals.phone;
-    if(vals.email && !s(org.email)) cols.email = vals.email;
-    if(Object.keys(cols).length){
-      const r = await patchOrgFields(org.id, cols);
-      if(r && r.ok === false){ busy(false); return say('대표 연락처를 저장하지 못했어요. 다시 눌러 주세요.'); }
+  busy(st, true);
+  /* 무엇이 던져지든 저장 단추는 다시 살린다 — 에러는 삼키지 않고 그대로 올려 보낸다 */
+  try {
+    /* ① 기업 — 있으면 잇고, 없으면 만든다 */
+    let org = ex, existing = !!ex && !st.madeOrgId;
+    if(!org){
+      const r = await window.createOrg({
+        nameKo: vals.nameKo, nameEn: vals.nameEn, kind: vals.kind, sectors: vals.sector ? [vals.sector] : [],
+        country: vals.country, website: vals.website, bizNo: vals.bizNo, products: vals.products,
+        phone: vals.phone, email: vals.email, notes: vals.notes,
+      });
+      if(!r.ok && !r.org) return say(r.error || '기업DB에 넣지 못했어요.');
+      org = r.ok ? getOrgById(r.id) : r.org;
+      existing = !r.ok;
+      if(r.ok) st.madeOrgId = r.id;   // 담당자 저장이 실패해 다시 눌러도 기업을 또 만들지 않게
     }
-  }
-  if(!org){ busy(false); return say('기업DB에서 기업을 찾지 못했어요. 새로고침 뒤 다시 해 주세요.'); }
-
-  /* ② 담당자 — 연락처 한 길(contactUpserter): 같은 사람이면 빈 칸만 채우고, 아니면 새로 넣고 기업DB에 잇는다 */
-  let results = [];
-  if(people.length){
-    const orgKo = s(org.name_ko) || (hangul(name) ? name : ''), orgEn = s(org.name_en) || (hangul(name) ? '' : name);
-    const list = people.map((p) => {
-      const ko = hangul(p.name);
-      return { nameKo: ko ? p.name : '', nameEn: ko ? '' : p.name, titleKo: ko ? p.title : '', titleEn: ko ? '' : p.title,
-        phone1: p.phone, email1: p.email, orgKo, orgEn, org_id: String(org.id), country: vals.country || s(org.country),
-        lang: ko ? 'KO' : 'EN', cat: 'attendee', status: 'new' };
-    });
-    const u = await upsertContacts(list, { source: o.source });
-    if(!u.ok){
-      busy(false);
-      return say(`기업은 ${existing ? '이었' : '넣었'}지만 담당자를 저장하지 못했어요 — ${u.error || '다시 눌러 주세요'}`);
+    if(!org) return say('기업DB에서 기업을 찾지 못했어요. 새로고침 뒤 다시 해 주세요.');
+    if(existing){
+      /* 있는 기업에 대표 연락처 — 비어 있는 칸만 채운다(손으로 적어 둔 값을 덮지 않게) */
+      const cols = {};
+      if(vals.phone && !s(org.phone)) cols.phone = vals.phone;
+      if(vals.email && !s(org.email)) cols.email = vals.email;
+      if(Object.keys(cols).length){
+        const r = await patchOrgFields(org.id, cols);
+        if(r && r.ok === false) return say('대표 연락처를 저장하지 못했어요. 다시 눌러 주세요.');
+      }
     }
-    results = u.results;
-    const err = results.find((r) => r.error);
-    if(err){ busy(false); return say(`담당자 저장 중 문제가 있었어요 — ${err.error}`); }
-  }
-  /* 기업 목록의 담당자 수(CO_DB)는 연락처에서 다시 센다 — 안 하면 방금 넣은 기업이 «담당자 없음»으로 보인다 */
-  if(people.length || oa.rep) buildCoDB();
-  const created = results.filter((r) => r.created).length;
-  const linked = results.filter((r) => r.id && !r.created).length;
-  const suspects = results.filter((r) => r.suspect).map((r) => r.suspect);
-  const summary = [
-    `${existing ? '기업DB의 기존' : '새'} 기업 «${orgName(org)}»`,
-    created ? `담당자 새로 ${created}명` : '',
-    linked ? `이미 있던 연락처에 붙임 ${linked}명` : '',
-    oa.rep ? '대표 연락처로 넣음' : '',
-    suspects.length ? `닮은 사람 ${suspects.length}명 — Master DB에서 확인해 주세요` : '',
-  ].filter(Boolean).join(' · ');
 
-  const done = o.onSaved ? await o.onSaved({ orgId: String(org.id), org, existing, contactIds: results.map((r) => r.id).filter(Boolean),
-    created, linked, suspects, summary, vals }) : true;
-  if(typeof done === 'string'){ busy(false); return say(done); }
-  closeOrgAddModal();
-  oa = null;
+    /* ② 담당자 — 연락처 한 길(contactUpserter): 같은 사람이면 빈 칸만 채우고, 아니면 새로 넣고 기업DB에 잇는다 */
+    let results = [];
+    if(people.length){
+      const orgKo = s(org.name_ko) || (hangul(name) ? name : ''), orgEn = s(org.name_en) || (hangul(name) ? '' : name);
+      const list = people.map((p) => {
+        const ko = hangul(p.name);
+        return { nameKo: ko ? p.name : '', nameEn: ko ? '' : p.name, titleKo: ko ? p.title : '', titleEn: ko ? '' : p.title,
+          phone1: p.phone, email1: p.email, orgKo, orgEn, org_id: String(org.id), country: vals.country || s(org.country),
+          lang: ko ? 'KO' : 'EN', cat: 'attendee', status: 'new' };
+      });
+      const u = await upsertContacts(list, { source: o.source });
+      if(!u.ok) return say(`기업은 ${existing ? '이었' : '넣었'}지만 담당자를 저장하지 못했어요 — ${u.error || '다시 눌러 주세요'}`);
+      results = u.results;
+      const err = results.find((r) => r.error);
+      if(err) return say(`담당자 저장 중 문제가 있었어요 — ${err.error}`);
+    }
+    /* 기업 목록의 담당자 수·대표 연락처(CO_DB)를 다시 센다 — 안 하면 방금 넣은 기업이 «담당자 없음»으로 보인다 */
+    if(people.length || vals.phone || vals.email) buildCoDB();
+
+    /* 같은 사람으로 판정됐지만 다른 기업 소속인 연락처 — contactUpserter는 빈 칸만 채우니 소속이 그대로다.
+       이 기업 담당자로 붙지 않았으니 수에서 빼고 알린다(같은 사람 기준은 건드리지 않는다) */
+    const otherOrg = (r) => { const c = r.contact; return !!(r.id && !r.created && c && s(c.org_id) && String(c.org_id) !== String(org.id)); };
+    const others = results.filter(otherOrg);
+    const mine = results.filter((r) => r.id && !otherOrg(r));
+    const created = mine.filter((r) => r.created).length;
+    const linked = mine.filter((r) => !r.created).length;
+    const suspects = results.filter((r) => r.suspect).map((r) => r.suspect);
+    const summary = [
+      `${existing ? '기업DB의 기존' : '새'} 기업 «${orgName(org)}»`,
+      created ? `담당자 새로 ${created}명` : '',
+      linked ? `이미 있던 연락처에 붙임 ${linked}명` : '',
+      others.length ? `다른 기업 소속 ${others.length}명은 붙지 않음` : '',
+      vals.phone || vals.email ? '대표 연락처 넣음' : '',
+      suspects.length ? `닮은 사람 ${suspects.length}명 — Master DB에서 확인해 주세요` : '',
+    ].filter(Boolean).join(' · ');
+
+    const done = o.onSaved ? await o.onSaved({ orgId: String(org.id), org, existing, contactIds: mine.map((r) => r.id),
+      created, linked, others: others.map((r) => r.contact), suspects, summary, vals }) : true;
+    if(typeof done === 'string') return say(done);
+
+    if(others.length){
+      /* 창을 닫지 않고 남긴다 — 닫으면 경고가 사라진다. 저장은 끝났으니 단추는 «닫기» */
+      st.done = true;
+      const who = others.map((r) => {
+        const c = r.contact, other = getOrgById(c.org_id);
+        return `«${s(c.nameKo) || s(c.nameEn)}»은(는) 다른 기업(${other ? orgName(other) : (s(c.orgKo) || s(c.orgEn) || c.org_id)}) 소속이라 이 기업 담당자로 붙지 않았어요.`;
+      }).join(' ');
+      say(`저장했어요 — ${who} 이 기업 담당자는 ${peopleOf(org.id).length}명이에요. 옮겨야 하면 Master DB에서 그 사람의 소속을 고쳐 주세요.`, 'warn');
+      /* 저장은 끝났다 — «취소»는 숨기고(되돌릴 게 없다) 경고가 화면 안에 오게 한다(휴대폰에선 창 맨 아래라 안 보였다) */
+      const cancel = document.getElementById('oa-cancel'); if(cancel) cancel.hidden = true;
+      document.getElementById('oa-msg')?.scrollIntoView({ block: 'center' });
+      return;
+    }
+    removeModal();
+    if(oa === st) oa = null;
+  } finally {
+    if(document.getElementById(ID)) busy(st, false); else st.busy = false;
+  }
 }
 
 /* 화면의 onclick이 부르는 것 */
