@@ -237,7 +237,9 @@ const TABLES = {
     table: 'round_members', pk: 'id', idPrefix: 'RM-',
     columns: ['id', 'round_id', 'org_id', 'org_name', 'source', 'caution', 'hold_until', 'call_hours',
       'next_at', 'goal_at', 'closed_at', 'closed_reason', 'created_at', 'calling_by', 'calling_at',
-      'assignee', 'tags', 'contact_id', 'interest'],
+      'assignee', 'tags', 'contact_id', 'interest',
+      // 상담 메모 — «상담 중»(tags)인 줄에 적는 글 칸 4개 (db/migrations/add-round-member-deal.js — 코드보다 먼저 운영에)
+      'want_booth', 'budget', 'decider', 'next_todo'],
   },
   /* 행사별 영업 DB — 한 사람 × 한 행사에 한 줄 (db/migrations/add-sales-targets.js) */
   sales_targets: {

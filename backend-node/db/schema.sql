@@ -1228,11 +1228,18 @@ ALTER TABLE round_members ADD COLUMN IF NOT EXISTS calling_at TEXT;
 ALTER TABLE contact_rounds ADD COLUMN IF NOT EXISTS script_url TEXT;
 
 -- 컨택 담당 배정·표시 (2026-11-23) — 분야별로 나눠 맡는다(이벤트코리아 TM 계획).
--- assignee: 맡은 사람 이름, tags: 쉼표로 «특별관 후보», «소개서 상|중|하»
+-- assignee: 맡은 사람 이름, tags: 쉼표로 «특별관 후보», «소개서 상|중|하», «상담 중»(12-13)
 ALTER TABLE round_members ADD COLUMN IF NOT EXISTS assignee TEXT;
 ALTER TABLE round_members ADD COLUMN IF NOT EXISTS tags TEXT;
 -- interest: 관심도 상|중|하 — 비면 기록의 마지막 관심 반응 (db/migrations/add-round-member-interest.js)
 ALTER TABLE round_members ADD COLUMN IF NOT EXISTS interest TEXT;
+-- 상담 메모 (2026-12-13) — «상담 중»(tags에 한 단어)인 줄에 이어 적는 글 칸 (db/migrations/add-round-member-deal.js)
+-- want_booth: 희망 부스(희망만 — 확정 부스는 exhibitors), budget: 예산, decider: 결정권자(글 — 연락처 id 아님),
+-- next_todo: 다음 할 일(날짜는 next_at). 참가 확정 뒤 전시 진행 탭은 이 값을 복사하지 않고 읽기만 한다
+ALTER TABLE round_members ADD COLUMN IF NOT EXISTS want_booth TEXT;
+ALTER TABLE round_members ADD COLUMN IF NOT EXISTS budget     TEXT;
+ALTER TABLE round_members ADD COLUMN IF NOT EXISTS decider    TEXT;
+ALTER TABLE round_members ADD COLUMN IF NOT EXISTS next_todo  TEXT;
 
 -- 컨택 부재중 다시 걸 시간 (2026-10-09) — 부재중이면 몇 시간 뒤에 «다시 걸 차례». 비면 2시간
 ALTER TABLE contact_rounds ADD COLUMN IF NOT EXISTS retry_hours TEXT;

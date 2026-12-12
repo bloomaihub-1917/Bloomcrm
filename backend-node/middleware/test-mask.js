@@ -70,7 +70,7 @@ const RULES = {
   watch_files: { name: N, rel_path: H, note: H },
   speaker_contacts: { name: N, email: H, phone: H, note: H },
   speaker_logs: { counterpart: N, subject: H, body: H, answer: H },
-  round_members: { org_name: N, caution: H },
+  round_members: { org_name: N, caution: H, budget: H, decider: H, next_todo: H, want_booth: H },
   contact_attempts: { contact_name: N, phone: H, note: H },
   newsletter_recipients: { email: H, name: N, org_name: N, note: H, unsubscribe_note: H },
 };
