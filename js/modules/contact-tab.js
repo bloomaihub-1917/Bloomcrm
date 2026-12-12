@@ -951,7 +951,7 @@ function personFormHtml(m, p, rep = null){
     ${f('phone1', '전화', p ? p.phone1 : '', rep?.phone ? `대표 ${rep.phone}` : '010-0000-0000')}${f('phone2', '다른 번호', p?.phone2, '02-000-0000')}
     ${f('email', '메일', p?.email1, 'name@company.com', 170)}
     ${rep?.phone ? `<div style="width:100%;font-size:var(--fs-10_5);color:var(--i3)">전화 칸은 비워 둬요 — 대표번호(${escapeHtml(rep.phone)})는 기업DB에 그대로 있어요. 이 사람 직통·휴대폰을 알 때만 적으세요</div>` : ''}
-    ${rep?.email ? `<label style="width:100%;font-size:var(--fs-10_5);color:var(--i3)"><input type="checkbox" id="pf-usemail-${escAttr(m.id)}"> 대표 메일(${escapeHtml(rep.email)})을 이 사람 메일로 쓰기 — 공용 주소(info@ 등)면 켜지 마세요. 기업DB 대표 연락처는 그대로 남아요</label>` : ''}
+    ${rep?.email ? `<div style="width:100%;font-size:var(--fs-10_5);color:var(--i3)">메일 칸도 비워 둬도 돼요 — 이 사람 메일이 없으면 메일은 기업DB 대표 메일(${escapeHtml(rep.email)})로 가요. 대표 메일은 이 사람 연락처에 넣지 않아요</div>` : ''}
     <button class="btn bs bp" onclick="savePersonForm('${escAttr(m.id)}','${escAttr(k)}')">${p ? '저장' : rep ? '담당자로 바꾸기' : '추가'}</button>
     <button class="btn bs" onclick="openPersonForm('${escAttr(m.id)}','')">닫기</button>
   </div>`;
@@ -999,17 +999,19 @@ export async function savePersonForm(mid, k){
   const org = co?.org || {};
   if(k === 'rep'){
     /* 대표 줄 → 실제 연락처. 새 id·같은 사람 찾기·org_id는 서버 한 길(upsertContact → /api/contacts/upsert → contactUpserter),
-       시험 로그인은 같은 기준을 화면 데이터로(api/contacts.js). INSERT·nextContactId를 여기서 직접 부르지 않는다 */
+       시험 로그인은 같은 기준을 화면 데이터로(api/contacts.js). INSERT·nextContactId를 여기서 직접 부르지 않는다.
+       보내는 값은 이 사람이 적은 것만 — 기업DB 대표 메일·전화는 넣지 않는다. 같은 사람이 다른 기업 소속으로 판정되면
+       contactUpserter가 빈 칸을 채우면서 그 사람 연락처에 이 기업 대표 연락처가 들어갔다(전에 있던 «대표 메일을 이 사람 메일로 쓰기»).
+       대표 메일로 보내는 것은 메일 쪽이 따로 한다 — 메일 있는 담당자가 없으면 기업DB 대표 메일로 간다(contact-mail.js peopleTo) */
     const name = v('name');
     if(!name){ alert('이름을 적어주세요.'); return; }
-    const useRepMail = !email && !!document.getElementById(`pf-usemail-${mid}`)?.checked;
     const ko = /[가-힣]/.test(name);
     const r = roundById(m.round_id);
     const raw = {
       nameKo: ko ? name : '', nameEn: ko ? '' : name,
       orgKo: co?.nameKo || org.name_ko || m.org_name || '', orgEn: co?.nameEn || org.name_en || '',
       titleKo: v('title'), deptKo: v('dept'), country: co?.country || '', cat: 'attendee', lang: ko ? 'KO' : 'EN',
-      email1: email || (useRepMail ? String(co?.email || '').trim() : ''), phone1: v('phone1'), phone2: v('phone2'),
+      email1: email, phone1: v('phone1'), phone2: v('phone2'),
       org_id: orgIdOf(m),
     };
     const res = await upsertContact(raw, { source: `${evLabel(r?.event_id)} 컨택(${r?.name || ''}) 담당자로 바꿈` });
