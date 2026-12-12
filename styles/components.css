@@ -1268,75 +1268,125 @@ tr.row-sel{background:var(--ad)}
 .fp-grid{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:12px;align-items:start}
 @media (max-width:760px){.fp-grid{grid-template-columns:minmax(0,1fr)}}
 
-/* ── 전시 기업리스트 «현황 공유» 보기 (exh-share-view.js, 12-11 시안 mock-1-list) ── */
-.xs-modes{gap:6px}
-.xs-mode{border:1px solid var(--i6);background:var(--W);border-radius:999px;padding:5px 14px;font:inherit;font-size:var(--fs-12_5);cursor:pointer;color:var(--i2)}
-.xs-mode.on{background:var(--i1);border-color:var(--i1);color:var(--W);font-weight:700}
-.xs-stats{grid-template-columns:repeat(7,minmax(0,1fr))}
-.xs-stats .stat-card.xs-am .n{color:var(--am)}
-.xs-stats .stat-card.xs-re .n{color:var(--re)}
-.xs-bar{height:5px;background:var(--i7);border-radius:3px;margin-top:5px;overflow:hidden}
-.xs-bar i{display:block;height:100%;background:var(--te)}
-.xs-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--i6);background:var(--W);border-radius:999px;padding:5px 12px;font:inherit;font-size:var(--fs-12);cursor:pointer;color:var(--i2)}
-.xs-chip b{font-weight:800}
-.xs-chip.xs-am{color:var(--am);border-color:#F3D39F}
-.xs-chip.xs-re{color:var(--re);border-color:#F3B8B2}
-.xs-chip.xs-bl{color:var(--a);border-color:#B7C8F5}
+/* ── 전시 기업리스트 «현황 공유» 보기 (exh-share-view.js) ──
+   업무용 표 한 장: 색은 상태에만(초록 완료·주황 확인·빨강 없음·파랑 부분·회색 해당 없음), 배지·칩·체크 모양은 하나씩,
+   빈 값은 «—» 하나, 숫자는 오른쪽·같은 폭 숫자. 간격은 --gap-sec·--pad-x(.sec·.sec-rows) 그대로 */
+.xs-seg{display:inline-flex;border:1px solid var(--i6);border-radius:var(--r);background:var(--W);padding:2px;gap:2px}
+.xs-seg-b{border:0;background:none;border-radius:var(--rs);padding:4px 12px;font:inherit;font-size:var(--fs-12);color:var(--i3);cursor:pointer}
+.xs-seg-b.on{background:var(--i1);color:var(--W);font-weight:700}
+
+/* 숫자 카드 — 이름(작게) → 숫자(크게) → 진행 막대 → 보조 한 줄. 높이·자리 같게 */
+.xs-kpis{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:var(--gap-sec)}
+.xs-kpi{background:var(--W);border:1px solid var(--i6);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.xs-kpi-go{cursor:pointer}
+.xs-kpi-go:hover{border-color:var(--i5)}
+.xs-kpi.on{border-color:var(--i1);box-shadow:inset 0 0 0 1px var(--i1)}
+.xs-kpi-l{font-size:var(--fs-11);color:var(--i3);font-weight:600}
+.xs-kpi-n{font-size:var(--fs-20);font-weight:700;color:var(--i1);line-height:1.15;font-variant-numeric:tabular-nums}
+.xs-kpi-n small{font-size:var(--fs-12);font-weight:500;color:var(--i4);margin-left:2px}
+.xs-kpi.xs-am .xs-kpi-n{color:var(--am)}
+.xs-kpi.xs-re .xs-kpi-n{color:var(--re)}
+.xs-kpi-s{font-size:var(--fs-10_5);color:var(--i4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.xs-bar{height:4px;background:var(--i7);border-radius:2px;overflow:hidden}
+.xs-bar i{display:block;height:100%;background:var(--g)}
+
+/* 칩 — 모두 같은 회색 테두리, 고른 것만 진하게. 색은 특이사항·빠진 데이터 범례 점에만 */
+.xs-chip{display:inline-flex;align-items:center;gap:6px;height:28px;border:1px solid var(--i6);background:var(--W);border-radius:999px;padding:0 11px;font:inherit;font-size:var(--fs-12);cursor:pointer;color:var(--i2);white-space:nowrap}
+.xs-chip:hover{border-color:var(--i5)}
+.xs-chip-n{font-size:var(--fs-11);font-weight:700;color:var(--i4);font-variant-numeric:tabular-nums}
 .xs-chip.on{background:var(--i1);border-color:var(--i1);color:var(--W)}
-.xs-sel{appearance:none;-webkit-appearance:none;padding-right:12px}
+.xs-chip.on .xs-chip-n{color:var(--i6)}
+.xs-sw{width:8px;height:8px;border-radius:2px;display:inline-block}
+.xs-sw.xs-is{background:var(--am)}
+.xs-sw.xs-gap{background:var(--W);border:1.5px solid var(--re)}
+.xs-sel{appearance:auto;padding:0 6px 0 10px;max-width:180px}
+.xs-chips-gap{flex:1}
+.xs-count{font-size:var(--fs-12);color:var(--i4);white-space:nowrap;font-variant-numeric:tabular-nums}
+.xs-count b{color:var(--i1)}
+
+/* 표 — 머리 고정(전역 thead th sticky), 줄 구분선, 줄 위에 올리면 옅게 */
 .xs-tbl{width:100%;border-collapse:collapse;font-size:var(--fs-12)}
-.xs-tbl th{background:var(--i8);color:var(--i3);font-size:var(--fs-11);font-weight:700;text-align:left;white-space:nowrap}
-.xs-tbl th,.xs-tbl td{padding:7px 5px}
-.xs-tbl td{vertical-align:middle}
+.xs-tbl th,.xs-tbl td{padding:7px 6px}
+.xs-tbl thead th{text-transform:none;letter-spacing:0;font-size:var(--fs-11);color:var(--i3);background:var(--i8);border-bottom:1px solid var(--i6)}
+.xs-tbl td{vertical-align:middle;border-bottom:1px solid var(--i7)}
 .xs-tbl tbody tr{cursor:pointer}
+.xs-tbl tbody tr:hover td{background:var(--i9)}
 .xs-tbl th.xs-c,.xs-tbl td.xs-c{text-align:center}
 .xs-tbl th.xs-r,.xs-tbl td.xs-r{text-align:right;white-space:nowrap}
-.xs-nm{min-width:96px;max-width:140px}
-.xs-nm-ko{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.xs-nm-ko.off,.xs-card-h b.off{text-decoration:line-through}
+.xs-num{font-variant-numeric:tabular-nums}
+.xs-dash{color:var(--i5)}
 .xs-sub{font-size:var(--fs-10_5);color:var(--i4)}
-.xs-mut{color:var(--i5)}
-.xs-booth{white-space:nowrap;font-size:var(--fs-11_5)}
-.xs-booth .xs-sub{max-width:96px;overflow:hidden;text-overflow:ellipsis}
-.xs-bill{color:var(--re)}
-.xs-cat{min-width:70px;max-width:105px;font-size:var(--fs-11);white-space:normal}
-.xs-cw{display:inline-flex;align-items:center;gap:4px}
-.xs-b{display:inline-block;min-width:40px;max-width:96px;overflow:hidden;text-overflow:ellipsis;text-align:center;padding:2px 7px;border-radius:var(--rs);font-size:var(--fs-11);font-weight:700;white-space:nowrap}
+.xs-ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xs-nm{width:140px;max-width:140px}
+.xs-nm-h{display:flex;align-items:center;gap:4px;min-width:0}
+.xs-nm-ko{font-weight:700;font-size:var(--fs-12_5);color:var(--i1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.xs-nm-ko.off{text-decoration:line-through;color:var(--i4)}
+.xs-nm .xs-sub{max-width:136px}
+.xs-pill{flex:none;font-size:var(--fs-9_5);font-weight:700;color:var(--i3);border:1px solid var(--i6);border-radius:var(--rs);padding:0 5px;line-height:16px;white-space:nowrap}
+.xs-pill-cx{background:var(--i3);border-color:var(--i3);color:var(--W)}
+
+/* 진행 칸 — 배지 폭 고정 + 직접 체크 자리(늘 잡아 둔다) */
+.xs-st{display:inline-flex;align-items:center;gap:4px}
+.xs-b{display:inline-block;width:64px;text-align:center;padding:2px 4px;border-radius:var(--rs);font-size:var(--fs-11);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:16px}
+.xs-b-sm{width:52px}
 .xs-done{background:var(--gb);color:var(--g)}
 .xs-warn{background:var(--ab);color:var(--am)}
 .xs-todo{background:var(--rb);color:var(--re)}
 .xs-part{background:var(--ad);color:var(--a)}
-.xs-na{background:var(--i8);color:var(--i4)}
-.xs-ck{width:18px;height:18px;border-radius:var(--rs);border:1.5px solid var(--i5);background:var(--W);color:var(--W);font-size:var(--fs-11);font-weight:800;line-height:1;cursor:pointer;padding:0;flex:none}
+.xs-na{background:var(--i8);color:var(--i4);font-weight:600}
+.xs-ck{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:4px;border:1.5px solid var(--i5);background:var(--W);color:var(--W);font-size:var(--fs-10);font-weight:800;line-height:1;cursor:pointer;padding:0;flex:none}
+.xs-ck:hover{border-color:var(--i3)}
 .xs-ck.on{background:var(--g);border-color:var(--g)}
-.xs-gotc{white-space:nowrap;font-size:var(--fs-10_5)}
-.xs-got{display:block;border:0;background:none;font:inherit;font-size:var(--fs-11);color:var(--i4);cursor:pointer;padding:1px 0;text-align:left}
-.xs-got.on{color:var(--g);font-weight:700}
-.xs-got:disabled{cursor:default}
-.xs-tags-w{width:170px;white-space:normal}
-.xs-tg{display:inline-block;border:0;font:inherit;font-size:var(--fs-10_5);font-weight:700;padding:1px 7px;border-radius:var(--rs);margin:1px 3px 1px 0;white-space:nowrap;cursor:pointer}
+.xs-ck-slot{visibility:hidden;cursor:default}
+.xs-ck-sm{width:14px;height:14px;font-size:var(--fs-9)}
+
+/* 특이사항(채운 주황)·빠진 데이터(빨강 테두리) — 같은 크기·모양 */
+.xs-tags-w{width:160px;white-space:normal;display:flex;flex-wrap:wrap;gap:3px}
+.xs-tg{display:inline-block;font:inherit;font-size:var(--fs-10_5);font-weight:600;padding:0 6px;line-height:18px;border-radius:var(--rs);white-space:nowrap;cursor:pointer;border:1px solid transparent}
 .xs-is{background:var(--ab);color:var(--am)}
-.xs-gap{background:var(--rb);color:var(--re)}
-.xs-cx{background:var(--i2);color:var(--W)}
-.xs-sp{background:var(--pb);color:var(--pu)}
-.xs-db{border:1px solid var(--i6);background:var(--W);color:var(--i4);font-weight:500}
-.xs-tg.on{outline:2px solid currentColor}
-.xs-memo .xs-memo-t{width:135px}
-.xs-memo-t{font-size:var(--fs-11_5);color:var(--i2);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}
+.xs-gap{background:var(--W);color:var(--re);border-color:#F3B8B2}
+.xs-tg.on{box-shadow:0 0 0 1.5px currentColor}
+
+.xs-booth .xs-ell{width:118px}
+.xs-bill{font-size:var(--fs-10_5);font-weight:700;color:var(--am)}
+.xs-src{font-size:var(--fs-8_5);color:var(--i4);margin-left:2px;font-weight:600}
+.xs-got-row{display:flex;gap:10px;white-space:nowrap}
+.xs-got{display:flex;align-items:center;gap:5px;border:0;background:none;font:inherit;font-size:var(--fs-11);color:var(--i4);cursor:pointer;padding:1px 0}
+.xs-got.on{color:var(--i2)}
+.xs-got:disabled{cursor:default}
+.xs-memo-t{width:150px;margin-top:3px;font-size:var(--fs-11);color:var(--i2);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal}
 .xs-rep{white-space:nowrap}
-tr.xs-off td{background:var(--i8);color:var(--i4)}
+tr.xs-off td{background:var(--i9);color:var(--i4)}
 .xs-empty{padding:30px;text-align:center;font-size:var(--fs-12);color:var(--i4)}
-.xs-card{background:var(--W);border:1px solid var(--i6);border-radius:var(--rl);padding:11px 12px;margin-bottom:8px;cursor:pointer;display:flex;flex-direction:column;gap:5px}
-.xs-card.xs-off{background:var(--i8)}
-.xs-card-h{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
-.xs-card-h b{font-size:var(--fs-14)}
-.xs-card-rep{margin-left:auto;font-size:var(--fs-11);color:var(--i3)}
-.xs-card-st{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
-.xs-card-s{display:flex;flex-direction:column;align-items:center;gap:2px}
-.xs-card-s small{font-size:var(--fs-9_5);color:var(--i4)}
-.xs-card-s .xs-b{min-width:0;width:100%}
-.xs-card-got{display:flex;gap:12px}
-.xs-card-got .xs-got{display:inline-block}
-@media(max-width:1280px){.xs-stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
-@media(max-width:768px){.xs-stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
-.xs-cat span[style*="nowrap"]{display:inline-block}
+
+/* 휴대폰 카드 */
+.xs-card{background:var(--W);border:1px solid var(--i6);border-radius:var(--rl);padding:12px;margin-bottom:var(--gap-sec);cursor:pointer;display:flex;flex-direction:column;gap:8px}
+.xs-card.xs-off{background:var(--i9)}
+.xs-card-h{display:flex;align-items:center;gap:5px;min-width:0}
+.xs-card-h .xs-nm-ko{font-size:var(--fs-14)}
+.xs-card-rep{margin-left:auto;flex:none;font-size:var(--fs-11);color:var(--i4)}
+.xs-card .xs-sub{margin-top:-4px}
+.xs-card-st{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:8px 0;border-top:1px solid var(--i7);border-bottom:1px solid var(--i7)}
+.xs-card-s{display:flex;flex-direction:column;gap:3px;min-width:0}
+.xs-card-l{font-size:var(--fs-10);color:var(--i4);font-weight:600}
+.xs-card-s .xs-st{width:100%}
+.xs-card-s .xs-b{width:auto;flex:1;min-width:0}
+.xs-card-s .xs-ck-slot{display:none}
+.xs-card-row{display:flex;align-items:center;gap:6px;font-size:var(--fs-11)}
+.xs-card-k{color:var(--i4);font-weight:600}
+.xs-card-got{display:flex;gap:10px;margin-left:6px}
+.xs-card-amt{margin-left:auto;text-align:right;font-weight:700;color:var(--i1);font-size:var(--fs-12)}
+.xs-card-amt small{display:block;font-size:var(--fs-10);font-weight:500;color:var(--i4)}
+.xs-card-tags{display:flex;flex-wrap:wrap;gap:3px}
+.xs-card .xs-memo-t{width:auto}
+@media(max-width:1280px){.xs-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:768px){
+  /* 숫자 카드·칩은 한 줄로 두고 옆으로 민다 — 쌓이면 명단이 첫 화면 밖으로 밀린다 */
+  .xs-kpis{display:flex;overflow-x:auto;scrollbar-width:none;gap:6px}
+  .xs-kpis::-webkit-scrollbar,.xs-chips::-webkit-scrollbar{display:none}
+  .xs-kpi{flex:0 0 108px;padding:8px 10px}
+  .xs-kpi-n{font-size:var(--fs-17)}
+  .xs-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .xs-chip{flex:none}
+  .xs-chips-gap{display:none}
+}

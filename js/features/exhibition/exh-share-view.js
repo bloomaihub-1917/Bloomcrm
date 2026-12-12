@@ -18,12 +18,12 @@
    탭(exh-tab.js)은 이 파일을 import하지 않는다 — window로만 부른다(대시보드와 같은 방식, 고리 없음).
 ═══════════════════════════════════════════════════════════════ */
 
-import { CONTACT_ROUNDS, ROUND_MEMBERS, exhEvent, invoicesFor, taxInvoicesFor, openAppFor, openInquiriesFor, logsFor } from '../../state.js';
+import { CONTACT_ROUNDS, ROUND_MEMBERS, exhEvent, invoicesFor, taxInvoicesFor, openAppFor, openInquiriesFor, logsFor, liveItemsFor } from '../../state.js';
 import { escAttr, escapeHtml, isMobile } from '../../utils.js';
 import { isPending } from '../../shared/mail/mail-mark.js';
 import { CANCELLED, boothQtyInfo, fmtMoney, invoiceGap, liveInvoices, money, needsReissue, settleState, taxNeed } from './exh-calc.js';
 import { discountOf } from './exh-discount.js';
-import { exhCategory, exhCategoryHtml } from './exh-category.js';
+import { exhCategory } from './exh-category.js';
 import { exhMemoText } from './exh-memo.js';
 import { exhUi } from './exh-ui.js';
 import { STEPS, cancelledExhibitors, cellState, exhContacts, exhNames, exhLocked, isBookOnly, shortCell } from '../../modules/exh-tab.js';
@@ -46,8 +46,8 @@ export function setExhListMode(v){
 }
 export function exhListModeBar(){
   const m = exhListMode();
-  return `<div class="sec sec-bar xs-modes">${MODES.map(([k, l]) =>
-    `<button class="xs-mode${m === k ? ' on' : ''}" onclick="setExhListMode('${k}')">${l}</button>`).join('')}</div>`;
+  return `<div class="sec sec-bar"><div class="xs-seg" role="tablist" aria-label="기업리스트 보기">${MODES.map(([k, l]) =>
+    `<button class="xs-seg-b${m === k ? ' on' : ''}" role="tab" aria-selected="${m === k}" onclick="setExhListMode('${k}')">${l}</button>`).join('')}</div></div>`;
 }
 
 /* ── 영업 담당 — 이 행사 컨택 차수에 이 기업이 들어 있으면 그 줄의 담당(없으면 차수 담당) ── */
@@ -107,76 +107,96 @@ function gapTags(x){
 }
 
 const TAG_LABEL = {};   // k → 칩에 쓸 이름(그려 본 배지에서 모은다)
+const DASH = '<span class="xs-dash">—</span>';   // 빈 값은 어디서나 이 한 모양
 
-/* ── 진행 4칸 배지 ── */
-const DONE_TEXT = (c) => c.manual ? c.text : c.text ? shortCell(c.text) : '';
+/* ── 진행 칸 배지 — 폭이 같은 알약 하나. 색이 상태를 말하고, 완료만 ✓를 붙인다(다른 기호는 쓰지 않는다) ── */
+const DONE_TEXT = (c) => c.manual ? c.text : c.text ? shortCell(String(c.text).replace(/ 처리$/, '')) : '완료';   // «완납 처리» → «완납»(전체는 마우스 설명)
 function stepBadge(x, key){
   const step = stepOf(key);
   const c = cellState(x, step);
-  if(key === 'calc:payment' && c.state === 'todo' && !settleState(x).billed) return '<span class="xs-b xs-na">청구 없음</span>';
-  if(key === 'calc:invoice' && c.state === 'todo' && !settleState(x).billed) return '<span class="xs-b xs-na">청구 없음</span>';
+  const billed = settleState(x).billed;
+  if((key === 'calc:payment' || key === 'calc:invoice') && c.state === 'todo' && !billed) return '<span class="xs-b xs-na" title="청구할 항목이 없어요">청구 없음</span>';
   const cls = { done: 'xs-done', warn: 'xs-warn', todo: 'xs-todo', part: 'xs-part', na: 'xs-na' }[c.state];
-  const txt = c.state === 'done' ? `✓ ${escapeHtml(DONE_TEXT(c))}`
-    : c.state === 'warn' ? `! ${escapeHtml(shortCell(c.text || '확인'))}`
-    : c.state === 'part' ? `부분 ${escapeHtml(c.text || '')}`
-    : c.state === 'na' ? escapeHtml(c.text || '해당 없음')
+  const txt = c.state === 'done' ? `✓ ${DONE_TEXT(c)}`
+    : c.state === 'warn' ? shortCell(String(c.text || '확인').split(' · ')[0].replace(/\s*\(.*\)$/, ''))
+    : c.state === 'part' ? `부분 ${c.text || ''}`
+    : c.state === 'na' ? (c.text || '해당 없음')
     : key === 'calc:payment' ? '미입금' : '없음';
-  return `<span class="xs-b ${cls}"${c.text ? ` title="${escAttr(String(c.text))}"` : ''}>${txt}</span>`;
+  return `<span class="xs-b ${cls}" title="${escAttr(String(c.text || txt))}">${escapeHtml(txt)}</span>`;
 }
 
-/* 손 체크 — 진행 탭과 같은 칸. 잠긴 행사는 그리지 않는다(저장 가드도 막는다) */
+/* 손 체크 — 진행 탭과 같은 칸. 칸 자리는 늘 잡아 두어 배지가 줄마다 같은 자리에 선다 */
 const MANUAL = {
   'calc:invoice': ['invoice_done_at', '인보이스 발행'],
   'calc:tax':     ['tax_done_at', '세금계산서 발행'],
   'calc:payment': ['payment_done_at', '입금 확인'],
 };
 function manualBox(x, key){
-  if(exhLocked() || x.status === CANCELLED) return '';
+  const slot = '<span class="xs-ck xs-ck-slot"></span>';
+  if(!MANUAL[key] || exhLocked() || x.status === CANCELLED) return slot;
   const [f, label] = MANUAL[key];
   const on = !!x[f];
   /* 기록으로 이미 끝난 칸에는 상자를 두지 않는다 — 눌러도 칸이 그대로라 헷갈린다(켜 둔 것은 풀 수 있게 남긴다) */
-  if(!on && cellState(x, stepOf(key)).state === 'done') return '';
-  return `<button class="xs-ck${on ? ' on' : ''}" title="${on ? `직접 체크 ${escAttr(x[f])} — 누르면 풀어요` : '직접 체크 — 진행 탭 «정산 확인»과 같은 칸'}"
+  if(!on && cellState(x, stepOf(key)).state === 'done') return slot;
+  return `<button class="xs-ck${on ? ' on' : ''}" title="${on ? `직접 체크 ${escAttr(x[f])} — 누르면 풀어요` : `직접 체크 — 진행 탭 «${label}»과 같은 칸`}"
     onclick="event.stopPropagation();toggleExhDate('${escAttr(x.id)}','${f}','${label}')">${on ? '✓' : ''}</button>`;
 }
+function stepInner(x, key){ return `<span class="xs-st">${stepBadge(x, key)}${manualBox(x, key)}</span>`; }
 function stepCell(x, key){
-  if(key === 'app_received_at') return `<td class="xs-c" title="신청서는 접수 이력으로 정해져요 — 누르면 신청서 탭" onclick="event.stopPropagation();openExhDr('${escAttr(x.id)}','apply')">
-    <span class="xs-cw">${stepBadge(x, key)}</span></td>`;
-  return `<td class="xs-c"><span class="xs-cw">${stepBadge(x, key)}${manualBox(x, key)}</span></td>`;
+  if(key === 'app_received_at') return `<td class="xs-c" title="신청서는 접수 이력으로 정해져요 — 누르면 신청서 탭" onclick="event.stopPropagation();openExhDr('${escAttr(x.id)}','apply')">${stepInner(x, key)}</td>`;
+  return `<td class="xs-c">${stepInner(x, key)}</td>`;
 }
 
-/* 받은 것 — 매뉴얼 회신(서류)·도록 자료. 진행 탭·프로그램북 탭과 같은 칸 */
-function gotCell(x){
+/* ── 비품 — 비품 줄(exhibitor_items, 분류 equip) 수와 반영 안 한 접수. 읽기만(입력은 신청서 탭) ── */
+function equipState(x){
+  const n = liveItemsFor(x.id).filter(i => (i.category || '') === 'equip').length;
+  if(openAppFor(x.id)) return { cls: 'xs-warn', txt: '미반영', tip: '접수해 두고 «반영 끝»을 안 누른 추가·비품 신청이 있어요' };
+  if(n) return { cls: 'xs-done', txt: `${n}건`, tip: `비품 ${n}줄` };
+  return null;
+}
+function equipBadge(x){
+  const e = equipState(x);
+  return e ? `<span class="xs-b xs-b-sm ${e.cls}" title="${escAttr(e.tip)}">${e.txt}</span>` : DASH;
+}
+
+/* 받은 것 — 매뉴얼 회신(서류)·도록 자료. 진행 탭·프로그램북 탭과 같은 칸, 같은 체크 모양 */
+function gotItems(x){
   const lock = exhLocked() || x.status === CANCELLED;
-  const it = (on, label, date, fn, tip) => `<button class="xs-got${on ? ' on' : ''}"${lock ? ' disabled' : ''} title="${escAttr(tip)}${date ? ` · ${escAttr(date)}` : ''}"
-    onclick="event.stopPropagation();${fn}">${on ? '✓' : '☐'} ${label}</button>`;
+  const it = (on, label, date, fn, tip) => `<button class="xs-got${on ? ' on' : ''}"${lock ? ' disabled' : ''}
+    title="${escAttr(tip)}${date ? ` · ${escAttr(date)}` : ''}" onclick="event.stopPropagation();${fn}"><span class="xs-ck xs-ck-sm${on ? ' on' : ''}">${on ? '✓' : ''}</span>${label}</button>`;
   const dir = x.directory_received === 'yes' || !!x.directory_received_at;
-  return `<td class="xs-gotc">${
-    it(!!x.manual_replied_at, '매뉴얼', x.manual_replied_at, `toggleExhDate('${escAttr(x.id)}','manual_replied_at','매뉴얼 회신')`, '진행 탭 «매뉴얼 회신»과 같은 칸')}${
-    it(dir, '도록', x.directory_received_at, `toggleExhFlag('${escAttr(x.id)}','directory_received','directory_received_at','자료 수신')`, '프로그램북 탭 «자료 수신»과 같은 칸')}</td>`;
+  return it(!!x.manual_replied_at, '매뉴얼', x.manual_replied_at, `toggleExhDate('${escAttr(x.id)}','manual_replied_at','매뉴얼 회신')`, '진행 탭 «매뉴얼 회신»과 같은 칸')
+    + it(dir, '도록', x.directory_received_at, `toggleExhFlag('${escAttr(x.id)}','directory_received','directory_received_at','자료 수신')`, '프로그램북 탭 «자료 수신»과 같은 칸');
 }
 
+/* 특이사항은 채운 주황, 빠진 데이터는 빨강 테두리 — 모양은 하나, «빠짐:» 같은 머리말은 붙이지 않는다 */
 const tagHtml = (t, cls) => {
   TAG_LABEL[t.k] = t.label;
   const on = exhUi.shareTag === t.k;
   return `<button class="xs-tg ${cls}${on ? ' on' : ''}" title="${escAttr(t.why)} — 누르면 ${on ? '전체로' : '이 배지 있는 기업만'}"
-    onclick="event.stopPropagation();setShareTag('${t.k}')">${cls === 'xs-gap' ? '빠짐: ' : ''}${escapeHtml(t.label)}</button>`;
+    onclick="event.stopPropagation();setShareTag('${t.k}')">${escapeHtml(t.label)}</button>`;
 };
+const tagsOf = (x) => issueTags(x).filter(t => t.k !== 'cx').map(t => tagHtml(t, 'xs-is')).join('') + gapTags(x).map(t => tagHtml(t, 'xs-gap')).join('');
 
+/* 카테고리 — 글자만. 기업DB에서 대신 가져온 값은 작은 «DB»와 마우스 설명으로(줄마다 꼬리표를 달지 않는다) */
+function catText(x){
+  const c = exhCategory(x);
+  if(!c.list.length) return '';
+  return `<span title="${c.src === 'org' ? '신청서에 분야가 없어 기업DB 섹터로 보여 줘요' : '참가신청서에 고른 참여 분야'}">${escapeHtml(c.list.join(' · '))}${c.src === 'org' ? '<sup class="xs-src">DB</sup>' : ''}</span>`;
+}
 function boothCell(x){
   const b = boothQtyInfo(x);
-  const q = b.actual;
-  return `<td class="xs-booth">${q ? `${q}부스` : '<span class="xs-mut">미정</span>'}${
-    b.differs ? ` <b class="xs-bill">→청구 ${b.billed}</b>` : ''}
-    <div class="xs-sub">${x.booth_type ? escapeHtml(x.booth_type) : '종류 —'}${x.booth_no ? ` · ${escapeHtml(x.booth_no)}` : ''}</div></td>`;
+  const cat = catText(x);
+  return `<td class="xs-booth"><div class="xs-ell">${b.actual ? `${b.actual}부스` : DASH}${b.differs ? ` <span class="xs-bill" title="${escAttr(x.booth_qty_note || '청구 부스 수가 실제와 달라요')}">청구 ${b.billed}</span>` : ''}${
+    x.booth_type ? `<span class="xs-sub"> · ${escapeHtml(x.booth_type)}</span>` : ''}</div>
+    <div class="xs-sub xs-ell">${cat || '—'}</div></td>`;
 }
 function moneyCell(x){
   const s = settleState(x);
-  if(!s.billed) return '<td class="xs-r">—<div class="xs-sub">입금 —</div></td>';
+  if(!s.billed) return `<td class="xs-r">${DASH}</td>`;
   const usd = s.cur === 'USD' ? '$' : '';
-  return `<td class="xs-r">${usd}${money(s.billed)}<div class="xs-sub">입금 ${s.paid ? usd + money(s.paid) : '—'}</div></td>`;
+  return `<td class="xs-r"><div class="xs-num">${usd}${money(s.billed)}</div><div class="xs-sub xs-num">입금 ${s.paid ? usd + money(s.paid) : '—'}</div></td>`;
 }
-
 /* ── 거르기 ── 기업리스트 «필터 ▾»로 거른 목록(list) 위에서 한 번 더 거른다 */
 const SHARE_FILS = {
   owing: (x) => { const st = settleState(x).state; return st === 'unpaid' || st === 'partial'; },
@@ -210,7 +230,7 @@ function applyShareFil(list){
   return l;
 }
 
-/* ── 숫자 카드 ── 참가 취소는 뺀 기업 기준(진행 단계 칩과 같은 분모) */
+/* ── 숫자 카드 ── 참가 취소는 뺀 기업 기준(진행 단계 칩과 같은 분모). 누르면 그 조건으로 거른다 */
 function statsHtml(all){
   const N = all.length;
   const done = (key) => all.filter(x => cellState(x, stepOf(key)).state === 'done').length;
@@ -219,42 +239,50 @@ function statsHtml(all){
   const part = all.filter(x => settleState(x).state === 'partial').length;
   const iss = all.filter(SHARE_FILS.issue).length, gap = all.filter(SHARE_FILS.gap).length;
   const cx = cancelledExhibitors(exhEvent).length;
-  const bar = (n) => `<div class="xs-bar"><i style="width:${N ? Math.round(n / N * 100) : 0}%"></i></div>`;
-  const card = (n, l, b = '', cls = '') => `<div class="stat-card${cls ? ' ' + cls : ''}"><div class="n">${n}</div><div class="l">${l}</div>${b}</div>`;
+  const pct = (n) => N ? Math.round(n / N * 100) : 0;
+  const card = ({ l, n, of, sub, cls = '', fil = '', tip = '' }) => `<div class="xs-kpi${cls ? ' ' + cls : ''}${fil ? ' xs-kpi-go' : ''}${fil && exhUi.shareFil === fil ? ' on' : ''}"${
+      fil ? ` role="button" tabindex="0" onclick="setShareFil('${fil}')" title="${escAttr(tip)}"` : ''}>
+    <div class="xs-kpi-l">${l}</div>
+    <div class="xs-kpi-n">${n}${of !== undefined ? `<small>/${of}</small>` : ''}</div>
+    ${of !== undefined ? `<div class="xs-bar"><i style="width:${pct(n)}%"></i></div>` : ''}
+    <div class="xs-kpi-s">${sub || '&nbsp;'}</div></div>`;
   const a = done('app_received_at'), i = done('calc:invoice'), t = done('calc:tax');
-  return `<div class="sec"><div class="stat-grid xs-stats">
-    ${card(N, `참가사${cx ? ` · 취소 ${cx}` : ''}`)}
-    ${card(`${a}/${N}`, '신청서', bar(a))}
-    ${card(`${i}/${N}`, `인보이스(발송 ${sent})`, bar(i))}
-    ${card(`${t}/${N}`, '세금계산서', bar(t))}
-    ${card(`${paid}+${part}`, '완납 + 부분입금', bar(paid + part))}
-    ${card(iss, '특이사항 있는 기업', '', 'xs-am')}
-    ${card(gap, '빠진 데이터 있는 기업', '', 'xs-re')}
+  return `<div class="sec"><div class="xs-kpis">
+    ${card({ l: '참가사', n: N, sub: cx ? `취소 ${cx}곳 제외` : '취소 없음' })}
+    ${card({ l: '신청서', n: a, of: N, sub: `${pct(a)}% · 없음 ${N - a}`, fil: 'noapp', tip: '누르면 신청서 없는 기업만' })}
+    ${card({ l: '인보이스', n: i, of: N, sub: `${pct(i)}% · 발송 ${sent}` })}
+    ${card({ l: '세금계산서', n: t, of: N, sub: `${pct(t)}%` })}
+    ${card({ l: '입금 완납', n: paid, of: N, sub: `부분 입금 ${part}`, fil: 'owing', tip: '누르면 미입금·부분입금 기업만' })}
+    ${card({ l: '특이사항', n: iss, sub: '있는 기업', cls: 'xs-am', fil: 'issue', tip: '누르면 특이사항 있는 기업만' })}
+    ${card({ l: '빠진 데이터', n: gap, sub: '있는 기업', cls: 'xs-re', fil: 'gap', tip: '누르면 빠진 데이터 있는 기업만' })}
   </div></div>`;
 }
 
-function chipsHtml(base){
+function chipsHtml(base, shown){
   const n = (fn) => base.filter(fn).length;
-  const chip = (k, label, cnt, cls = '') => `<button class="xs-chip ${cls}${exhUi.shareFil === k || (k === 'all' && !exhUi.shareFil) ? ' on' : ''}"
-    onclick="setShareFil('${k}')">${label} <b>${cnt}</b></button>`;
+  const chip = (k, label, cnt, sw = '') => `<button class="xs-chip${exhUi.shareFil === k || (k === 'all' && !exhUi.shareFil) ? ' on' : ''}"
+    onclick="setShareFil('${k}')">${sw ? `<i class="xs-sw ${sw}"></i>` : ''}${label}<span class="xs-chip-n">${cnt}</span></button>`;
   const reps = [...new Set(base.flatMap(repsOf))].sort((a, b) => a.localeCompare(b, 'ko'));
   const noRep = base.filter(x => !repsOf(x).length).length;
   const cats = [...new Set(base.flatMap(x => exhCategory(x).list))].sort((a, b) => a.localeCompare(b, 'ko'));
   const noCat = base.filter(x => !exhCategory(x).list.length).length;
-  const sel = (fn, cur, head, opts) => `<select class="xs-chip xs-sel${cur ? ' on' : ''}" onchange="${fn}(this.value)">
-    <option value="">${head} ▾</option>${opts.map(([v, l]) => `<option value="${escAttr(v)}"${cur === v ? ' selected' : ''}>${escapeHtml(l)}</option>`).join('')}</select>`;
-  const tag = exhUi.shareTag ? `<button class="xs-chip on" onclick="setShareTag('')">배지: ${escapeHtml(TAG_LABEL[exhUi.shareTag] || exhUi.shareTag)} ✕</button>` : '';
-  return `<div class="sec sec-bar">
+  const sel = (fn, cur, head, opts) => `<select class="xs-chip xs-sel${cur ? ' on' : ''}" onchange="${fn}(this.value)" title="${head}">
+    <option value="">${head} 전체</option>${opts.map(([v, l]) => `<option value="${escAttr(v)}"${cur === v ? ' selected' : ''}>${escapeHtml(l)}</option>`).join('')}</select>`;
+  const nCx = cancelledExhibitors(exhEvent).length;
+  const tag = exhUi.shareTag ? `<button class="xs-chip on" onclick="setShareTag('')">${escapeHtml(TAG_LABEL[exhUi.shareTag] || exhUi.shareTag)} ✕</button>` : '';
+  return `<div class="sec sec-bar xs-chips">
     ${chip('all', '전체', base.length)}
-    ${chip('owing', '미입금·부분입금', n(SHARE_FILS.owing), 'xs-am')}
-    ${chip('issue', '⚑ 특이사항만', n(SHARE_FILS.issue), 'xs-am')}
-    ${chip('gap', '빠진 데이터만', n(SHARE_FILS.gap), 'xs-re')}
-    ${chip('noapp', '신청서 없음', n(SHARE_FILS.noapp), 'xs-bl')}
+    ${chip('owing', '미입금·부분입금', n(SHARE_FILS.owing))}
+    ${chip('noapp', '신청서 없음', n(SHARE_FILS.noapp))}
+    ${chip('issue', '특이사항', n(SHARE_FILS.issue), 'xs-is')}
+    ${chip('gap', '빠진 데이터', n(SHARE_FILS.gap), 'xs-gap')}
     ${chip('free', '후원·무상', n(SHARE_FILS.free))}
-    <button class="xs-chip${exhUi.shareCx ? ' on' : ''}" onclick="toggleShareCx()">취소 포함 <b>${cancelledExhibitors(exhEvent).length}</b></button>
+    ${nCx || exhUi.shareCx ? `<button class="xs-chip${exhUi.shareCx ? ' on' : ''}" onclick="toggleShareCx()">취소 포함<span class="xs-chip-n">${nCx}</span></button>` : ''}
+    <span class="xs-chips-gap"></span>
     ${sel('setShareRep', exhUi.shareRep, '담당 영업', [...reps.map(r => [r, r]), ...(noRep ? [['__none', `담당 없음 (${noRep})`]] : [])])}
     ${sel('setShareCat', exhUi.shareCat, '카테고리', [...cats.map(c => [c, c]), ...(noCat ? [['__none', `카테고리 없음 (${noCat})`]] : [])])}
     ${tag}
+    <span class="xs-count">${shown.length === base.length ? `${base.length}곳` : `<b>${shown.length}곳</b> / ${base.length}곳`}</span>
   </div>`;
 }
 
@@ -262,79 +290,86 @@ function nameCell(x){
   const off = x.status === CANCELLED;
   const nm = exhNames(x);
   const sp = x.grade && x.grade !== 'Exhibitor';
-  return `<td class="xs-nm"><div class="xs-nm-ko${off ? ' off' : ''}" title="${escAttr(nm.ko)}">${escapeHtml(nm.ko)}</div>${
-    nm.en ? `<div class="xs-sub">${escapeHtml(nm.en)}</div>` : ''}${
-    off ? '<span class="xs-tg xs-cx">취소</span>' : ''}${sp ? `<span class="xs-tg xs-sp">${escapeHtml(x.grade)}</span>` : ''}${
-    isBookOnly(x) ? '<span class="xs-tg xs-db">프로그램북만</span>' : ''}</td>`;
+  return `<td class="xs-nm"><div class="xs-nm-h"><span class="xs-nm-ko${off ? ' off' : ''}" title="${escAttr(nm.ko)}">${escapeHtml(nm.ko)}</span>${
+    off ? '<span class="xs-pill xs-pill-cx">취소</span>' : ''}${sp ? `<span class="xs-pill">${escapeHtml(x.grade)}</span>` : ''}${
+    isBookOnly(x) ? '<span class="xs-pill">프로그램북만</span>' : ''}</div>${
+    nm.en ? `<div class="xs-sub xs-ell">${escapeHtml(nm.en)}</div>` : ''}</td>`;
 }
 
 const SHARE_STEPS = ['app_received_at', 'calc:invoice', 'calc:tax', 'calc:payment'];
+const STEP_HEAD = { app_received_at: '신청서', 'calc:invoice': '인보이스', 'calc:tax': '세금계산서', 'calc:payment': '입금' };
 
+/* PC 표 — 자주 보는 칸(신청서·인보이스·세금계산서·입금·비품·특이사항)을 앞에, 참고 칸(금액·부스·받은 것·메모·담당)을 뒤에 */
 function tableHtml(list){
   const row = (x) => {
     const rep = salesRepOf(x);
     const memo = exhMemoText(x);
-    const tags = issueTags(x).map(t => tagHtml(t, t.k === 'cx' ? 'xs-cx' : 'xs-is')).join('') + gapTags(x).map(t => tagHtml(t, 'xs-gap')).join('');
+    const tags = tagsOf(x);
     return `<tr class="${x.status === CANCELLED ? 'xs-off' : ''}" onclick="openExhDr('${escAttr(x.id)}')">
-      ${nameCell(x)}${boothCell(x)}
-      <td class="xs-cat">${exhCategoryHtml(x) || '—'}</td>
+      ${nameCell(x)}
       ${SHARE_STEPS.map(k => stepCell(x, k)).join('')}
-      ${gotCell(x)}
+      <td class="xs-c" title="비품 줄·반영 안 한 추가 신청 — 누르면 신청서 탭" onclick="event.stopPropagation();openExhDr('${escAttr(x.id)}','apply')">${equipBadge(x)}</td>
+      <td class="xs-tags">${tags ? `<div class="xs-tags-w">${tags}</div>` : DASH}</td>
       ${moneyCell(x)}
-      <td class="xs-tags">${tags ? `<div class="xs-tags-w">${tags}</div>` : '<span class="xs-mut">—</span>'}</td>
-      <td class="xs-memo"${memo ? ` title="${escAttr(memo)}"` : ''}>${memo ? `<div class="xs-memo-t">${escapeHtml(memo)}</div>` : '<span class="xs-mut">—</span>'}</td>
-      <td class="xs-rep">${rep ? escapeHtml(rep) : '<span class="xs-b xs-todo">없음</span>'}</td>
+      ${boothCell(x)}
+      <td class="xs-memo"${memo ? ` title="${escAttr(memo)}"` : ''}><div class="xs-got-row">${gotItems(x)}</div>${memo ? `<div class="xs-memo-t">${escapeHtml(memo)}</div>` : ''}</td>
+      <td class="xs-rep">${rep ? escapeHtml(rep) : DASH}</td>
     </tr>`;
   };
-  return `<div class="sec-rows"><div class="tw"><table class="xs-tbl"><thead><tr>
-      <th>기업</th><th>부스</th><th>카테고리</th>
-      <th class="xs-c" title="접수 이력이 정해요 — 누르면 신청서 탭">신청서</th>
-      <th class="xs-c" title="기록 또는 직접 체크(☐ = 진행 탭 «정산 확인»과 같은 칸)">인보이스</th>
-      <th class="xs-c">세금계산서</th><th class="xs-c">입금</th>
-      <th title="진행 탭 «매뉴얼 회신»·프로그램북 탭 «자료 수신»과 같은 칸">받은 것</th>
-      <th class="xs-r">청구/입금</th><th>특이사항 · 빠진 데이터</th><th>진행 메모</th><th>영업 담당</th>
+  return `<div class="sec-rows"><div class="tw xs-tw"><table class="xs-tbl"><thead><tr>
+      <th>기업</th>
+      ${SHARE_STEPS.map(k => `<th class="xs-c" title="${k === 'app_received_at' ? '접수 이력이 정해요 — 누르면 신청서 탭' : '기록 또는 직접 체크 — 옆 상자는 진행 탭과 같은 칸'}">${STEP_HEAD[k]}</th>`).join('')}
+      <th class="xs-c">비품</th>
+      <th title="주황 = 특이사항(알고 있을 것) · 빨강 테두리 = 빠진 데이터(채울 칸)">특이사항 · 빠진 데이터</th>
+      <th class="xs-r">청구 / 입금</th><th>부스 · 카테고리</th>
+      <th title="체크: 진행 탭 «매뉴얼 회신»·프로그램북 탭 «자료 수신»과 같은 칸 · 글: 진행 탭 «기타 › 메모»">받은 것 · 진행 메모</th><th>영업 담당</th>
     </tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>
     ${!list.length ? '<div class="empty xs-empty">조건에 맞는 기업이 없어요</div>' : ''}</div>`;
 }
 
-/* 휴대폰 — 기업 하나에 카드 하나 */
+/* 휴대폰 — 기업 하나에 카드 하나: 이름·담당 → 진행 4칸(같은 폭 네 칸) → 비품·받은 것·금액 한 줄 → 배지 → 메모 */
 function cardsHtml(list){
   const card = (x) => {
     const rep = salesRepOf(x);
     const memo = exhMemoText(x);
     const s = settleState(x);
-    const tags = issueTags(x).map(t => tagHtml(t, t.k === 'cx' ? 'xs-cx' : 'xs-is')).join('') + gapTags(x).map(t => tagHtml(t, 'xs-gap')).join('');
+    const tags = tagsOf(x);
     const b = boothQtyInfo(x);
+    const nm = exhNames(x);
+    const off = x.status === CANCELLED;
+    const meta = [b.actual ? `${b.actual}부스${b.differs ? `(청구 ${b.billed})` : ''}` : '부스 —', x.booth_type, exhCategory(x).list.join(' · ')].filter(Boolean).map(escapeHtml).join(' · ');
     const lbl = { app_received_at: '신청서', 'calc:invoice': '인보이스', 'calc:tax': '계산서', 'calc:payment': '입금' };
-    return `<div class="xs-card${x.status === CANCELLED ? ' xs-off' : ''}" onclick="openExhDr('${escAttr(x.id)}')">
-      <div class="xs-card-h"><b class="${x.status === CANCELLED ? 'off' : ''}">${escapeHtml(exhNames(x).ko)}</b>${
-        x.status === CANCELLED ? '<span class="xs-tg xs-cx">취소</span>' : ''}${x.grade && x.grade !== 'Exhibitor' ? `<span class="xs-tg xs-sp">${escapeHtml(x.grade)}</span>` : ''}
-        <span class="xs-card-rep">${rep ? escapeHtml(rep) : '영업 담당 없음'}</span></div>
-      <div class="xs-sub">${b.actual ? `${b.actual}부스` : '부스 미정'}${b.differs ? ` → 청구 ${b.billed}` : ''} · ${x.booth_type ? escapeHtml(x.booth_type) : '종류 —'}${
-        exhCategory(x).list.length ? ` · ${escapeHtml(exhCategory(x).list.join(' · '))}` : ''}</div>
-      <div class="xs-card-st">${SHARE_STEPS.map(k => `<span class="xs-card-s"${k === 'app_received_at' ? ` onclick="event.stopPropagation();openExhDr('${escAttr(x.id)}','apply')"` : ''}><small>${lbl[k]}</small>${stepBadge(x, k)}${MANUAL[k] ? manualBox(x, k) : ''}</span>`).join('')}</div>
-      <div class="xs-card-got">${gotCell(x).replace(/^<td[^>]*>|<\/td>$/g, '')}</div>
-      ${s.billed ? `<div class="xs-sub">청구 ${fmtMoney(s.billed, s.cur)} · 입금 ${s.paid ? fmtMoney(s.paid, s.cur) : '—'}</div>` : ''}
+    return `<div class="xs-card${off ? ' xs-off' : ''}" onclick="openExhDr('${escAttr(x.id)}')">
+      <div class="xs-card-h"><span class="xs-nm-ko${off ? ' off' : ''}">${escapeHtml(nm.ko)}</span>${
+        off ? '<span class="xs-pill xs-pill-cx">취소</span>' : ''}${x.grade && x.grade !== 'Exhibitor' ? `<span class="xs-pill">${escapeHtml(x.grade)}</span>` : ''}
+        <span class="xs-card-rep">${rep ? escapeHtml(rep) : '담당 —'}</span></div>
+      <div class="xs-sub xs-ell">${meta}</div>
+      <div class="xs-card-st">${SHARE_STEPS.map(k => `<div class="xs-card-s"${k === 'app_received_at' ? ` onclick="event.stopPropagation();openExhDr('${escAttr(x.id)}','apply')"` : ''}>
+        <div class="xs-card-l">${lbl[k]}</div>${stepInner(x, k)}</div>`).join('')}</div>
+      <div class="xs-card-row">
+        <span class="xs-card-k">비품</span>${equipBadge(x)}
+        <span class="xs-card-got">${gotItems(x)}</span>
+        <span class="xs-card-amt xs-num">${s.billed ? `${fmtMoney(s.billed, s.cur)}<small>입금 ${s.paid ? fmtMoney(s.paid, s.cur) : '—'}</small>` : '청구 —'}</span>
+      </div>
       ${tags ? `<div class="xs-card-tags">${tags}</div>` : ''}
       ${memo ? `<div class="xs-memo-t">${escapeHtml(memo)}</div>` : ''}
     </div>`;
   };
-  return `<div class="sec-rows">${list.map(card).join('')}${!list.length ? '<div class="empty xs-empty">조건에 맞는 기업이 없어요</div>' : ''}</div>`;
+  return `<div class="sec-rows xs-cards">${list.map(card).join('')}${!list.length ? '<div class="empty xs-empty">조건에 맞는 기업이 없어요</div>' : ''}</div>`;
 }
 
 export function renderShareView(list, all){
   const base = baseList(list);
   const shown = applyShareFil(base);
   const body = isMobile() ? cardsHtml(shown) : tableHtml(shown);
-  return statsHtml(all) + chipsHtml(base) + body;
+  return statsHtml(all) + chipsHtml(base, shown) + body;
 }
-
 /* ── 연락처 보기 — 기업마다 담당자 이름·직함·메일·전화(마스터DB에 이어진 사람은 그 값) ── */
 export function renderContactView(list){
   const rows = list.map(x => {
     const cs = exhContacts(x);
     const nm = exhNames(x).ko;
-    if(!cs.length) return `<tr onclick="openExhDr('${escAttr(x.id)}')"><td class="xs-nm">${escapeHtml(nm)}</td><td colspan="5"><span class="xs-b xs-todo">담당자 없음</span></td></tr>`;
+    if(!cs.length) return `<tr onclick="openExhDr('${escAttr(x.id)}')"><td class="xs-nm">${escapeHtml(nm)}</td><td colspan="5"><span class="xs-dash">담당자 —</span></td></tr>`;
     return cs.map((c, i) => `<tr onclick="openExhDr('${escAttr(x.id)}')">
       <td class="xs-nm">${i ? '' : escapeHtml(nm)}</td><td>${escapeHtml(c.role || '')}</td><td>${escapeHtml(c.name || '')}${c.title ? ` <span class="xs-mut">${escapeHtml(c.title)}</span>` : ''}</td>
       <td>${escapeHtml(c.email || '')}</td><td>${escapeHtml(c.phone || '')}</td><td>${i ? '' : escapeHtml(salesRepOf(x))}</td></tr>`).join('');
