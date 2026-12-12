@@ -24,6 +24,7 @@ import { countryName, escapeHtml, escAttr } from '../../utils.js';
 import { saveExhItem, deleteExhItem } from '../../api/exh-save.js';
 import { trackAction } from '../../core/audit-log.js';
 import { activeExhibitors, boothQtyInfo, exhCfg, liveInvoices } from './exh-calc.js';
+import { discountOf } from './exh-discount.js';
 import { isBookOnly, isNoBooth, isSharedBooth, patchExh, refreshExhViews } from '../../modules/exh-tab.js';
 
 export const PRICE_ORIGIN = 'booth_price';
@@ -214,6 +215,10 @@ export function boothPriceBlock(x){
     : p.state === 'manual' ? '직접 넣은 부스 금액 줄(옛 방식)이 있어 자동 금액을 넣지 않아요 — 진행 탭 값으로 옮기는 정리가 필요해요(관리자)'
     : p.state === 'noprice' ? `«${escapeHtml(p.label)}» ${tierLabel(p.tier)} ${p.cur} 단가가 비어 있어요 — 행사 › 부스에서 적으세요`
     : '부스 타입을 고르면 단가대로 금액이 들어가요';
+  /* 특별할인가(정산 탭 exh-discount.js — 음수 «기타» 줄 한 줄)가 있으면 부스 정가 옆에 할인과 청구 금액을 같이 —
+     할인은 부스 칸(청구 부스 수)으로 흉내 내지 않고 할인가 장치 하나로만 둔다(오너 12-12 가제트) */
+  const disc = p.state === 'ok' ? discountOf(x.id, p.cur) : 0;
+  const discNote = disc ? `<div style="font-size:var(--fs-11);color:var(--i3);margin-top:2px">특별할인 <span style="color:var(--re)">−${disc.toLocaleString()}</span>(정산 탭 할인가) → 청구 <b>${Math.max(0, p.amount - disc).toLocaleString()}</b></div>` : '';
   return `<div class="fg"><label class="fl">단가 구간</label>
       <select class="fi" style="font-size:var(--fs-12)" onchange="setExhField('${escAttr(x.id)}','price_tier',this.value,'단가 구간')">
         ${opt('', autoL)}${TIERS.map(([k, l]) => opt(k, l)).join('')}</select>
@@ -221,7 +226,7 @@ export function boothPriceBlock(x){
         !x.price_tier ? (p.why ? '신청일이 없어 일반으로 봐요. ' : `신청일 ${escapeHtml(String(x.app_received_at || '').slice(0, 10))} 기준. `) : ''}${
         tierRuleText(t) || '행사 › 부스에서 조기·사전 기준(마감일·선착순 부스 수)을 정하세요'}${
         !x.price_tier && tierOf(x).seq ? ` · 신청 순서로 ${tierOf(x).seq}번째 부스부터` : ''}</div>
-      <div style="font-size:var(--fs-11);color:${p.state === 'ok' ? 'var(--i3)' : 'var(--am)'};margin-top:4px">${note}</div></div>`;
+      <div style="font-size:var(--fs-11);color:${p.state === 'ok' ? 'var(--i3)' : 'var(--am)'};margin-top:4px">${note}</div>${discNote}</div>`;
 }
 
 /* 청구 부스 수 저장 — 칸을 고치면 단가대로 넣는 금액 줄이 따라간다(patchExh → syncBoothPrice).
