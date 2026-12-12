@@ -287,7 +287,7 @@ function matchQ(m, q){
 export function renderToday(){
   const el = document.getElementById('v-today');
   if(!el) return;
-  if(evAll){ renderEventAll(el); return; }
+  if(evAll){ renderEventAll(el); pruneDealDrafts(); return; }
   const r = roundById(curRoundId);
   const addLbl = document.getElementById('crm-add-lbl');
   if(addLbl && crmV === 'today') addLbl.textContent = r ? '명단 채우기' : '차수 만들기';
@@ -429,6 +429,7 @@ export function renderToday(){
             + (list.length > showLimit ? `<button class="btn" style="align-self:center" onclick="contactShowMore()">${list.length - showLimit}곳 더 보기</button>` : '')}
     </div>`;
   markCur();
+  pruneDealDrafts();
 }
 
 /* ══════════════════════════════════════════
@@ -1266,6 +1267,7 @@ export async function closeContactMember(mid){
   if(!m) return;
   const why = prompt('왜 끝내나요? (예: 대상 아님 · 참가 안 함 · 담당자 없음)', '');
   if(why === null) return;
+  delete dealDraft[mid];
   await patchMember(m, { closed_at: today(), closed_reason: why.trim() });
 }
 /* 연락 안 함으로 옮기기 — 태그를 달고 끝낸다. 여러 곳을 한 번에 */
@@ -1274,6 +1276,7 @@ export async function moveToDnc(mids){
   if(!ms.length) return;
   if(ms.length > 1 && !confirm(`${ms.length}곳을 «연락 안 함» 명단으로 옮길까요?\n이 행사에서는 더 연락하지 않도록 다른 목록에서 빠져요.`)) return;
   const t = today();
+  ms.forEach(m => { delete dealDraft[m.id]; });
   const rows = ms.map(m => ({ id: m.id, tags: [...tagsOf(m), DNC].join(','), closed_at: m.closed_at || t, closed_reason: m.closed_reason || DNC }));
   const before = ms.map(m => ({ m, tags: m.tags, closed_at: m.closed_at, closed_reason: m.closed_reason }));
   rows.forEach((row, i) => Object.assign(ms[i], row));
@@ -1333,6 +1336,29 @@ export async function toggleContactDeal(mid){
 export function contactDealInput(mid, k, v){
   (dealDraft[mid] = dealDraft[mid] || {})[k] = v;
 }
+/* 저장 안 한 상담 메모 정리 — 남아 있으면 typing()이 참으로 남아 팀원 기록 받기(syncContactNow)가 멈춘다(12-13 리뷰).
+   · 화면에서 상담 메모 칸이 사라진 줄(다른 차수·행사 전체로 감, 거르기로 빠짐, 옮김·뺌·연락 안 함)은 그릴 때마다 지운다(pruneDealDrafts)
+   · 끝내기·연락 안 함으로 옮기기는 그 자리에서 지운다
+   · 다른 카드를 누르면 앞 카드의 글을 지우고 알림의 «되돌리기»로 살린다(restoreDealDraft) */
+let droppedDeal = null;
+function pruneDealDrafts(){
+  Object.keys(dealDraft).forEach(mid => { if(!document.getElementById(`dl-want_booth-${mid}`)) delete dealDraft[mid]; });
+}
+function dropOtherDealDrafts(keepMid){
+  const gone = Object.keys(dealDraft).filter(mid => mid !== keepMid && Object.keys(dealDraft[mid]).length);
+  if(!gone.length) return;
+  droppedDeal = Object.fromEntries(gone.map(mid => [mid, dealDraft[mid]]));
+  gone.forEach(mid => { delete dealDraft[mid]; });
+  const m = ROUND_MEMBERS.find(x => x.id === gone[0]);
+  contactToast(`${m ? `<b>${escapeHtml(memberName(m))}</b> — ` : ''}저장 안 한 상담 메모를 지웠어요`, 'restoreDealDraft()');
+}
+export function restoreDealDraft(){
+  if(!droppedDeal) return;
+  document.getElementById('contact-toast')?.remove();
+  Object.assign(dealDraft, droppedDeal);
+  droppedDeal = null;
+  renderToday();
+}
 const DEAL_SAVE_KEYS = ['interest', ...DEAL_FIELDS.map(([k]) => k), 'next_at', 'assignee'];
 const DEAL_LABEL = Object.fromEntries([['interest', '관심도'], ['next_at', '다음 연락'], ['assignee', '담당'], ...DEAL_FIELDS.map(([k, l]) => [k, l])]);
 export async function saveContactDeal(mid){
@@ -1343,6 +1369,16 @@ export async function saveContactDeal(mid){
   if(vals.interest && !['상', '중', '하'].includes(vals.interest)) vals.interest = '';
   const patch = {};
   Object.entries(vals).forEach(([k, v]) => { if(v !== String(m[k] ?? '').trim()) patch[k] = v; });
+  /* 다음 연락일 — recordContact의 «날짜…» 칸과 같은 검사·문구. 고친 때만 본다(전에 정해 둔 지난 날은 다른 칸 저장을 막지 않는다).
+     막으면 날짜만 원래 값으로 두고 나머지 치던 글은 카드에 남긴다 */
+  if(patch.next_at && (!/^\d{4}-\d{2}-\d{2}$/.test(patch.next_at) || patch.next_at < today())){
+    const bad = patch.next_at;
+    delete vals.next_at;
+    dealDraft[mid] = vals;
+    renderToday();
+    contactToast(`다음 연락일은 오늘(${escapeHtml(today())})부터 고를 수 있어요 — ${escapeHtml(bad)}은(는) 저장하지 않았어요`);
+    return;
+  }
   delete dealDraft[mid];
   if(!Object.keys(patch).length){ renderToday(); contactToast(`<b>${escapeHtml(memberName(m))}</b> — 바뀐 상담 메모가 없어요`); return; }
   if(!(await patchMember(m, patch))){
@@ -1674,7 +1710,7 @@ const shortcutsOn = () => curApp === 'crm' && crmV === 'today' && !evAll && !!do
   && !OVERLAYS.some(id => document.getElementById(id)) && !anyOverlayOpen();
 document.addEventListener('mousedown', (e) => {
   const c = e.target.closest?.('#v-today [id^="rm-"]');
-  if(c){ activeMid = c.id.slice(3); markCur(); }
+  if(c){ activeMid = c.id.slice(3); dropOtherDealDrafts(activeMid); markCur(); }
   // 열어 둔 «⋯» 메뉴는 밖을 누르면 닫는다
   document.querySelectorAll('details.ct-more[open]').forEach(d => { if(!d.contains(e.target)) d.removeAttribute('open'); });
 });
@@ -1720,6 +1756,7 @@ function typing(){
   return inView || Object.keys(personForm).length || editOpen.size || Object.keys(dealDraft).length
     || document.getElementById('round-ed') || document.getElementById('round-fill') || document.getElementById('round-import') || document.getElementById('round-assign');
 }
+export const contactTyping = () => !!typing();   // 상담 메모 draft 정리 확인용(테스트 로그인 콘솔)
 export async function syncContactNow(force){
   if(busy) return;
   const data = await reloadContactData();
@@ -2413,7 +2450,7 @@ Object.assign(window, {
   openContactCat, filterContactCat, reclassifyContactCommit, undoContactReclassify,
   fillMode, fillPickSec, openSendToRound, openAssign, assignCommit, setContactOwner, sendRoundInfo, sendCommit, setContactNotToday, openMoveMember, moveMemberCommit,
   moveToDnc, restoreFromDnc, setContactInt,
-  toggleContactDeal, contactDealInput, saveContactDeal, setContactDealFil,
+  toggleContactDeal, contactDealInput, saveContactDeal, setContactDealFil, restoreDealDraft,
   pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setEvAllView, toggleNavClosed, exportRoundList, exportEvAllCoXlsx, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactEdit, askContactPitch, closeContactPitch,
   pickContactPerson, pickContactChannel, recordContact, undoContactAttempt, setContactNext,
   toggleContactGoal, closeContactMember, reopenContactMember, saveContactMemberEdit, removeContactMember,
