@@ -41,6 +41,7 @@ const DATA = process.env.BOOTH_DUP_DATA || 'C:/Users/cdaky/.orca/bots/crm-2/data
 const EVENT = 'EVK';
 const PRICE_ORIGIN = 'booth_price';
 const RECORD_ORIGIN = 'booth_app';
+const DISCOUNT_ORIGIN = 'special_discount';   // 정산 특별할인가 — js/features/exhibition/exh-discount.js
 const NO_BOOTH_TYPE = 'No Booth';
 const TIERS = [['early', '조기'], ['pre', '사전'], ['regular', '일반']];
 
@@ -150,31 +151,25 @@ function plan(data){
     const all = () => active.map((e) => (e.id === x.id ? after : e));
     let p = priceFor(after, all(), data);
     /* 지금 금액(조기 약속·할인 등)을 그대로 — 1) 단가 구간이 비어 있으면 지금 금액이 나오는 구간을 직접 정한다.
-       2) 그래도 안 맞고 청구 부스 수가 비어 있으면, 지금 금액 = 단가 × 정수 N인 N을 청구 부스 수로(실제 수보다 작을 때만),
-          «청구 수 차이 사유»가 비어 있으면 줄 메모를 옮겨 둔다(가제트: 10부스 · 특별 할인 6부스 값).
+       2) 그래도 안 맞고 옛 직접 줄이 단가표보다 싸면(특별 할인), 그 차이를 정산 «특별할인가» 장치(exh-discount.js —
+          origin='special_discount' 음수 «기타» 줄 한 줄)로 넣는다. 청구 부스 수로 흉내 내지 않는다(오너 12-12 가제트:
+          청구 부스 수는 비워 실제 10, 정가 11,000,000 − 할인 4,400,000 = 6,600,000). 이미 할인 줄이 있으면 건너뛴다.
        이미 적힌 칸을 바꿔야만 맞으면 건너뛴다. */
     if (p.amount !== row.nowAmount){
       row.autoTier = p.tier; row.autoAmount = p.amount;
       const hit = s(x.price_tier) ? '' : TIERS.map(([k]) => k).find((k) => priceFor(after, all(), data, k).amount === row.nowAmount);
       if (hit){ row.keepTier = hit; after = { ...after, price_tier: hit }; p = priceFor(after, all(), data, hit); }
     }
-    if (p.amount !== row.nowAmount && !s(x.billed_booth_qty) && p.unit){
-      const n = row.nowAmount / p.unit;
-      if (Number.isInteger(n) && n > 0 && n < p.qty){
-        row.keepBilled = String(n);
-        row.keepNote = s(x.booth_qty_note) ? '' : (s(line.note) || '지금 청구 금액 그대로(옮기기 12-12)').slice(0, 200);
-        after = { ...after, billed_booth_qty: row.keepBilled };
-        p = priceFor(after, all(), data, row.keepTier || undefined);
-      }
-    }
-    if (p.amount !== row.nowAmount) row.flags.push(`지금 금액 ${won(row.nowAmount)}이 진행 탭 빈 칸만 채워서는 안 나옴(단가표 ${tierLabel(p.tier)} ${won(p.unit)} × ${p.billedQty} = ${won(p.amount)}) — 사람이 정함`);
+    const hasDisc = items.some((i) => i.exhibitor_id === x.id && s(i.origin) === DISCOUNT_ORIGIN && !s(i.voided_at));
+    if (p.amount > row.nowAmount && kind === 'manual' && p.unit && !hasDisc) row.discount = p.amount - row.nowAmount;
+    row.net = p.amount - (row.discount || 0);
+    if (row.net !== row.nowAmount) row.flags.push(`지금 금액 ${won(row.nowAmount)}이 진행 탭 빈 칸만 채워서는 안 나옴(단가표 ${tierLabel(p.tier)} ${won(p.unit)} × ${p.billedQty} = ${won(p.amount)}) — 사람이 정함`);
     if (!p.unit) row.flags.push(`단가 없음(${tierLabel(p.tier)} ${p.cur})`);
     Object.assign(row, { line, newType, newQty, ...p });
     /* 진행 탭에서 실제로 채울 칸(비어 있던 것만) — 이미 값이 있는 칸은 건드리지 않는다 */
-    row.fill = [['booth_type', newType, '타입'], ['booth_qty', newQty, '수'], ['price_tier', row.keepTier, '단가 구간'],
-      ['billed_booth_qty', row.keepBilled, '청구 부스 수'], ['booth_qty_note', row.keepNote, '청구 수 차이 사유']]
+    row.fill = [['booth_type', newType, '타입'], ['booth_qty', newQty, '수'], ['price_tier', row.keepTier, '단가 구간']]
       .filter(([k, v]) => !s(x[k]) && s(v)).map(([k, v, l]) => ({ k, v, l }));
-    row.changed = p.amount !== row.nowAmount;
+    row.changed = row.net !== row.nowAmount;
   }
   return out;
 }
@@ -187,10 +182,10 @@ function printTable(rows){
     const now = `${s(x.booth_type) || '—'} · ${s(x.booth_qty) || '—'} · ${s(x.billed_booth_qty) || '—'}`;
     const ln = (r.kind === 'manual' ? '[직접] ' : '[접수] ') + r.app.map((i) => `${s(i.name)} · ${s(i.qty) || '—'} · ${won(num(i.amount))}`).join(' / ');
     const will = r.flags.length ? '옮기지 않음'
-      : `진행 탭 ${r.fill.length ? r.fill.map((f) => `${f.l} 빈 칸 ← ${f.k === 'price_tier' ? `«${tierLabel(f.v)}»(자동이면 ${tierLabel(r.autoTier)} ${won(r.autoAmount)})` : f.k === 'booth_qty_note' ? '줄 메모' : f.k === 'billed_booth_qty' ? `${f.v}(비우면 ${won(r.autoAmount)})` : f.v}`).join(', ') : '값 그대로(채울 빈 칸 없음)'} / 자동 줄 «${r.name}» ${r.cur} ${won(r.unit)} × ${r.billedQty} = ${won(r.amount)} / ${r.kind === 'manual' ? '직접' : '접수'} 줄 → 기록(청구 제외)`;
+      : `진행 탭 ${r.fill.length ? r.fill.map((f) => `${f.l} 빈 칸 ← ${f.k === 'price_tier' ? `«${tierLabel(f.v)}»(자동이면 ${tierLabel(r.autoTier)} ${won(r.autoAmount)})` : f.v}`).join(', ') : '값 그대로(채울 빈 칸 없음)'} / 자동 줄 «${r.name}» ${r.cur} ${won(r.unit)} × ${r.billedQty} = ${won(r.amount)}${r.discount ? ` / 특별할인가 −${won(r.discount)}(정산 할인가 장치) → 청구 ${won(r.net)}` : ''} / ${r.kind === 'manual' ? '직접' : '접수'} 줄 → 기록(청구 제외)`;
     const verdict = r.flags.length ? `⚠ 건너뜀 — ${r.flags.join(', ')}`
-      : r.changed ? `⚠ 금액 바뀜 ${won(r.nowAmount)} → ${won(r.amount)} (${r.amount - r.nowAmount > 0 ? '+' : ''}${won(r.amount - r.nowAmount)}) — 기본 건너뜀`
-      : `✓ 옮김 — 금액 전 ${won(r.nowAmount)} / 후 ${won(r.amount)} 같음`;
+      : r.changed ? `⚠ 금액 바뀜 ${won(r.nowAmount)} → ${won(r.net)} (${r.net - r.nowAmount > 0 ? '+' : ''}${won(r.net - r.nowAmount)}) — 기본 건너뜀`
+      : `✓ 옮김 — 청구 전 ${won(r.nowAmount)} / 후 ${won(r.net)} 같음`;
     console.log(`| ${x.company_name} | ${now} | ${ln} | ${will} | ${verdict} |`);
     if (WHY[x.company_name]) console.log(`|  | ↳ 왜 안 맞나 |  | ${WHY[x.company_name]} |  |`);
   }
@@ -216,14 +211,16 @@ async function forward(client){
     if (was !== now) drift.push(`${x.company_name} ${won(was)} → ${won(now)}`);
   }
   console.log(`다른 기업 자동 줄(다음 동기화 기준) 바뀌는 곳: ${drift.length ? drift.join(', ') : '없음'}`);
-  const sumBefore = go.reduce((a, r) => a + r.nowAmount, 0), sumAfter = go.reduce((a, r) => a + r.amount, 0);
-  console.log(`옮길 곳 부스 금액 합계: 전 ${won(sumBefore)} / 후 ${won(sumAfter)}${sumBefore === sumAfter ? ' — 같음' : ' — ⚠ 다름'}`);
+  const sumBefore = go.reduce((a, r) => a + r.nowAmount, 0), sumAfter = go.reduce((a, r) => a + r.net, 0);
+  const discSum = go.reduce((a, r) => a + (r.discount || 0), 0);
+  console.log(`옮길 곳 부스 청구 합계(특별할인 반영): 전 ${won(sumBefore)} / 후 ${won(sumAfter)}${sumBefore === sumAfter ? ' — 같음' : ' — ⚠ 다름'}`);
   /* 행사 전체 부스 청구 합계(취소 안 된 기업·청구 줄) — 옮기기 전과 뒤가 같아야 한다 */
   const liveIds = new Set(data.xs.filter((x) => x.status !== '취소').map((x) => x.id));
   const billBooth = data.items.filter((i) => liveIds.has(i.exhibitor_id) && i.category === 'booth' && !s(i.voided_at) && s(i.billable) !== 'no');
   const evBefore = billBooth.reduce((a, i) => a + num(i.amount), 0);
   const evAfter = evBefore - sumBefore + sumAfter;
-  console.log(`${EVENT} 전체 부스 청구 합계: 전 ${won(evBefore)} / 후 ${won(evAfter)}${evBefore === evAfter ? ' — 같음' : ' — ⚠ 다름'}`);
+  console.log(`${EVENT} 전체 부스 청구 합계(이번에 넣는 특별할인 ${won(discSum)} 반영): 전 ${won(evBefore)} / 후 ${won(evAfter)}${evBefore === evAfter ? ' — 같음' : ' — ⚠ 다름'}`);
+  if (discSum) console.log(`  (부스 분류 줄만 더하면 후 ${won(evAfter + discSum)} — 할인은 «기타» 분류 특별할인 줄 −${won(discSum)}로 들어가 기업 청구 합계는 같음)`);
   console.log(`\n대상 ${rows.length}곳 · 옮길 곳 ${go.length}곳(금액 그대로 ${go.filter((r) => !r.changed).length}${INCLUDE_CHANGED ? ` + 금액 바뀜 ${go.filter((r) => r.changed).length}` : ''}) · 건너뜀 ${rows.length - go.length}곳`);
   if (APPLY && String(go.length) !== argOf('--expect')) fail(`옮길 곳이 ${go.length}곳 — --expect ${go.length}을 붙여야 저장해요`);
   /* 시험 실행은 표만 — 쓰기 문(되돌릴 것이라도)을 운영에 보내지 않는다 */
@@ -237,9 +234,8 @@ async function forward(client){
     /* 빈 칸만 채운다 — 저장 사이 누가 진행 탭에 값을 넣었어도 덮어쓰지 않게 문 안에서도 COALESCE */
     await client.query(`UPDATE exhibitors SET booth_type = COALESCE(NULLIF(booth_type, ''), $2),
       booth_qty = COALESCE(NULLIF(booth_qty, ''), $3), price_tier = COALESCE(NULLIF(price_tier, ''), NULLIF($4, '')),
-      billed_booth_qty = COALESCE(NULLIF(billed_booth_qty, ''), NULLIF($5, '')),
-      booth_qty_note = COALESCE(NULLIF(booth_qty_note, ''), NULLIF($6, '')) WHERE id = $1`,
-      [x.id, r.newType, r.newQty, r.keepTier || '', r.keepBilled || '', r.keepNote || '']);
+      WHERE id = $1`,
+      [x.id, r.newType, r.newQty, r.keepTier || '']);
     /* 그사이 화면에서 자동 줄이 생겼으면 이 기업은 멈춘다(자동 줄 둘이 되지 않게) */
     const dup = await client.query(`SELECT 1 FROM exhibitor_items WHERE exhibitor_id = $1 AND origin = $2 AND COALESCE(voided_at, '') = ''`, [x.id, PRICE_ORIGIN]);
     if (dup.rowCount) fail(`${x.company_name}: 진행 탭 자동 금액 줄이 이미 생겼어요 — 다시 dry run부터`);
@@ -251,6 +247,16 @@ async function forward(client){
       [id, x.id, r.name, String(r.qty), String(r.unit), String(r.amount), r.cur, PRICE_ORIGIN,
         r.cur === 'KRW' ? '부스 단가에서 자동 · VAT 포함' : '부스 단가에서 자동', String(sort)]);
     backup[backup.length - 1].autoLineId = id;
+    if (r.discount){
+      /* 정산 «특별할인가»와 같은 모양(exh-discount.js setSpecialDiscount) — 한 기업 한 줄 */
+      const has = await client.query(`SELECT 1 FROM exhibitor_items WHERE exhibitor_id = $1 AND origin = $2 AND COALESCE(voided_at, '') = ''`, [x.id, DISCOUNT_ORIGIN]);
+      if (has.rowCount) fail(`${x.company_name}: 특별할인 줄이 이미 생겼어요 — 다시 dry run부터`);
+      const did = `XI-${Date.now() + 1}_${Math.floor(Math.random() * 1000)}`;
+      await client.query(`INSERT INTO exhibitor_items (id, exhibitor_id, category, name, qty, unit_price, amount, currency, billable, origin, note, sort_order, catalog_id, app_id, change_kind)
+        VALUES ($1, $2, 'etc', '특별할인', '', '', $3, $4, 'yes', $5, $6, $7, '', '', '')`,
+        [did, x.id, String(-r.discount), r.cur, DISCOUNT_ORIGIN, '정산 특별할인가 — 옛 직접 부스 줄 금액 그대로(옮기기 12-12)', String(sort + 1)]);
+      backup[backup.length - 1].discountLineId = did;
+    }
   }
   if (APPLY && backup.length){
     fs.mkdirSync(DATA, { recursive: true });
@@ -273,7 +279,8 @@ async function backward(client){
       [b.exhibitor.id, b.exhibitor.booth_type, b.exhibitor.booth_qty, b.exhibitor.price_tier, b.exhibitor.billed_booth_qty ?? null, b.exhibitor.booth_qty_note ?? null]);
     await client.query(`UPDATE exhibitor_items SET origin = $2, billable = $3 WHERE id = $1`, [b.appLine.id, b.appLine.origin, b.appLine.billable]);
     const d = await client.query(`DELETE FROM exhibitor_items WHERE id = $1 AND origin = $2`, [b.autoLineId, PRICE_ORIGIN]);
-    console.log(`  · ${b.exhibitor.id} 진행 탭·접수 줄 되돌림, 자동 줄 ${d.rowCount ? '지움' : '없음(이미 지워졌거나 화면에서 바뀜)'}`);
+    if (b.discountLineId) await client.query(`DELETE FROM exhibitor_items WHERE id = $1 AND origin = $2`, [b.discountLineId, DISCOUNT_ORIGIN]);
+    console.log(`  · ${b.exhibitor.id} 진행 탭·접수 줄 되돌림${b.discountLineId ? '·특별할인 줄 지움' : ''}, 자동 줄 ${d.rowCount ? '지움' : '없음(이미 지워졌거나 화면에서 바뀜)'}`);
   }
 }
 
