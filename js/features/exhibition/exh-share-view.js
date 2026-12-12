@@ -18,9 +18,9 @@
    탭(exh-tab.js)은 이 파일을 import하지 않는다 — window로만 부른다(대시보드와 같은 방식, 고리 없음).
 ═══════════════════════════════════════════════════════════════ */
 
-import { CONTACT_ROUNDS, ROUND_MEMBERS, exhEvent, invoicesFor, taxInvoicesFor, openAppFor, openInquiriesFor, logsFor, liveItemsFor } from '../../state.js';
+import { CONTACT_ROUNDS, ROUND_MEMBERS, exhEvent, invoicesFor, taxInvoicesFor, openAppFor, openInquiriesFor, logsFor, liveItemsFor, appsFor } from '../../state.js';
 import { escAttr, escapeHtml, isMobile } from '../../utils.js';
-import { isPending } from '../../shared/mail/mail-mark.js';
+import { isPending, isInbound } from '../../shared/mail/mail-mark.js';
 import { CANCELLED, boothQtyInfo, fmtMoney, invoiceGap, liveInvoices, money, needsReissue, settleState, taxNeed } from './exh-calc.js';
 import { discountOf } from './exh-discount.js';
 import { exhCategory } from './exh-category.js';
@@ -159,13 +159,55 @@ function equipBadge(x){
   return e ? `<span class="xs-b xs-b-sm ${e.cls}" title="${escAttr(e.tip)}">${e.txt}</span>` : DASH;
 }
 
-/* 받은 것 — 매뉴얼 회신(서류)·도록 자료. 진행 탭·프로그램북 탭과 같은 칸, 같은 체크 모양 */
+/* ── 팔로업 필요 — 새로 들어왔는데 아직 처리 안 한 것. 모두 기존 값, 해제도 기존 단추 ──
+   새 신청서     접수 이력(exhibitor_apps)의 «최초» 접수가 «반영 완료»(handled_at) 전 → 신청서 탭 «반영 완료»로 빠진다
+   새 추가·비품  «최초»가 아닌 접수(추가·변경)가 «반영 완료» 전 = 비품 칸 «미반영»과 같은 값
+   새 회신 메일  받은 메일 중 «처리 완료»(status done) 안 누른 것 + 답 안 단 문의(answered_at 빈칸)
+                 — 기업리스트 맨 위 «답 안 한 요청·문의»와 같은 판정. 메일 탭 «✓ 처리 완료»(setMailDone)로 빠진다 */
+const openApps = (x) => appsFor(x.id).filter(a => !String(a.handled_at || '').trim());
+const pendingMail = (x) => logsFor(x.id).filter(isPending).length + openInquiriesFor(x.id).filter(l => !isPending(l)).length;
+export function followOf(x){
+  if(x.status === CANCELLED) return [];
+  const r = [];
+  const apps = openApps(x);
+  const first = apps.filter(a => (a.kind || '최초') === '최초').length, more = apps.length - first;
+  if(first) r.push({ k: 'app', label: '새 신청서', tab: 'apply', why: '받은 신청서를 아직 «반영 완료» 안 했어요 — 신청서 탭에서 반영 완료하면 빠져요' });
+  if(more) r.push({ k: 'add', label: `새 추가 요청${more > 1 ? ` ${more}` : ''}`, tab: 'apply', why: '추가·비품 신청을 아직 «반영 완료» 안 했어요 — 신청서 탭에서 반영 완료하면 빠져요' });
+  const m = pendingMail(x);
+  if(m) r.push({ k: 'mail', label: `새 메일${m > 1 ? ` ${m}` : ''}`, tab: 'logs', why: '받은 메일·문의를 아직 «처리 완료» 안 했어요 — 메일 탭에서 처리 완료하면 빠져요' });
+  return r;
+}
+function followMark(x){
+  const f = followOf(x);
+  if(!f.length) return '';
+  return `<button class="xs-new" title="${escAttr(f.map(v => `${v.label}: ${v.why}`).join('\n'))}"
+    onclick="event.stopPropagation();openExhDr('${escAttr(x.id)}','${f[0].tab}')">새로</button>`;
+}
+/* 사유 한 줄 — 표에서는 «새로»를 이 줄 앞에 둔다(이름 옆에 두면 140px 칸에서 이름이 잘린다) */
+function followLine(x, mark = false){
+  const f = followOf(x);
+  return f.length ? `<div class="xs-follow">${mark ? followMark(x) : ''}${f.map(v => `<span title="${escAttr(v.why)}">${escapeHtml(v.label)}</span>`).join(' · ')}</div>` : '';
+}
+
+/* 받은 것 — 신청서·메일 회신·매뉴얼·도록.
+   신청서·메일은 읽기만(신청서 = 접수 이력, 메일 = 받은 메일 기록) — 누르면 그 탭이 열린다. 손 체크를 따로 두지 않는다.
+   매뉴얼·도록은 진행 탭·프로그램북 탭과 같은 칸을 같은 함수로 켜고 끈다.
+   상자: 초록 ✓ = 받음 · 주황 = 새로 들어와 아직 처리 전(팔로업) · 빈 상자 = 아직 없음 */
 function gotItems(x){
   const lock = exhLocked() || x.status === CANCELLED;
+  const box = (st) => `<span class="xs-ck xs-ck-sm${st === 'on' ? ' on' : st === 'new' ? ' new' : ''}">${st === 'on' ? '✓' : ''}</span>`;
   const it = (on, label, date, fn, tip) => `<button class="xs-got${on ? ' on' : ''}"${lock ? ' disabled' : ''}
-    title="${escAttr(tip)}${date ? ` · ${escAttr(date)}` : ''}" onclick="event.stopPropagation();${fn}"><span class="xs-ck xs-ck-sm${on ? ' on' : ''}">${on ? '✓' : ''}</span>${label}</button>`;
+    title="${escAttr(tip)}${date ? ` · ${escAttr(date)}` : ''}" onclick="event.stopPropagation();${fn}">${box(on ? 'on' : '')}${label}</button>`;
+  const view = (st, label, tab, tip) => `<button class="xs-got${st ? ' on' : ''}" title="${escAttr(tip)}"
+    onclick="event.stopPropagation();openExhDr('${escAttr(x.id)}','${tab}')">${box(st)}${label}</button>`;
+  const app = cellState(x, stepOf('app_received_at')).state === 'done';
+  const appNew = openApps(x).some(a => (a.kind || '최초') === '최초');
+  const mails = logsFor(x.id).filter(isInbound);
+  const mailNew = pendingMail(x) > 0;
   const dir = x.directory_received === 'yes' || !!x.directory_received_at;
-  return it(!!x.manual_replied_at, '매뉴얼', x.manual_replied_at, `toggleExhDate('${escAttr(x.id)}','manual_replied_at','매뉴얼 회신')`, '진행 탭 «매뉴얼 회신»과 같은 칸')
+  return view(appNew ? 'new' : app ? 'on' : '', '신청서', 'apply', appNew ? '받은 신청서를 아직 «반영 완료» 안 했어요' : app ? `신청서 접수 ${x.app_received_at || ''}` : '신청서 접수 기록이 없어요')
+    + view(mailNew ? 'new' : mails.length ? 'on' : '', '메일 회신', 'logs', mailNew ? '«처리 완료» 안 누른 받은 메일·문의가 있어요' : mails.length ? `받은 메일 ${mails.length}통 — 모두 처리함` : '받은 메일이 없어요')
+    + it(!!x.manual_replied_at, '매뉴얼', x.manual_replied_at, `toggleExhDate('${escAttr(x.id)}','manual_replied_at','매뉴얼 회신')`, '진행 탭 «매뉴얼 회신»과 같은 칸')
     + it(dir, '도록', x.directory_received_at, `toggleExhFlag('${escAttr(x.id)}','directory_received','directory_received_at','자료 수신')`, '프로그램북 탭 «자료 수신»과 같은 칸');
 }
 
@@ -204,6 +246,7 @@ const SHARE_FILS = {
   gap:   (x) => gapTags(x).length > 0,
   noapp: (x) => gapTags(x).some(t => t.k === 'noapp'),
   free:  (x) => !!(x.grade && x.grade !== 'Exhibitor') || issueTags(x).some(t => t.k === 'free'),
+  follow: (x) => followOf(x).length > 0,
 };
 export function setShareFil(k){ exhUi.shareFil = exhUi.shareFil === k || k === 'all' ? '' : k; exhUi.shareTag = ''; window.renderExh?.(); }
 export function setShareTag(k){ exhUi.shareTag = exhUi.shareTag === k ? '' : k; window.renderExh?.(); }
@@ -239,6 +282,9 @@ function statsHtml(all){
   const part = all.filter(x => settleState(x).state === 'partial').length;
   const iss = all.filter(SHARE_FILS.issue).length, gap = all.filter(SHARE_FILS.gap).length;
   const cx = cancelledExhibitors(exhEvent).length;
+  const fol = all.filter(SHARE_FILS.follow);
+  const folSub = ['app', 'add', 'mail'].map(k => [k, fol.filter(x => followOf(x).some(v => v.k === k)).length])
+    .filter(([, c]) => c).map(([k, c]) => `${{ app: '신청', add: '추가', mail: '메일' }[k]} ${c}`).join(' · ');
   const pct = (n) => N ? Math.round(n / N * 100) : 0;
   const card = ({ l, n, of, sub, cls = '', fil = '', tip = '' }) => `<div class="xs-kpi${cls ? ' ' + cls : ''}${fil ? ' xs-kpi-go' : ''}${fil && exhUi.shareFil === fil ? ' on' : ''}"${
       fil ? ` role="button" tabindex="0" onclick="setShareFil('${fil}')" title="${escAttr(tip)}"` : ''}>
@@ -248,6 +294,7 @@ function statsHtml(all){
     <div class="xs-kpi-s">${sub || '&nbsp;'}</div></div>`;
   const a = done('app_received_at'), i = done('calc:invoice'), t = done('calc:tax');
   return `<div class="sec"><div class="xs-kpis">
+    ${card({ l: '팔로업 필요', n: fol.length, sub: folSub || '새로 들어온 것 없음', cls: fol.length ? 'xs-nw' : '', fil: 'follow', tip: '새 신청서·새 추가 요청·처리 안 한 받은 메일이 있는 기업 — 누르면 그 기업만' })}
     ${card({ l: '참가사', n: N, sub: cx ? `취소 ${cx}곳 제외` : '취소 없음' })}
     ${card({ l: '신청서', n: a, of: N, sub: `${pct(a)}% · 없음 ${N - a}`, fil: 'noapp', tip: '누르면 신청서 없는 기업만' })}
     ${card({ l: '인보이스', n: i, of: N, sub: `${pct(i)}% · 발송 ${sent}` })}
@@ -272,6 +319,7 @@ function chipsHtml(base, shown){
   const tag = exhUi.shareTag ? `<button class="xs-chip on" onclick="setShareTag('')">${escapeHtml(TAG_LABEL[exhUi.shareTag] || exhUi.shareTag)} ✕</button>` : '';
   return `<div class="sec sec-bar xs-chips">
     ${chip('all', '전체', base.length)}
+    ${chip('follow', '팔로업 필요', n(SHARE_FILS.follow), 'xs-sw-new')}
     ${chip('owing', '미입금·부분입금', n(SHARE_FILS.owing))}
     ${chip('noapp', '신청서 없음', n(SHARE_FILS.noapp))}
     ${chip('issue', '특이사항', n(SHARE_FILS.issue), 'xs-is')}
@@ -293,7 +341,7 @@ function nameCell(x){
   return `<td class="xs-nm"><div class="xs-nm-h"><span class="xs-nm-ko${off ? ' off' : ''}" title="${escAttr(nm.ko)}">${escapeHtml(nm.ko)}</span>${
     off ? '<span class="xs-pill xs-pill-cx">취소</span>' : ''}${sp ? `<span class="xs-pill">${escapeHtml(x.grade)}</span>` : ''}${
     isBookOnly(x) ? '<span class="xs-pill">프로그램북만</span>' : ''}</div>${
-    nm.en ? `<div class="xs-sub xs-ell">${escapeHtml(nm.en)}</div>` : ''}</td>`;
+    nm.en ? `<div class="xs-sub xs-ell">${escapeHtml(nm.en)}</div>` : ''}${followLine(x, true)}</td>`;
 }
 
 const SHARE_STEPS = ['app_received_at', 'calc:invoice', 'calc:tax', 'calc:payment'];
@@ -340,17 +388,17 @@ function cardsHtml(list){
     const meta = [b.actual ? `${b.actual}부스${b.differs ? `(청구 ${b.billed})` : ''}` : '부스 —', x.booth_type, exhCategory(x).list.join(' · ')].filter(Boolean).map(escapeHtml).join(' · ');
     const lbl = { app_received_at: '신청서', 'calc:invoice': '인보이스', 'calc:tax': '계산서', 'calc:payment': '입금' };
     return `<div class="xs-card${off ? ' xs-off' : ''}" onclick="openExhDr('${escAttr(x.id)}')">
-      <div class="xs-card-h"><span class="xs-nm-ko${off ? ' off' : ''}">${escapeHtml(nm.ko)}</span>${
+      <div class="xs-card-h">${followMark(x)}<span class="xs-nm-ko${off ? ' off' : ''}">${escapeHtml(nm.ko)}</span>${
         off ? '<span class="xs-pill xs-pill-cx">취소</span>' : ''}${x.grade && x.grade !== 'Exhibitor' ? `<span class="xs-pill">${escapeHtml(x.grade)}</span>` : ''}
         <span class="xs-card-rep">${rep ? escapeHtml(rep) : '담당 —'}</span></div>
-      <div class="xs-sub xs-ell">${meta}</div>
+      <div class="xs-sub xs-ell">${meta}</div>${followLine(x)}
       <div class="xs-card-st">${SHARE_STEPS.map(k => `<div class="xs-card-s"${k === 'app_received_at' ? ` onclick="event.stopPropagation();openExhDr('${escAttr(x.id)}','apply')"` : ''}>
         <div class="xs-card-l">${lbl[k]}</div>${stepInner(x, k)}</div>`).join('')}</div>
       <div class="xs-card-row">
         <span class="xs-card-k">비품</span>${equipBadge(x)}
-        <span class="xs-card-got">${gotItems(x)}</span>
         <span class="xs-card-amt xs-num">${s.billed ? `${fmtMoney(s.billed, s.cur)}<small>입금 ${s.paid ? fmtMoney(s.paid, s.cur) : '—'}</small>` : '청구 —'}</span>
       </div>
+      <div class="xs-card-got"><span class="xs-card-k">받은 것</span>${gotItems(x)}</div>
       ${tags ? `<div class="xs-card-tags">${tags}</div>` : ''}
       ${memo ? `<div class="xs-memo-t">${escapeHtml(memo)}</div>` : ''}
     </div>`;
@@ -360,7 +408,8 @@ function cardsHtml(list){
 
 export function renderShareView(list, all){
   const base = baseList(list);
-  const shown = applyShareFil(base);
+  const fl = new Set(base.filter(SHARE_FILS.follow).map(x => x.id));
+  const shown = applyShareFil(base).sort((a, b) => (fl.has(b.id) ? 1 : 0) - (fl.has(a.id) ? 1 : 0));
   const body = isMobile() ? cardsHtml(shown) : tableHtml(shown);
   return statsHtml(all) + chipsHtml(base, shown) + body;
 }

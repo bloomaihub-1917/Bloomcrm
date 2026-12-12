@@ -1276,7 +1276,7 @@ tr.row-sel{background:var(--ad)}
 .xs-seg-b.on{background:var(--i1);color:var(--W);font-weight:700}
 
 /* 숫자 카드 — 이름(작게) → 숫자(크게) → 진행 막대 → 보조 한 줄. 높이·자리 같게 */
-.xs-kpis{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:var(--gap-sec)}
+.xs-kpis{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:var(--gap-sec)}
 .xs-kpi{background:var(--W);border:1px solid var(--i6);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;gap:3px;min-width:0}
 .xs-kpi-go{cursor:pointer}
 .xs-kpi-go:hover{border-color:var(--i5)}
@@ -1286,6 +1286,8 @@ tr.row-sel{background:var(--ad)}
 .xs-kpi-n small{font-size:var(--fs-12);font-weight:500;color:var(--i4);margin-left:2px}
 .xs-kpi.xs-am .xs-kpi-n{color:var(--am)}
 .xs-kpi.xs-re .xs-kpi-n{color:var(--re)}
+.xs-kpi.xs-nw{border-color:var(--a)}
+.xs-kpi.xs-nw .xs-kpi-n{color:var(--a)}
 .xs-kpi-s{font-size:var(--fs-10_5);color:var(--i4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .xs-bar{height:4px;background:var(--i7);border-radius:2px;overflow:hidden}
 .xs-bar i{display:block;height:100%;background:var(--g)}
@@ -1299,6 +1301,7 @@ tr.row-sel{background:var(--ad)}
 .xs-sw{width:8px;height:8px;border-radius:2px;display:inline-block}
 .xs-sw.xs-is{background:var(--am)}
 .xs-sw.xs-gap{background:var(--W);border:1.5px solid var(--re)}
+.xs-sw.xs-sw-new{background:var(--a);border-radius:50%}
 .xs-sel{appearance:auto;padding:0 6px 0 10px;max-width:180px}
 .xs-chips-gap{flex:1}
 .xs-count{font-size:var(--fs-12);color:var(--i4);white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -1306,7 +1309,7 @@ tr.row-sel{background:var(--ad)}
 
 /* 표 — 머리 고정(전역 thead th sticky), 줄 구분선, 줄 위에 올리면 옅게 */
 .xs-tbl{width:100%;border-collapse:collapse;font-size:var(--fs-12)}
-.xs-tbl th,.xs-tbl td{padding:7px 6px}
+.xs-tbl th,.xs-tbl td{padding:7px 5px}
 .xs-tbl thead th{text-transform:none;letter-spacing:0;font-size:var(--fs-11);color:var(--i3);background:var(--i8);border-bottom:1px solid var(--i6)}
 .xs-tbl td{vertical-align:middle;border-bottom:1px solid var(--i7)}
 .xs-tbl tbody tr{cursor:pointer}
@@ -1339,6 +1342,11 @@ tr.row-sel{background:var(--ad)}
 .xs-ck.on{background:var(--g);border-color:var(--g)}
 .xs-ck-slot{visibility:hidden;cursor:default}
 .xs-ck-sm{width:14px;height:14px;font-size:var(--fs-9)}
+.xs-ck.new{background:var(--a);border-color:var(--a)}
+/* 팔로업 — 새로 들어와 아직 처리 전. 색은 파랑 하나(상태 색 초록·주황·빨강과 겹치지 않게) */
+.xs-new{flex:none;border:0;background:var(--a);color:var(--W);font:inherit;font-size:var(--fs-9_5);font-weight:700;border-radius:var(--rs);padding:0 5px;line-height:16px;cursor:pointer}
+.xs-follow{font-size:var(--fs-10_5);color:var(--a);font-weight:600;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.xs-follow .xs-new{margin-right:5px;vertical-align:1px}
 
 /* 특이사항(채운 주황)·빠진 데이터(빨강 테두리) — 같은 크기·모양 */
 .xs-tags-w{width:160px;white-space:normal;display:flex;flex-wrap:wrap;gap:3px}
@@ -1350,7 +1358,7 @@ tr.row-sel{background:var(--ad)}
 .xs-booth .xs-ell{width:118px}
 .xs-bill{font-size:var(--fs-10_5);font-weight:700;color:var(--am)}
 .xs-src{font-size:var(--fs-8_5);color:var(--i4);margin-left:2px;font-weight:600}
-.xs-got-row{display:flex;gap:10px;white-space:nowrap}
+.xs-got-row{display:grid;grid-template-columns:auto auto;gap:2px 6px;white-space:nowrap;justify-content:start}
 .xs-got{display:flex;align-items:center;gap:5px;border:0;background:none;font:inherit;font-size:var(--fs-11);color:var(--i4);cursor:pointer;padding:1px 0}
 .xs-got.on{color:var(--i2)}
 .xs-got:disabled{cursor:default}
@@ -1374,7 +1382,7 @@ tr.xs-off td{background:var(--i9);color:var(--i4)}
 .xs-card-s .xs-ck-slot{display:none}
 .xs-card-row{display:flex;align-items:center;gap:6px;font-size:var(--fs-11)}
 .xs-card-k{color:var(--i4);font-weight:600}
-.xs-card-got{display:flex;gap:10px;margin-left:6px}
+.xs-card-got{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:var(--fs-11)}
 .xs-card-amt{margin-left:auto;text-align:right;font-weight:700;color:var(--i1);font-size:var(--fs-12)}
 .xs-card-amt small{display:block;font-size:var(--fs-10);font-weight:500;color:var(--i4)}
 .xs-card-tags{display:flex;flex-wrap:wrap;gap:3px}
