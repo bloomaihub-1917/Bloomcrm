@@ -233,7 +233,7 @@ async function forward(client){
       appLine: { id: r.line.id, origin: r.line.origin, billable: r.line.billable } });
     /* 빈 칸만 채운다 — 저장 사이 누가 진행 탭에 값을 넣었어도 덮어쓰지 않게 문 안에서도 COALESCE */
     await client.query(`UPDATE exhibitors SET booth_type = COALESCE(NULLIF(booth_type, ''), $2),
-      booth_qty = COALESCE(NULLIF(booth_qty, ''), $3), price_tier = COALESCE(NULLIF(price_tier, ''), NULLIF($4, '')),
+      booth_qty = COALESCE(NULLIF(booth_qty, ''), $3), price_tier = COALESCE(NULLIF(price_tier, ''), NULLIF($4, ''))
       WHERE id = $1`,
       [x.id, r.newType, r.newQty, r.keepTier || '']);
     /* 그사이 화면에서 자동 줄이 생겼으면 이 기업은 멈춘다(자동 줄 둘이 되지 않게) */
