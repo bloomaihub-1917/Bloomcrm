@@ -341,6 +341,46 @@ tr.row-sel{background:var(--ad)}
 @media(max-width:480px){
   .ct-deal-r{grid-template-columns:4.5rem minmax(0,1fr)}
 }
+/* 컨택 «결과 고르기 도움»(TM 결과 규칙표, features/contact/contact-ai-ask.js ruleHintHtml) — 메모 칸 바로 아래 한 줄 */
+.ct-rule{order:-1;flex:1 1 100%;display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;font-size:var(--fs-11_5);color:var(--i3)}
+.ct-rule:empty{display:none}
+.ct-rule b{color:var(--i1)}
+.ct-rule .btn{padding:2px 8px;font-size:var(--fs-11_5)}
+.ct-rule-q{color:var(--am)}
+/* 컨택 «✨ AI에게 묻기» — 적기 → 가린 글 미리보기 → 제안 카드(칸 · 지금 값 → 바꿀 값 · 이유) → 반영 */
+.ct-ai-open{flex:1 1 100%;font-size:var(--fs-11_5)}
+.ct-ai-open a{color:var(--a);font-weight:600}
+.ct-ai{flex:1 1 100%;display:flex;flex-direction:column;gap:6px;border:1.5px solid var(--a);border-radius:var(--r);background:var(--W);padding:8px 10px;font-size:var(--fs-12);color:var(--i2)}
+.ct-ai-h{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;font-weight:700;color:var(--a)}
+.ct-ai-h a{margin-left:auto;font-weight:400;font-size:var(--fs-11);color:var(--i4)}
+.ct-ai-sub{font-size:var(--fs-11);font-weight:400;color:var(--i4)}
+.ct-ai-t{width:100%;box-sizing:border-box;field-sizing:content;min-height:calc(1.5em * 4 + 14px);max-height:calc(1.5em * 14 + 14px);resize:vertical;
+  font-family:inherit;font-size:var(--fs-13);line-height:1.5;padding:6px 8px;border:1px solid var(--i6);border-radius:var(--rs)}
+.ct-ai-f{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
+.ct-ai-n{font-size:var(--fs-11);color:var(--i4)}
+.ct-ai-lock{font-size:var(--fs-11);color:var(--i4);line-height:1.5}
+.ct-ai-pv{border:1px dashed var(--a);border-radius:var(--rs);background:var(--ad);padding:6px 8px;font-size:var(--fs-12_5, var(--fs-12));line-height:1.6;white-space:pre-wrap;word-break:break-word}
+.ct-ai-pv mark{background:var(--amb2);color:var(--amk);font-weight:700;border-radius:3px;padding:0 2px}
+.ct-ai-warn{font-size:var(--fs-11_5);color:var(--amk);background:var(--ab);border-radius:var(--rs);padding:4px 8px}
+.ct-ai-err{font-size:var(--fs-11_5);color:var(--re);font-weight:600}
+.ct-ai-sum{background:var(--ad);border-radius:var(--rs);padding:6px 8px;line-height:1.55;color:var(--i1)}
+.ct-ai-rows{display:flex;flex-direction:column}
+.ct-ai-row{display:grid;grid-template-columns:auto 6.5rem minmax(0,1fr);gap:2px 8px;align-items:start;padding:6px 0;border-bottom:1px solid var(--i8);cursor:pointer}
+.ct-ai-row>input{margin:3px 0 0}
+.ct-ai-row>b{font-size:var(--fs-12);color:var(--i1)}
+.ct-ai-row.ct-ai-off{cursor:default;color:var(--i4)}
+.ct-ai-v{display:flex;flex-direction:column;gap:1px;min-width:0;word-break:break-word}
+.ct-ai-v s{color:var(--i4)}
+.ct-ai-new{font-weight:700;color:var(--i1)}
+.ct-ai-new.ct-ai-none{color:var(--am)}
+.ct-ai-why{font-size:var(--fs-11);color:var(--i3)}
+.ct-ai-why.warn{color:var(--am)}
+.ct-ai-how{font-size:var(--fs-10_5);color:var(--i4)}
+.ct-ai-done{border-color:var(--g);line-height:1.6}
+.ct-ai-done .ct-ai-h{color:var(--g)}
+.ct-ai-filled{width:100%;font-size:var(--fs-11);color:var(--a);font-weight:600}
+.ct-ai-in{border-color:var(--a) !important;background:var(--ad)}
+@media(max-width:480px){.ct-ai-row{grid-template-columns:auto minmax(0,1fr)}.ct-ai-row>.ct-ai-v{grid-column:2}}
 /* 현황표 담당자 비교 «💬 상담 중» 칸 */
 .gs-deal{display:inline-block;padding:1px 7px;border-radius:var(--rd-pill);background:var(--pb);color:var(--pu);font-weight:700}
 /* 전시 진행관리 진행 탭 위 «💬 컨택 상담에서(읽기만)»(exh-dr-progress.js dealReadBox) — 컨택 명단 줄을 읽기만, 복사·부스 칸 채우기 없음 */

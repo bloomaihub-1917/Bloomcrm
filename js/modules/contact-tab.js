@@ -37,7 +37,9 @@ import { buildCoDB } from '../domain/co-db.js';
 import { markSalesTargets } from '../domain/sales-targets.js';
 import { openOrgAddModal } from '../features/companies/org-add.js';   // 공용 «기업 추가» 창
 import { aiContactPitch } from '../api/ai.js';
-import { upsertContact, otherOrgContact, otherOrgNote } from '../api/contacts.js';   // 연락처 한 길(서버 contactUpserter) — «담당자로 바꾸기»·«담당자 추가»
+import { upsertContact, otherOrgContact, otherOrgNote } from '../api/contacts.js';
+/* 카드 «✨ AI에게 묻기»·«결과 고르기 도움»(TM 결과 규칙표) — 그 파일은 이 탭을 import하지 않는다(카드 상태는 setAiAskContext로 넘김) */
+import { aiAskHtml, ruleHintHtml, updateRuleHint, setAiAskContext, aiFillOf, clearAiFill } from '../features/contact/contact-ai-ask.js';   // 연락처 한 길(서버 contactUpserter) — «담당자로 바꾸기»·«담당자 추가»
 
 /* ── 반응 — 채널마다 누를 수 있는 것이 다르다. next: 다음 연락까지 며칠(0=곧바로),
    close: 이 반응이면 끝낸다. more: 카드에 크게 두지 않고 «⋯» 메뉴에 둔다(드문 반응).
@@ -595,6 +597,20 @@ function waitUntil(m, atts){
   return ra ? (ra.slice(0, 10) === t ? ra.slice(11) : ra.slice(5)) : '';
 }
 
+/* «AI에게 묻기»·«결과 고르기 도움»이 읽는 카드 상태(contact-ai-ask.js) — 그 파일이 이 탭을 import하지 않게 여기서 넘긴다 */
+function aiCtx(mid){
+  const m = ROUND_MEMBERS.find(x => x.id === mid);
+  const r = m && roundById(m.round_id);
+  if(!m || !r) return null;
+  const ch = pickedChannel[mid] || r.channel || 'TM';
+  const atts = attemptsOf(mid), people = peopleOf(m), exh = exhOf(m, r);
+  return { m, r, ch, atts, people, co: coOf(m.org_id), pick: pickedPersonId(m, people),
+    reactions: (CH_REACTIONS[ch] || []).map(k => ({ key: k, label: REACTIONS[k].label, pickNext: !!REACTIONS[k].pickNext })), REACTIONS,
+    state: memberState(m, atts), interest: interestOf(atts), exh: !!exh, goalExh: goalIsExh(r), goalDone: !!(m.goal_at || exh),
+    deal: isDeal(m), dnc: isDnc(m), editOpen: editOpen.has(mid), personForm: personForm[mid] || '', memo: memoDraft[mid] ?? '' };
+}
+setAiAskContext(aiCtx);
+
 function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse = false }){
   const verb = verbOf(r.channel);
   const ch = pickedChannel[m.id] || r.channel || 'TM';
@@ -699,6 +715,7 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
         ${m.closed_at || goal ? (mailBtn ? `<div class="ct-acts"><span class="ct-side">${mailBtn}</span></div>` : '') : `<div class="ct-acts">
           ${ch !== (r.channel || 'TM') ? `<span class="pill p-amber" title="«⋯»에서 채널을 바꿨어요">${escapeHtml(ch)}</span>` : ''}
           <textarea id="ca-memo-${escAttr(m.id)}" class="ct-memo" rows="5" oninput="contactMemo('${escAttr(m.id)}',this.value)" placeholder="메모 — 통화 내용·관심 분야·다음에 할 말 · Esc로 나오면 단축키 1~5">${escapeHtml(memoDraft[m.id] || '')}</textarea>
+          ${ch === 'TM' ? ruleHintHtml(m.id, memoDraft[m.id] || '', aiCtx(m.id)) : ''}
           ${pendingReact[m.id] ? nextChips(m, pendingReact[m.id]) : `<span class="ct-r-grp">${mainReactions(ch).map((k, i) => `<button class="btn ct-r${k === 'negative' ? ' ct-neg' : ''}" data-sc="${i + 1}" data-k="${k}" onclick="recordContact('${escAttr(m.id)}','${k}')" title="단축키 ${i + 1} — 입력칸 밖에서 눌러요">${REACTIONS[k].label}<span class="ct-key">${i + 1}</span></button>`).join('')}</span>`}
           <span class="ct-side">
             ${ch === 'TM' ? `<button class="btn ct-g ct-call" onclick="markCalling('${escAttr(m.id)}')" title="다른 사람이 같은 곳에 걸지 않게 «거는 중»으로 보여 줘요 — 반응을 남기면 풀려요"
@@ -706,6 +723,7 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
             ${mailBtn}
           </span>
         </div>`}
+        ${m.closed_at || goal ? '' : aiAskHtml(m.id)}
         <div class="ct-foot">
           ${m.closed_at || goal ? '' : `<span>다음 연락 <input type="date" min="${today()}" value="${escapeHtml(m.next_at || '')}" onchange="setContactNext('${escAttr(m.id)}',this.value)"></span>`}
           ${exh ? `<span class="ct-ok" title="취소하려면 전시 화면에서 참가기업을 지우거나 취소로 바꿔요">전시 참가기업으로 등록돼 있어요</span>` : ''}
@@ -952,14 +970,17 @@ function hist(m, atts){
 ══════════════════════════════════════════ */
 function personFormHtml(m, p, rep = null){
   const k = p ? String(p.id) : rep ? 'rep' : 'new';
+  /* «AI에게 묻기»의 새 담당자 제안 — 칸만 채워 둔다. «추가»는 사람이 누른다 */
+  const pre = !p ? aiFillOf(m.id, 'person') : null;
   const f = (key, label, val, ph = '', w = 120) => `<label style="display:flex;flex-direction:column;gap:2px;font-size:var(--fs-10_5);color:var(--i4);flex:1;min-width:${w}px">${label}
     <input id="pf-${key}-${escAttr(m.id)}" value="${escapeHtml(val || '')}" placeholder="${escapeHtml(ph)}" style="font-size:var(--fs-11_5);padding:4px 6px;border:1px solid var(--i6);border-radius:var(--rd-4)"></label>`;
   return `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;margin:4px 0 6px;padding:8px;background:var(--i9);border-radius:var(--rs)">
     ${p ? `<div style="width:100%;font-size:var(--fs-11);font-weight:600">${escapeHtml(p.nameKo || p.nameEn || '')} 고치기</div>`
-        : f('name', '이름', '', '홍길동 / John Kim', 110)}
-    ${f('dept', '부서', p?.deptKo, '사업개발팀', 100)}${f('title', '직위', p?.titleKo, '팀장', 80)}
-    ${f('phone1', '전화', p ? p.phone1 : '', rep?.phone ? `대표 ${rep.phone}` : '010-0000-0000')}${f('phone2', '다른 번호', p?.phone2, '02-000-0000')}
-    ${f('email', '메일', p?.email1, 'name@company.com', 170)}
+        : f('name', '이름', pre?.name || '', '홍길동 / John Kim', 110)}
+    ${f('dept', '부서', p ? p.deptKo : pre?.dept, '사업개발팀', 100)}${f('title', '직위', p ? p.titleKo : pre?.title, '팀장', 80)}
+    ${f('phone1', '전화', p ? p.phone1 : pre?.phone1 || '', rep?.phone ? `대표 ${rep.phone}` : '010-0000-0000')}${f('phone2', '다른 번호', p?.phone2, '02-000-0000')}
+    ${f('email', '메일', p ? p.email1 : pre?.email, 'name@company.com', 170)}
+    ${pre ? '<div class="ct-ai-filled">✨ AI 제안으로 채운 칸이에요 — 확인하고 고친 뒤 직접 저장해요</div>' : ''}
     ${rep?.phone ? `<div style="width:100%;font-size:var(--fs-10_5);color:var(--i3)">전화 칸은 비워 둬요 — 대표번호(${escapeHtml(rep.phone)})는 기업DB에 그대로 있어요. 이 사람 직통·휴대폰을 알 때만 적으세요</div>` : ''}
     ${rep?.email ? `<div style="width:100%;font-size:var(--fs-10_5);color:var(--i3)">메일 칸도 비워 둬도 돼요 — 이 사람 메일이 없으면 메일은 기업DB 대표 메일(${escapeHtml(rep.email)})로 가요. 대표 메일은 이 사람 연락처에 넣지 않아요</div>` : ''}
     <button class="btn bs bp" onclick="savePersonForm('${escAttr(m.id)}','${escAttr(k)}')">${p ? '저장' : rep ? '담당자로 바꾸기' : '추가'}</button>
@@ -968,7 +989,7 @@ function personFormHtml(m, p, rep = null){
 }
 export function openPersonForm(mid, k){
   delete personNote[mid];
-  if(k && personForm[mid] !== k) personForm[mid] = k; else delete personForm[mid];
+  if(k && personForm[mid] !== k) personForm[mid] = k; else { delete personForm[mid]; clearAiFill(mid, 'person'); }
   renderToday();
 }
 /* 연락처 한 줄 — 앞 23칸(기업 연결까지)만 보낸다. 위치 배열은 보낸 칸까지만 덮으므로
@@ -1027,7 +1048,7 @@ export async function savePersonForm(mid, k){
     const res = await upsertContact(raw, { source: `${evLabel(r?.event_id)} 컨택(${r?.name || ''}) 담당자로 바꿈` });
     if(!res.ok || res.error || !res.id){ alert(`담당자로 바꾸지 못했어요 — ${res.error || '저장 실패'}`); return; }
     try { buildCoDB(); } catch(e){}
-    delete personForm[mid];
+    delete personForm[mid]; clearAiFill(mid, 'person');
     /* 다른 기업 소속 같은 사람이면 고르지 않고 경고, 이었거나 닮은 사람이면 카드 알림 — «담당자 추가»와 같다 */
     const how = afterPersonSaved(mid, res, raw.org_id, name);
     trackAction('add', '연락처 추가', name, `${escapeHtml(name)} / ${escapeHtml(raw.orgKo || raw.orgEn)} 대표 줄에서 담당자로 바꿈 — 컨택 «${escapeHtml(r?.name || '')}»${escapeHtml(how)}`,
@@ -1050,7 +1071,7 @@ export async function savePersonForm(mid, k){
     const res = await upsertContact(raw, { source: `${evLabel(r?.event_id)} 컨택(${r?.name || ''})` });
     if(!res.ok || res.error || !res.id){ alert(`담당자를 추가하지 못했어요 — ${res.error || '저장 실패'}`); return; }
     try { buildCoDB(); } catch(e){}
-    delete personForm[mid];
+    delete personForm[mid]; clearAiFill(mid, 'person');
     const how = afterPersonSaved(mid, res, orgId, name);
     trackAction('add', '연락처 추가', name, `${escapeHtml(name)} / ${escapeHtml(raw.orgKo || raw.orgEn)} 추가 — 컨택 «${escapeHtml(r?.name || '')}»에서${escapeHtml(how)}`,
       { kind: 'contact', id: res.id });
@@ -1074,15 +1095,18 @@ export async function savePersonForm(mid, k){
 }
 
 function editForm(m){
+  /* «AI에게 묻기»의 주의사항·통화 시간·보류일·담당 제안 — 칸만 채워 둔다(파란 테두리). «저장»은 사람이 누른다 */
+  const pre = aiFillOf(m.id, 'edit') || {};
+  const val = (k) => (pre[k] !== undefined ? pre[k] : (m[k] || ''));
   const f = (k, label, type = 'text', ph = '') => `<label style="display:flex;flex-direction:column;gap:2px;font-size:var(--fs-10_5);color:var(--i4);flex:1;min-width:140px">${label}
-    <input type="${type}" id="rmf-${k}-${escAttr(m.id)}" value="${escapeHtml(m[k] || '')}" placeholder="${escapeHtml(ph)}" style="font-size:var(--fs-11_5);padding:4px 6px;border:1px solid var(--i6);border-radius:var(--rd-4)"></label>`;
+    <input type="${type}" id="rmf-${k}-${escAttr(m.id)}"${pre[k] !== undefined ? ' class="ct-ai-in"' : ''} value="${escapeHtml(val(k))}" placeholder="${escapeHtml(ph)}" style="font-size:var(--fs-11_5);padding:4px 6px;border:1px solid var(--i6);border-radius:var(--rd-4)"></label>`;
   return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;padding:8px;background:var(--i9);border-radius:var(--rs);align-items:flex-end">
     ${f('caution', '주의사항', 'text', '성명 노출 원치 않음')}
     ${f('hold_until', '이날 전에는 연락 안 함', 'date')}
     ${f('call_hours', '통화 가능 시간', 'text', '오후 1시~4시')}
     ${f('source', '명단', 'text', '2022 전시 국내')}
     <label style="display:flex;flex-direction:column;gap:2px;font-size:var(--fs-10_5);color:var(--i4);flex:1;min-width:120px">담당
-      <input id="rmf-assignee-${escAttr(m.id)}" list="ct-owners" value="${escapeHtml(m.assignee || '')}" placeholder="이름" style="font-size:var(--fs-11_5);padding:4px 6px;border:1px solid var(--i6);border-radius:var(--rd-4)">
+      <input id="rmf-assignee-${escAttr(m.id)}"${pre.assignee !== undefined ? ' class="ct-ai-in"' : ''} list="ct-owners" value="${escapeHtml(val('assignee'))}" placeholder="이름" style="font-size:var(--fs-11_5);padding:4px 6px;border:1px solid var(--i6);border-radius:var(--rd-4)">
       ${ownerList(roundById(m.round_id) || { event_id: '' })}</label>
     <label style="display:flex;flex-direction:column;gap:2px;font-size:var(--fs-10_5);color:var(--i4);min-width:100px">소개자료 등급
       <select id="rmf-grade-${escAttr(m.id)}" style="font-size:var(--fs-11_5);padding:4px 6px;border:1px solid var(--i6);border-radius:var(--rd-4)">
@@ -1090,6 +1114,7 @@ function editForm(m){
     <label style="display:flex;align-items:center;gap:4px;font-size:var(--fs-11_5);color:var(--i2);cursor:pointer;padding-bottom:4px">
       <input type="checkbox" id="rmf-eco-${escAttr(m.id)}" ${tagsOf(m).includes('특별관 후보') ? 'checked' : ''} style="margin:0">🌱 특별관 후보</label>
     <button class="btn bs bp" onclick="saveContactMemberEdit('${escAttr(m.id)}')">저장</button>
+    ${Object.keys(pre).length ? '<div class="ct-ai-filled">✨ 파란 칸은 AI 제안으로 채웠어요 — 확인하고 «저장»을 눌러요</div>' : ''}
   </div>`;
 }
 
@@ -1323,7 +1348,7 @@ export async function saveContactMemberEdit(mid){
   if(eco) tags.push('특별관 후보');
   const patch = { caution: v('caution'), hold_until: v('hold_until'), call_hours: v('call_hours'), source: v('source'),
     assignee: v('assignee'), tags: tags.join(',') };
-  editOpen.delete(mid);
+  editOpen.delete(mid); clearAiFill(mid, 'edit');
   await patchMember(m, patch);
 }
 /* «상담 중» 켜고 끄기 — tags에 한 단어를 더하거나 뺀다(saveContactMemberEdit처럼 다른 표시는 그대로). 끄면 표시만 빠지고 상담 칸 값은 남는다 */
@@ -1636,7 +1661,7 @@ function histLine(co){
     ${evs.length > 3 ? `<span class="pill p-gray" title="${escAttr(evs.slice(3).map(e => e.short || e.name).join(', '))}">+${evs.length - 3}</span>` : ''}
   </div>`;
 }
-export function contactMemo(mid, v){ memoDraft[mid] = v; }
+export function contactMemo(mid, v){ memoDraft[mid] = v; updateRuleHint(mid, v); }
 
 /* «거는 중» — 전화번호를 누르면(fromTel) 찍고, 단추는 찍고 풀기를 오간다.
    팀원이 거는 중이면 한 번 묻는다. 전화번호 링크에서 false를 돌려주면 전화가 걸리지 않는다 */
@@ -1789,7 +1814,7 @@ setInterval(() => { if(document.visibilityState === 'visible' && contactViewOn()
 document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && contactViewOn()) syncContactNow(); });
 export function contactShowMore(){ showLimit += 150; renderToday(); }
 export function toggleContactHist(mid){ histOpen.has(mid) ? histOpen.delete(mid) : histOpen.add(mid); renderToday(); }
-export function toggleContactEdit(mid){ editOpen.has(mid) ? editOpen.delete(mid) : editOpen.add(mid); renderToday(); }
+export function toggleContactEdit(mid){ if(editOpen.has(mid)){ editOpen.delete(mid); clearAiFill(mid, 'edit'); } else editOpen.add(mid); renderToday(); }
 /* 고르기만 바꿀 때는 다시 그리지 않는다 — 치던 메모가 날아간다 */
 export function pickContactPerson(mid, cid){
   pickedContact[mid] = cid;

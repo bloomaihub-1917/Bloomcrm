@@ -25,6 +25,7 @@ import { trackAction } from '../core/audit-log.js';
 import { normalizeCompanyKey } from '../domain/org-names.js';
 import { REACTIONS, renderRoundNav } from './contact-tab.js';
 import { roundById, membersOf, coList, coOf, fullContacts } from '../domain/rounds.js';
+import { judgeTm, EXCEL_RESULT_COLS } from '../domain/tm-rules.js';   // TM 결과 규칙표(정본) — 화면·AI 제안과 같은 판단
 
 /* ── 머리글 알아보기 ── 띄어쓰기·줄바꿈을 지우고 견준다 */
 const norm = (v) => String(v ?? '').replace(/\s+/g, '').trim();
@@ -44,16 +45,20 @@ const isDateHead = (h) => /^(TM)?일자$/i.test(h);
 const isTextHead = (h) => /내용$/.test(h);
 const isTmHead   = (h) => /^TM[_-]?\d+차$/i.test(h);
 const isDmHead   = (h) => /^DM[_-]?\d+차$/i.test(h);
-const RESULT = { positive: /긍정/, hold: /보류/, negative: /부정/, noanswer: /부재|오류/ };
+/* 결과 칸 머리글 → 결과 — 규칙표(domain/tm-rules.js)의 EXCEL_RESULT_COLS. «관심 상» 칸은 오너 규칙대로 관심 중 */
 const findCol = (H, key, after = -1) => {
   for(const re of HEAD[key]){ const i = H.findIndex((h, k) => k > after && re.test(h)); if(i >= 0) return i; }
   return -1;
 };
 
-/* ── 반응 짐작 ── 순서가 중요하다(«없는 번호»가 «부정»보다 먼저) */
+/* ── 반응 짐작 ── 먼저 TM 결과 규칙표(domain/tm-rules.js, 오너 규칙)를 본다 — 맞는 줄이 있으면 그 결과.
+   규칙표가 «판단 안 됨»(거절과 재요청이 섞임)이거나 맞는 줄이 없으면 아래 예전 짐작으로 넣는다(기록에는 결과가 있어야 해서) —
+   가져오기 전 미리보기에서 사람이 본다. «없는 번호»는 규칙표가 부재중 + 메모 «번호 확인 필요»로 잡는다(ruleMemo).
+   예전 짐작은 순서가 중요하다(«부재»가 «부정»보다 먼저) */
 function guessReaction(t){
   const s = String(t || '');
-  if(/없는\s*번호|유효하지\s*않|번호\s*(오류|틀림)|결번|잘못된\s*번호|없는번호/.test(s)) return 'wrongnum';
+  const j = judgeTm(s);
+  if(j.reaction) return j.reaction;
   if(/부재|안\s*받|받지\s*않|수신음|통화\s*중|연결\s*(이\s*)?(안|x|불가|어려)|전화\s*x/i.test(s)) return 'noanswer';
   if(/반송|틀린\s*(메일|이메일)|서버.*(거부|불가)|없는\s*(메일|이메일)/.test(s)) return 'bounce';
   // 신청·등록을 했다는 말이 있으면 뒤에 «거절»이 섞여도 긍정이다(«주선신청 했음. 바이어 신청건 거절»)
@@ -62,6 +67,8 @@ function guessReaction(t){
   if(/완료|하겠다|긍정|진행\s*예정/.test(s)) return 'positive';
   return 'hold';
 }
+/* 규칙표가 결과와 같이 남기라는 메모(«없는 번호» → «번호 확인 필요»)를 기록 메모 끝에 붙인다 */
+const ruleMemo = (text, note) => { const m = judgeTm(text).memo; return m && !String(note || '').includes(m) ? [note, m].filter(Boolean).join(' · ') : note; };
 
 /* ── 날짜 읽기 ── Date · 엑셀 일련번호 · «2025-09-25» · «9/25» · «1015»(10월 15일) */
 const pad = (n) => String(n).padStart(2, '0');
@@ -102,7 +109,7 @@ export function parseTmCell(text, day){
     if(!own && !times.length && i < segs.length - 1){ topic = topic ? `${topic}/${seg}` : seg; return; }
     if(own) caller = own;
     const reaction = guessReaction(seg);
-    const note = topic && !seg.includes('>') ? `${topic}> ${seg}` : seg;
+    const note = ruleMemo(seg, topic && !seg.includes('>') ? `${topic}> ${seg}` : seg);
     (times.length ? times : ['00:00']).forEach(t => out.push({ at: `${day} ${t}`, by: caller, reaction, note, channel: 'TM' }));
   });
   return out;
@@ -132,7 +139,8 @@ export function analyzeSheet(rows){
   const tm = H.map((h, i) => (isTmHead(h) ? i : -1)).filter(i => i >= 0);
   const dm = H.map((h, i) => (isDmHead(h) ? i : -1)).filter(i => i >= 0);
   const result = {};
-  Object.entries(RESULT).forEach(([k, re]) => { const i = H.findIndex(h => re.test(h) && h.length <= 10); if(i >= 0) result[k] = i; });
+  // 결과 칸 — 칸 이름(id)마다 열 번호. 앞 칸이 먼저(«관심상»이 «긍정»보다 먼저)
+  EXCEL_RESULT_COLS.forEach(([id, re]) => { const i = H.findIndex(h => re.test(h) && h.length <= 10); if(i >= 0 && !Object.values(result).includes(i)) result[id] = i; });
   const dmStatus = H.findIndex(h => h === '발송');
   // 짝 칸의 «내용»을 메모 칸으로 잘못 잡지 않게
   if(pairs.some(([, t]) => t === cols.note)) cols.note = -1;
@@ -173,10 +181,13 @@ export function extract(rows, a, opt){
     // ㄴ. 차수 칸
     const tmDays = tm.map(i => toDay(r[i], year)).filter(Boolean);
     if(tmDays.length){
-      const res = Object.keys(result).find(k => String(r[result[k]] ?? '').trim()) || '';
-      const note = cols.note >= 0 ? String(r[cols.note] ?? '').trim() : '';
-      let last = res || (note ? guessReaction(note) : 'hold');
-      if(last === 'noanswer' && /번호/.test(note)) last = 'wrongnum';
+      const resId = Object.keys(result).find(k => String(r[result[k]] ?? '').trim()) || '';
+      const res = resId ? EXCEL_RESULT_COLS.find(([id]) => id === resId)[2] : '';
+      let note = cols.note >= 0 ? String(r[cols.note] ?? '').trim() : '';
+      const last = res || (note ? guessReaction(note) : 'hold');
+      /* 부재중/오류 칸에 표시 + 메모에 «번호» — 예전에는 번호 오류(wrongnum)로 넣었다. 오너 규칙(12-13): 부재중 + «번호 확인 필요» */
+      if(last === 'noanswer' && /번호/.test(note) && !note.includes('번호 확인 필요')) note = [note, '번호 확인 필요'].join(' · ');
+      else note = ruleMemo(note, note);
       tmDays.forEach((d, k) => {
         const isLast = k === tmDays.length - 1;
         push({ at: `${d} 00:00`, by: '', channel: 'TM', reaction: isLast ? last : 'noanswer', note: isLast ? note : '' });

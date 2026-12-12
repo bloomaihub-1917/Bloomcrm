@@ -30,6 +30,8 @@ export const aiExhAdvice    = (body) => aiApi('/exh-advice', 'POST', body);
 export const aiMailDraft    = (body) => aiApi('/mail-draft', 'POST', body);
 export const aiOrgPdfSummary = (body) => aiApi('/org-pdf-summary', 'POST', body);
 export const aiContactPitch = (body) => aiApi('/contact-pitch', 'POST', body);
+// 컨택 «AI에게 묻기» — 가린 글만 보낸다(features/contact/contact-ai-ask.js, 서버는 읽기 전용)
+export const aiContactAdvice = (body) => aiApi('/contact-advice', 'POST', body);
 // 설정 › AI 설정 — 기능별 켜기·모델·생각 깊이·월 한도, 이번 달 사용량
 export const aiConfig     = () => aiApi('/config');
 export const aiSaveConfig = (body) => aiApi('/config', 'PUT', body);

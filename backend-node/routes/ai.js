@@ -35,6 +35,7 @@ const FEATURES = {
   'mail-draft':      { label: 'AI로 메일 초안',            effort: 'medium', where: '메일 쓰기 · 여러 곳에 메일' },
   'org-pdf-summary': { label: '업체 소개서 PDF 요약',       effort: 'low',    where: '기업 DB › 회사소개' },
   'contact-pitch':   { label: '컨택 기업 분석·영업 방향',   effort: 'medium', where: '컨택 › 오늘 할 컨택' },
+  'contact-advice':  { label: '컨택 통화 내용 → 반영 제안', effort: 'medium', where: '컨택 › 오늘 할 컨택 › AI에게 묻기' },
 };
 const EFFORTS = ['low', 'medium', 'high'];
 
@@ -798,6 +799,159 @@ router.post('/contact-pitch', async (req, res) => {
   const cut = (v, n) => String(v || '').slice(0, n);
   res.json({ ok: true, profile: cut(out.profile, 500), news: cut(out.news, 500), whom: cut(out.whom, 300), fit: cut(out.fit, 500), angle: cut(out.angle, 500),
     talk: (out.talk || []).slice(0, 5).map((t) => cut(t, 300)), next: cut(out.next, 300), caution: cut(out.caution, 300), sure: !!out.sure });
+});
+
+/* 컨택 «AI에게 묻기» — 통화한 내용(사용자가 이번에 친 글 하나)을 읽고 컨택 카드의 어느 칸을 무엇으로 바꿀지 «제안»만 돌려준다.
+   읽기 전용: DB에 쓰지 않는다(ai_usage 사용량 줄만, 다른 기능과 같음). 저장은 사람이 «반영»을 눌러 화면의 기존 저장 함수가 한다.
+   개인정보(철칙, 오너 12-13 «가려서 보내고 미리보기로 확인»):
+   - 화면이 먼저 가린다(js/domain/ai-mask.js — 메일·전화·이 기업 담당자 이름·회사명·직함 붙은 이름 → [메일1]·[번호1]·[담당자1]·[이 회사]·[새 이름1]).
+     가림표 → 원래 값 대응표는 화면에만 있다. 여기로는 가림표 이름(masks)만 온다.
+   - 서버도 한 번 더 가린다(scrubAsk — 구분자 없는 번호·+82·직함 붙은 이름). 메일 본문처럼 보이거나 너무 긴 글은 거절한다.
+   - 글·답 내용은 남기지 않는다(로그·console에도 찍지 않는다). 지난 메모·기록·연락처 행은 받지 않는다 — 맥락은 코드·목록뿐.
+   결과 고르는 기준은 TM 결과 규칙표(정본 js/domain/tm-rules.js) — 화면이 «말 → 결과» 표를 보내고 여기서 허용 결과만 남겨 넣는다
+   (backend-node는 따로 배포돼 js/를 읽지 못한다). 규칙으로 판단이 안 되면 결과를 비우고 이유를 말하게 한다.
+   body: { text, today, channel, reactions:[{key,label}], rules:[{say,result,memo,note}], state, interest, next_at, goal:'exh'|'goal'|'',
+           goal_done, exh_registered, deal, dnc, closed, people:[{ref,title,picked}], masks:[가림표] }
+   답: { ok, summary, caution, proposals:[{ kind, value, ref, reason, person:{name,title,dept,phone,email} }] } */
+const ALL_REACTIONS = ['noanswer', 'positive', 'hold', 'low', 'negative', 'wrongnum', 'sent', 'reply', 'bounce'];
+const ADVICE_TEXT_KINDS = ['memo', 'caution', 'call_hours', 'assignee', 'want_booth', 'budget', 'decider', 'next_todo'];
+const ADVICE_KINDS = ['reaction', 'next_at', 'hold_until', 'pick_person', 'new_person', 'interest', 'next_step', ...ADVICE_TEXT_KINDS];
+const NEXT_STEPS = { deal: '«상담 중»으로', exh_register: '전시 참가기업으로 등록', goal: '목표 달성', dnc: '연락 안 함으로 옮기기' };
+const ADVICE_MAX = 800;          // 가린 글 기준(가림표로 길어진다) — 화면은 원래 글 500자에서 막는다
+const ADVICE_TITLES = '대표이사|대표|사장|부사장|회장|이사|상무|전무|본부장|센터장|실장|부장|차장|과장|대리|팀장|주임|사원|매니저|책임|선임|수석|연구원|소장|원장|국장|위원|교수|박사|선생|프로';
+const ADVICE_NOT_NAME = /^(우리|저희|그쪽|이쪽|다음|이번|지난|실무|영업|마케팅|홍보|기획|담당|현장|회사|업체|기업|대표|기존|해당|새로|신임|이름)$/;
+/* 화면 가리기에서 빠진 것을 한 번 더 — 메일, 구분자 없는 번호(9~13자리)·+82, «○○○ 대리» 꼴 이름. 날짜·수량은 남긴다.
+   가림표([담당자1] 등) 안의 글자는 건드리지 않는다 */
+const scrubAsk = (v) => scrub(String(v || ''))
+  .replace(/\+?\d[\d\s().-]{5,}\d/g, (m) => {
+    const t = m.trim();
+    if (/^\d{4}[-./]\d{1,2}[-./]\d{1,2}$/.test(t)) return m;
+    const n = t.replace(/\D/g, '').length;
+    return n >= 9 && n <= 13 ? m.replace(t, '[번호]') : m;
+  })
+  .replace(new RegExp(`(?<![가-힣\\[])([가-힣]{2,4})(\\s?)(${ADVICE_TITLES})(님)?`, 'g'), (m, name, sp, title, nim) =>
+    (ADVICE_NOT_NAME.test(name) || /(팀|부|실|처|본부|센터|사업|그룹|파트)$/.test(name)
+      || (sp && /(는|을|를|의|에|께|면|데|며|으나|하고|해서|인데|니까)$/.test(name)) ? m : `[이름]${sp}${title}${nim || ''}`));
+/* 메일 본문처럼 보이는 글 — 머리글 줄(From:·보낸 사람:…)이 둘 넘거나, 원본 메시지 구분선, «님께 … 드림» 편지 꼴 */
+function looksLikeMail(t) {
+  const heads = (t.match(/^\s*(from|to|cc|subject|sent|date|보낸\s*사람|받는\s*사람|참조|제목|보낸\s*날짜)\s*:/gim) || []).length;
+  if (heads >= 2) return true;
+  if (/-{3,}\s*(original message|원본 메시지|forwarded message|전달된 메시지)/i.test(t)) return true;
+  if (/(님께|님,)\s*$/m.test(t) && /(드림|올림|regards|sincerely)\s*\.?\s*$/im.test(t)) return true;
+  return false;
+}
+router.post('/contact-advice', async (req, res) => {
+  const b = req.body || {};
+  const str = (v, n) => String(v || '').slice(0, n);
+  const raw = String(b.text || '').trim();
+  if (!raw) return res.status(400).json({ ok: false, error: '통화한 내용을 적어주세요' });
+  if (raw.length > ADVICE_MAX) return res.status(400).json({ ok: false, error: `글이 너무 길어요(${raw.length}자) — 통화 요점만 500자 안으로 적어 주세요` });
+  if (looksLikeMail(raw)) return res.status(400).json({ ok: false, error: '메일 본문은 보내지 않아요 — 통화한 내용만 짧게 적어 주세요' });
+  const text = scrubAsk(raw);
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(String(b.today || '')) ? b.today : new Date().toISOString().slice(0, 10);
+  const channel = ['TM', 'DM', '문자'].includes(b.channel) ? b.channel : 'TM';
+  const reactions = (Array.isArray(b.reactions) ? b.reactions : []).filter((r) => r && ALL_REACTIONS.includes(r.key)).slice(0, 10)
+    .map((r) => ({ key: r.key, label: str(r.label, 12) }));
+  const rKeys = reactions.map((r) => r.key);
+  if (!rKeys.length) return res.status(400).json({ ok: false, error: '결과 목록이 없어요' });
+  // 규칙표 — 결과가 이 채널 목록에 있는 줄과 «판단 안 됨»('') 줄만
+  const rules = (Array.isArray(b.rules) ? b.rules : []).slice(0, 20)
+    .map((r) => ({ say: scrubAsk(str(r.say, 80)), result: String(r.result || ''), memo: scrubAsk(str(r.memo, 40)), note: scrubAsk(str(r.note, 80)) }))
+    .filter((r) => r.say && (r.result === '' || rKeys.includes(r.result)));
+  const people = (Array.isArray(b.people) ? b.people : []).slice(0, 12)
+    .map((p) => ({ ref: String(p.ref || ''), title: scrubAsk(str(p.title, 20)), picked: !!p.picked })).filter((p) => /^P\d{1,2}$/.test(p.ref));
+  const refs = people.map((p) => p.ref);
+  const masks = (Array.isArray(b.masks) ? b.masks : []).map((m) => String(m || '')).filter((m) => /^\[[가-힣 ]{2,6}\d{0,2}\]$/.test(m)).slice(0, 30);
+  const goal = ['exh', 'goal'].includes(b.goal) ? b.goal : '';
+  const st = { state: str(b.state, 10), interest: ['상', '중', '하'].includes(b.interest) ? b.interest : '', nextAt: /^\d{4}-\d{2}-\d{2}$/.test(String(b.next_at || '')) ? b.next_at : '',
+    goalDone: !!b.goal_done, exhRegistered: !!b.exh_registered, deal: !!b.deal, dnc: !!b.dnc, closed: !!b.closed };
+  // 지금 상태에서 고를 수 있는 다음 단계
+  const steps = Object.keys(NEXT_STEPS).filter((k) => (k === 'deal' ? !st.deal && !st.dnc && !st.closed
+    : k === 'exh_register' ? goal === 'exh' && !st.exhRegistered && !st.goalDone
+    : k === 'goal' ? goal === 'goal' && !st.goalDone
+    : k === 'dnc' ? !st.dnc : false));
+
+  const personSchema = { type: 'object', additionalProperties: false, required: ['name', 'title', 'dept', 'phone', 'email'],
+    properties: { name: { type: 'string' }, title: { type: 'string' }, dept: { type: 'string' }, phone: { type: 'string' }, email: { type: 'string' } } };
+  const schema = {
+    type: 'object', additionalProperties: false, required: ['summary', 'caution', 'proposals'],
+    properties: {
+      summary: { type: 'string' },
+      caution: { type: 'string' },
+      proposals: { type: 'array', items: {
+        type: 'object', additionalProperties: false, required: ['kind', 'value', 'ref', 'reason', 'person'],
+        properties: { kind: { type: 'string', enum: ADVICE_KINDS }, value: { type: 'string' }, ref: { type: 'string' }, reason: { type: 'string' }, person: personSchema },
+      } },
+    },
+  };
+  const RL = Object.fromEntries(reactions.map((r) => [r.key, r.label]));
+  const prompt = [
+    '행사 운영대행사 영업 담당자가 기업 한 곳에 TM(전화)·DM(메일)을 하고 나서 «통화한 내용»을 적었습니다.',
+    'CRM 컨택 카드의 어느 칸을 무엇으로 바꾸면 되는지 «제안»만 해 주세요. 저장은 사람이 골라서 합니다.',
+    '',
+    '개인정보는 가려져 있습니다: [담당자n]=이 기업 담당자, [새 이름n]=처음 나온 사람, [번호n]=전화, [메일n]=메일 주소, [이 회사]=이 기업, [이름]·[번호]=서버가 더 가린 것.',
+    '가림표는 그대로 옮겨 쓰세요(풀거나 지어내지 마세요). 글에 없는 값(예산 금액·날짜·이름)은 지어내지 말고 그 줄을 빼세요.',
+    '',
+    '칸(kind)과 value:',
+    `- reaction: 이번 연락 결과. value는 아래 결과 key 중 하나(${rKeys.join(', ')}). 결과는 아래 «결과 규칙표»로만 고릅니다.`,
+    '  규칙표에 맞는 말이 없거나 «판단 안 됨» 줄에 걸리면 value=""로 두고 reason에 이유를 적습니다(결과 칸은 비움). 이 경우에도 reaction 줄은 꼭 하나 넣습니다.',
+    '  규칙표 줄에 메모가 있으면(예: «번호 확인 필요») memo 줄에 그 말을 넣습니다.',
+    '- next_at: 다음 연락일 YYYY-MM-DD(오늘 이후). «다음 주 수요일»처럼 말한 날만 오늘 기준으로 계산. 말이 없으면 빼세요.',
+    '- memo: 이번 연락 기록에 남길 메모 한두 문장(가림표 그대로). 통화 요점·관심 분야·다음에 할 말.',
+    `- pick_person: 받을 사람을 이미 있는 담당자로 바꿀 때 — ref에 아래 담당자 ref(${refs.join(', ') || '없음'}), value="".`,
+    '- new_person: 처음 나온 사람을 담당자로 넣을 때 — person에 name·title·dept·phone·email(가림표 그대로, 모르면 ""), value="".',
+    '- interest: 관심도 상·중·하 중 하나. 말에서 분명할 때만.',
+    '- caution(주의사항), call_hours(통화 가능 시간 «오후 1~4시»), hold_until(이날 전에는 연락 안 함, YYYY-MM-DD), assignee(우리 쪽 담당 — 말에 있을 때만): 짧은 글.',
+    '- want_booth(희망 부스 «조립 2부스·전기 2kW»), budget(예산 «대표 결재 전»), decider(결정권자 «대표 결재»), next_todo(다음 할 일): «상담 중» 메모 칸. 말에 있을 때만.',
+    `- next_step: 다음 단계로 옮기기. value는 ${steps.map((k) => `${k}(${NEXT_STEPS[k]})`).join(', ') || '(지금 고를 수 있는 것 없음 — 넣지 마세요)'} 중 하나. 관심이 커서 이어 상담할 곳이면 deal, 참가 신청·결재 완료라고 하면 exh_register·goal, 다시는 연락하지 말라면 dnc.`,
+    '- reason: 왜 그렇게 바꾸는지 한 줄(어느 말 때문인지, 규칙표 어느 줄인지).',
+    '- 같은 kind는 한 번만. 바꿀 게 없는 칸은 넣지 마세요.',
+    '- summary: 한두 문장 결론. caution: 실수하기 쉬운 점 한 줄(없으면 "").',
+    '',
+    `결과 key: ${reactions.map((r) => `${r.key}=${r.label}`).join(', ')}`,
+    channel === 'TM' && rules.length
+      ? `결과 규칙표(위에서부터 처음 맞는 줄 하나 — 오너가 정한 기준):${NL}${rules.map((r) => `- ${r.say} → ${r.result ? `${r.result}(${RL[r.result] || r.result})` : '결과 비움(판단 안 됨)'}${r.memo ? ` + 메모 «${r.memo}»` : ''}${r.note ? ` — ${r.note}` : ''}`).join(NL)}`
+      : `결과 규칙표: ${channel} 채널에는 규칙표가 없습니다. 글에 분명히 적힌 경우만 고르고(회신 받음→reply, 반송→bounce, 거절→negative) 아니면 value=""와 이유.`,
+    '',
+    `오늘: ${today} · 채널: ${channel} · 지금 상태: ${st.state || '-'} · 관심도: ${st.interest || '기록 따라'} · 다음 연락일: ${st.nextAt || '없음'}`,
+    `목표: ${goal === 'exh' ? '전시 참가기업 등록' : goal === 'goal' ? '목표 달성 표시' : '-'}${st.goalDone ? '(이미 달성)' : ''}${st.exhRegistered ? ' · 이미 전시 참가기업' : ''}${st.deal ? ' · 이미 «상담 중»' : ''}${st.dnc ? ' · 연락 안 함' : ''}`,
+    `이 기업 담당자(ref | 직위 | 받을 사람): ${people.map((p) => `${p.ref} | ${p.title || '-'}${p.picked ? ' | 받을 사람' : ''}`).join(' · ') || '없음'}`,
+    `글에 있는 가림표: ${masks.join(' ') || '없음'}`,
+    '',
+    `통화한 내용:${NL}${text}`,
+  ].join(NL);
+
+  const out = await askJson(req, res, 'contact-advice', { content: prompt, schema, maxTokens: 4000 });
+  if (!out) return;
+  // 허용 목록으로 다시 거른다 — 결과 값·날짜·사람 ref·다음 단계. 아닌 줄은 버린다(결과는 비우고 이유)
+  const cut = (v, n) => scrubAsk(String(v || '').slice(0, n));
+  const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= today && v <= `${+today.slice(0, 4) + 1}${today.slice(4)}`;
+  const noPerson = { name: '', title: '', dept: '', phone: '', email: '' };
+  const seen = new Set();
+  const proposals = [];
+  (Array.isArray(out.proposals) ? out.proposals : []).forEach((p) => {
+    if (!p || !ADVICE_KINDS.includes(p.kind) || seen.has(p.kind)) return;
+    let value = String(p.value || '').trim();
+    let reason = cut(p.reason, 200);
+    const ref = String(p.ref || '');
+    if (p.kind === 'reaction' && value && !rKeys.includes(value)) { reason = `AI가 고른 값(${cut(value, 20)})이 이 채널 결과에 없어 비웠어요`; value = ''; }
+    if (['next_at', 'hold_until'].includes(p.kind) && !isDay(value)) return;
+    if (p.kind === 'pick_person' && !refs.includes(ref)) return;
+    if (p.kind === 'interest' && !['상', '중', '하'].includes(value)) return;
+    if (p.kind === 'next_step' && !steps.includes(value)) return;
+    if (ADVICE_TEXT_KINDS.includes(p.kind)) { value = cut(value, p.kind === 'memo' ? 400 : 120); if (!value) return; }
+    const ps = p.person || {};
+    const person = p.kind === 'new_person'
+      ? { name: cut(ps.name, 40), title: cut(ps.title, 20), dept: cut(ps.dept, 30), phone: cut(ps.phone, 30), email: cut(ps.email, 60) }
+      : noPerson;
+    if (p.kind === 'new_person' && !person.name) return;
+    if (!['pick_person', 'new_person', 'reaction'].includes(p.kind) && !value) return;
+    seen.add(p.kind);
+    proposals.push({ kind: p.kind, value, ref: p.kind === 'pick_person' ? ref : '', reason, person });
+  });
+  // 결과 줄은 늘 하나 — AI가 빼먹었으면 «비움 + 이유»로 채운다
+  if (!seen.has('reaction')) proposals.unshift({ kind: 'reaction', value: '', ref: '', reason: 'AI가 결과를 고르지 않았어요 — 직접 골라 주세요', person: noPerson });
+  res.json({ ok: true, summary: cut(out.summary, 400), caution: cut(out.caution, 300), proposals: proposals.slice(0, 16) });
 });
 
 module.exports = router;
