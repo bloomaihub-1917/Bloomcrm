@@ -731,11 +731,11 @@ function dealReadBox(x){
       <div class="exh-deal-h">💬 컨택 상담에서 <span class="exh-deal-ro">(읽기만)</span>
         <span class="exh-deal-r">${escapeHtml(r?.name || '')}${isDeal(m) ? ` · ${DEAL}` : ''}</span>
         <a href="javascript:void(0)" onclick="window.closeExhDr?.();window.switchApp?.('crm');window.openRoundMember?.('${escAttr(m.id)}')" title="컨택 «${escapeHtml(r?.name || '')}» 카드로 가요 — 상담 메모는 거기서 고쳐요">카드 열기 ↗</a></div>
-      <div class="exh-deal-v">${vals.length ? vals.map(([l, v]) => `<span><b>${escapeHtml(l)}</b> ${escapeHtml(v)}</span>`).join('') : '<span class="exh-deal-none">상담 칸이 비어 있어요</span>'}</div>
+      <div class="exh-deal-v">${vals.length ? vals.map(([l, v]) => `<span><b>${escapeHtml(l)}</b> ${escapeHtml(v)}</span>`).join('') : '<span class="exh-deal-none">적어 둔 상담 내용이 없어요</span>'}</div>
     </div>`;
   };
   return `<div class="exh-deal">${ms.map(line).join('')}
-    <div class="exh-deal-note">복사해 두지 않아요 — 컨택 명단 줄을 그대로 읽어 보여 줘요. 희망 부스는 희망일 뿐, 확정 부스는 아래 «부스 배정»에서 정해요.</div></div>`;
+    <div class="exh-deal-note">희망 부스는 참고용이에요. 확정 부스는 아래 «부스 배정»에서 정해요.</div></div>`;
 }
 
 function dProgress(x){

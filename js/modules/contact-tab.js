@@ -1101,9 +1101,8 @@ function dealForm(r, m, atts, exh){
   const id = escAttr(m.id);
   const d = dealDraft[m.id] || {};
   const val = (k) => (d[k] !== undefined ? d[k] : (m[k] || ''));
-  const kind = (isNew) => `<span class="ct-deal-k${isNew ? ' new' : ''}">${isNew ? '새 칸' : '기존 칸'}</span>`;
   const inp = (k, ph, extra = '') => `<input id="dl-${k}-${id}" value="${escapeHtml(val(k))}" placeholder="${escapeHtml(ph)}" oninput="contactDealInput('${id}','${k}',this.value)"${extra}>`;
-  const row = (label, ctl, isNew) => `<label class="ct-deal-r"><b>${label}</b>${ctl}${kind(isNew)}</label>`;
+  const row = (label, ctl) => `<label class="ct-deal-r"><b>${label}</b>${ctl}</label>`;
   const cat = roundCategory(r);
   const eco = tagsOf(m).includes('특별관 후보');
   const fromAtt = INT_FROM_ATT[interestOf(atts)] || '';
@@ -1111,26 +1110,24 @@ function dealForm(r, m, atts, exh){
   const f = Object.fromEntries(DEAL_FIELDS.map(([k, label, ph]) => [k, { label, ph }]));
   const canRegister = goalIsExh(r) && !exh && !m.goal_at;
   return `<div class="ct-deal">
-    <div class="ct-deal-h">💬 상담 메모 <span class="ct-sub">이 차수 · 이 기업 한 줄</span>
-      ${Object.keys(d).length ? '<span class="ct-deal-dirty">저장 안 한 글 있음</span>' : ''}
-      <span class="ct-deal-h-r ct-sub">참가 확정 전까지 정본</span></div>
+    <div class="ct-deal-h">💬 상담 메모
+      ${Object.keys(d).length ? '<span class="ct-deal-dirty">저장 안 한 글 있음</span>' : ''}</div>
     <div class="ct-deal-g">
-      <div class="ct-deal-r"><b>관심 분야</b><span class="ct-deal-v" title="분류 칩(🏷)·«⋯ › 담당·표시·주의사항 고치기»에서 바꿔요">🏷 ${escapeHtml(cat || '분류 없음')}${eco ? ' · 🌱 특별관 후보' : ''}</span>${kind(false)}</div>
+      <div class="ct-deal-r"><b>관심 분야</b><span class="ct-deal-v" title="분류 칩(🏷)·«⋯ › 담당·표시·주의사항 고치기»에서 바꿔요">🏷 ${escapeHtml(cat || '분류 없음')}${eco ? ' · 🌱 특별관 후보' : ''}</span></div>
       ${row('관심도', `<select id="dl-interest-${id}" onchange="contactDealInput('${id}','interest',this.value)">
           <option value=""${iv ? '' : ' selected'}>기록 따라${fromAtt ? ` (${fromAtt})` : ''}</option>
-          ${['상', '중', '하'].map(g => `<option value="${g}"${iv === g ? ' selected' : ''}>${g}</option>`).join('')}</select>`, false)}
-      ${row(f.want_booth.label, inp('want_booth', f.want_booth.ph, ' title="희망만 적어요 — 확정 부스 타입·수량은 참가 확정 뒤 전시 진행 탭에서 정해요"'), true)}
-      ${row(f.budget.label, inp('budget', f.budget.ph), true)}
-      ${row(f.decider.label, inp('decider', f.decider.ph), true)}
-      ${row(f.next_todo.label, `<span class="ct-deal-two">${inp('next_todo', f.next_todo.ph)}<input type="date" id="dl-next_at-${id}" value="${escapeHtml(val('next_at'))}" onchange="contactDealInput('${id}','next_at',this.value)" title="날짜 = 다음 연락일(카드 아래 칸과 같은 값)"></span>`, true)}
-      ${row('담당', inp('assignee', '이름', ' list="ct-owners"'), false)}
+          ${['상', '중', '하'].map(g => `<option value="${g}"${iv === g ? ' selected' : ''}>${g}</option>`).join('')}</select>`)}
+      ${row(f.want_booth.label, inp('want_booth', f.want_booth.ph, ' title="희망만 적어요 — 확정 부스 타입·수량은 참가 확정 뒤 전시 진행 탭에서 정해요"'))}
+      ${row(f.budget.label, inp('budget', f.budget.ph))}
+      ${row(f.decider.label, inp('decider', f.decider.ph))}
+      ${row(f.next_todo.label, `<span class="ct-deal-two">${inp('next_todo', f.next_todo.ph)}<input type="date" id="dl-next_at-${id}" value="${escapeHtml(val('next_at'))}" onchange="contactDealInput('${id}','next_at',this.value)" title="다음 연락일 — 카드 아래 «다음 연락»과 같아요"></span>`)}
+      ${row('담당', inp('assignee', '이름', ' list="ct-owners"'))}
     </div>
     <div class="ct-deal-f">
       <button type="button" class="btn bs bp" onclick="saveContactDeal('${id}')">저장</button>
-      ${canRegister ? `<button type="button" class="btn bs ct-deal-go" onclick="toggleContactGoal('${id}')" title="기존 «✓ 전시 참가기업으로 등록»과 같아요 — 전시 진행관리에 «준비중»으로 들어가요">✓ 전시 참가기업으로 등록</button>` : ''}
+      ${canRegister ? `<button type="button" class="btn bs ct-deal-go" onclick="toggleContactGoal('${id}')" title="전시 진행관리에 «준비중»으로 들어가요">✓ 전시 참가기업으로 등록</button>` : ''}
       ${exh ? '<span class="ct-ok">전시 참가기업으로 등록됨 — 진행 탭 위에 이 상담 내용이 읽기로 보여요</span>' : ''}
       <a href="javascript:void(0)" onclick="toggleContactDeal('${id}')" title="«상담 중» 표시만 빼요 — 적은 값은 남아 다시 켜면 보여요">상담 중 끄기</a>
-      <span class="ct-deal-note">«상담 중» = 명단 줄 표시(tags) · 날짜 = «다음 연락»(next_at)</span>
     </div>
   </div>`;
 }
