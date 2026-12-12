@@ -16,7 +16,7 @@
 import { CONTACT_ROUNDS, CONTACT_ATTEMPTS, ROUND_MEMBERS } from '../state.js';
 import { saveRoundMember } from '../api/exh-save.js';
 import { REACTIONS, memberState, currentRoundId, isGoal, interestOf, INTEREST } from './contact-tab.js';
-import { roundById, membersOf, attemptsOf, memberName, peopleOf, coOf, fullContacts, evLabel, repOf, mailListAoa, MAIL_LIST_COLS } from '../domain/rounds.js';
+import { roundById, membersOf, attemptsOf, memberName, peopleOf, coOf, fullContacts, evLabel, repOf, mailListAoa, MAIL_LIST_COLS, DEAL, isDeal } from '../domain/rounds.js';
 import { loadExcelJs } from './exh-export.js';
 import { showSaveErrorToast } from '../api.js';
 import { escapeHtml, escAttr } from '../utils.js';
@@ -37,7 +37,7 @@ export function setGridScope(v){ gScope = v; try { localStorage.setItem('ct-grid
 /* 보기 버튼 줄 — 담당자별 · 파트별 · 행사 전체 */
 const scopeSeg = (on) => `<div class="seg">${[['staff', '담당자별'], ['part', '파트별'], ['event', '행사 전체']]
   .map(([k, l]) => `<button class="seg-b${on === k ? ' on' : ''}" onclick="setGridScope('${k}')">${l}</button>`).join('')}</div>`;
-let gFil = 'all';   // all | todo(이 차수 연락 전) | goal(목표 달성) | open(아직 안 끝남)
+let gFil = 'all';   // all | todo(이 차수 연락 전) | goal(목표 달성) | open(아직 안 끝남) | deal(상담 중 — round_members.tags)
 
 /* ── 이 행사의 차수와 기업별 줄 ── */
 export function gridData(evKey){
@@ -83,7 +83,7 @@ const pctOf = (t, n) => n ? Math.round(t / n * 100) : 0;
 
 /* 차수 하나의 숫자 — 명단·연락한 곳·최근 반응별·목표 (+ 진행 tmT/tmN · dmT/dmN) */
 export function roundStats(r, rows){
-  const st = { members: 0, touched: 0, goal: 0, attempts: 0, tmT: 0, tmN: 0, dmT: 0, dmN: 0 };
+  const st = { members: 0, touched: 0, goal: 0, deal: 0, attempts: 0, tmT: 0, tmN: 0, dmT: 0, dmN: 0 };
   BUCKETS.forEach(b => { st[b] = 0; });
   rows.forEach(row => {
     const c = row.cells[r.id];
@@ -92,6 +92,7 @@ export function roundStats(r, rows){
     st.attempts += c.atts.length;
     if(c.atts.length){ st.touched++; const b = BUCKET[c.atts[0].reaction]; if(b) st[b]++; }
     if(isGoal(c.m)) st.goal++;
+    if(isDeal(c.m)) st.deal++;
     addProg(st, c, r);
   });
   return st;
@@ -125,6 +126,7 @@ export function renderGrid(){
     if(gFil === 'goal' && !(c && isGoal(c.m))) return false;
     if(part && gB && !(c && c.atts[0] && BUCKET[c.atts[0].reaction] === gB)) return false;
     if(gFil === 'open' && !(c && c.st !== 'done')) return false;
+    if(gFil === 'deal' && !(c && isDeal(c.m))) return false;
     if(!q) return true;
     const co = coOf(row.org_id);
     return [row.name, co?.nameEn, ...row.sources, ...fullContacts(co).flatMap(p => [p.nameKo, p.nameEn, p.phone1, p.phone2])]
@@ -140,7 +142,7 @@ export function renderGrid(){
       ${scopeSeg(part ? 'part' : 'event')}
       <span style="font-size:var(--fs-13);font-weight:700">${escapeHtml(part ? cur.name : evLabel(cur.event_id))}</span>
       <span style="font-size:var(--fs-11);color:var(--i4)">${part ? `${escapeHtml(evLabel(cur.event_id))} · ${rows.length}곳` : `차수 ${rounds.length}개 · ${rows.length}곳`}</span>
-      <div class="seg">${seg('all', '전체')}${seg('todo', '연락 전')}${seg('open', '안 끝남')}${seg('goal', '목표 달성')}</div>
+      <div class="seg">${seg('all', '전체')}${seg('todo', '연락 전')}${seg('open', '안 끝남')}${seg('deal', `💬 ${DEAL}`)}${seg('goal', '목표 달성')}</div>
       <span class="tct">${list.length}곳</span>
       ${part && gB ? `<span class="pill p-blue" style="cursor:pointer" onclick="setGridB('')" title="거르기 풀기">${escapeHtml(gB)}만 ✕</span>` : ''}
     </div>
@@ -190,7 +192,7 @@ function progLine(allStats){
 function partStrip(allStats, curId){
   const cell = 'padding:5px 8px;border-bottom:1px solid var(--i7);font-size:var(--fs-11);white-space:nowrap';
   return `<div class="sec" style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;min-width:720px">
-    <thead><tr style="background:var(--i8);color:var(--i3)">${['파트(차수)', '명단', '연락함', 'TM 진행률', 'DM 진행률', '관심 상', '관심 중·하', '부정', '미연결', '목표 달성']
+    <thead><tr style="background:var(--i8);color:var(--i3)">${['파트(차수)', '명단', '연락함', 'TM 진행률', 'DM 진행률', '관심 상', '관심 중·하', '부정', '미연결', DEAL, '목표 달성']
       .map((h, i) => `<th style="${cell};text-align:${i ? 'right' : 'left'};font-weight:600">${h}</th>`).join('')}</tr></thead>
     <tbody>${allStats.map(({ r, s }) => {
       const bar = (t, ch, verb) => `<td style="${cell};text-align:right" title="${ch} 진행률 — 명단 ${s.members}곳 중 ${t}곳 ${verb}"><span style="display:inline-block;width:50px;height:6px;background:var(--i7);border-radius:3px;vertical-align:middle;margin-right:4px"><span style="display:block;height:6px;width:${pctOf(t, s.members)}%;background:var(--a);border-radius:3px"></span></span>${pctOf(t, s.members)}%</td>`;
@@ -202,6 +204,8 @@ function partStrip(allStats, curId){
         ${bar(s.tmT, 'TM', '전화함')}${bar(s.dmT, 'DM', '메일 보냄')}
         ${['관심 상', '관심 중·하', '부정', '미연결'].map(b => `<td style="${cell};text-align:right;color:${s[b] ? 'var(--a)' : 'var(--i5)'}${s[b] ? ';text-decoration:underline' : ''}${on && gB === b ? ';background:var(--a);color:#fff' : ''}"
           ${s[b] ? `onclick="event.stopPropagation();pickRound('${escAttr(r.id)}');setGridB('${escAttr(b)}',undefined,'${escAttr(r.id)}')" title="${escapeHtml(b)}인 곳만 보기"` : ''}>${s[b] || '·'}</td>`).join('')}
+        <td style="${cell};text-align:right;color:${s.deal ? 'var(--pu)' : 'var(--i5)'}${s.deal ? ';text-decoration:underline' : ''}${on && gFil === 'deal' ? ';background:var(--pu);color:#fff' : ''}"
+          ${s.deal ? `onclick="event.stopPropagation();pickRound('${escAttr(r.id)}');setGridFil('deal')" title="${DEAL}인 곳만 보기"` : ''}>${s.deal || '·'}</td>
         <td style="${cell};text-align:right;color:var(--g);font-weight:600">${s.goal}</td></tr>`;
     }).join('')}</tbody></table></div>`;
 }
@@ -317,7 +321,7 @@ function staffData(data, day = ''){
   }));
   const stat = (items) => {
     /* 오늘·주간은 TM·DM을 나눈다 — DM은 보내기만 하니 보낸 수, 관심도는 TM 반응으로 센다 */
-    const s = { total: items.length, touched: 0, week: 0, weekDm: 0, day: 0, dayDm: 0, goal: 0, tmT: 0, tmN: 0, dmT: 0, dmN: 0 };
+    const s = { total: items.length, touched: 0, week: 0, weekDm: 0, day: 0, dayDm: 0, goal: 0, deal: 0, tmT: 0, tmN: 0, dmT: 0, dmN: 0 };
     SUM_B.forEach(b => { s[b] = 0; s['d' + b] = 0; });
     items.forEach(({ c }) => {
       addProg(s, c, roundById(c.m.round_id));
@@ -329,6 +333,7 @@ function staffData(data, day = ''){
         s.day++; const b = BUCKET[a.reaction]; if(s['d' + b] !== undefined) s['d' + b]++;
       });
       if(isGoal(c.m)) s.goal++;
+      if(isDeal(c.m)) s.deal++;
     });
     return s;
   };
@@ -409,7 +414,7 @@ function renderStaffGrid(el, cur, data){
     const head = `<tr class="k-own gs-own${gStaff === g.owner ? ' sel' : ''}" onclick="toggleGridSpecial('${escAttr(g.owner)}')" title="누르면 특이사항 기업을 펼치거나 접어요">
       <td class="g-name" style="${td};text-align:left"><span class="gs-car">${open ? '▾' : '▸'}</span><b>${escapeHtml(g.owner)}</b></td>
       ${t('week', n(s.week))}${t('week', n(s.weekDm))}${t('dtm', n(s.day))}${t('ddm', n(s.dayDm))}
-      ${t('tot', n(s['관심 상']))}${t('tot', n(s['관심 중·하']))}
+      ${t('tot', n(s['관심 상']))}${t('tot', n(s['관심 중·하']))}${t('tot', s.deal ? `<span class="gs-deal">${s.deal}</span>` : n(0))}
       ${cp(s.tmT, s.tmN, 'TM', '전화한')}${cp(s.dmT, s.dmN, 'DM', '메일 보낸')}
       ${t('prog', n(s.goal))}
       <td class="g-sp" style="${td};text-align:center">${sp.length ? `<span class="gs-spn">${sp.length}건</span>` : '<span style="color:var(--i5)">-</span>'}</td></tr>`;
@@ -418,16 +423,16 @@ function renderStaffGrid(el, cur, data){
         <span class="gs-spp">${escapeHtml(x.r?.channel || 'TM')} · ${escapeHtml(x.r?.name || '')}</span><b class="gs-spc">${escapeHtml(x.name)}</b>
         <span class="gs-spl">${escapeHtml(x.last || '-')}</span><span class="gs-spm">${escapeHtml(x.notes.join(' · '))}</span></div>`).join('')
       : '<div class="gs-spi gs-none">특이사항 있는 기업이 없어요</div>';
-    return head + `<tr class="gs-spr"><td colspan="11"><div class="gs-splist">${items}</div></td></tr>`;
+    return head + `<tr class="gs-spr"><td colspan="12"><div class="gs-splist">${items}</div></td></tr>`;
   };
   const cmp = `<div class="sec gs-cmpbox">
     <div class="gs-hd"><b>담당자 비교 요약</b><span class="gs-sub">${list.length}명 · 특이사항 = 메모가 있거나 · 관심 상 반응이 있거나 · 주의 표시가 있는 기업 (부정 반응·부정 메모, new DB 같은 출처 메모, DM·메일 줄 제외)</span>
       <span class="gs-btns"><button class="btn bs" onclick="toggleGridSpecial('*all')">특이사항 모두 펼치기</button><button class="btn bs" onclick="toggleGridSpecial('*none')">모두 접기</button></span></div>
     <table class="gs-t gs-cmp" style="border-collapse:collapse;width:100%;min-width:760px">
     <thead><tr>${gth('name', 'rowspan="2"', '담당자')}${gth('week', 'colspan="2"', `주간누적 <span style="font-weight:400">${sl(mon)}~</span>`)}${gth('dtm', 'rowspan="2"', `오늘 ${sl(today)}<br>TM`)}${gth('ddm', 'rowspan="2"', `오늘 ${sl(today)}<br>DM`)}
-      ${gth('tot', 'colspan="2"', '총계 관심')}${gth('prog', 'colspan="3"', '진행')}${gth('sp', 'rowspan="2"', '특이사항')}</tr>
-    <tr>${gth('week', '', 'TM')}${gth('week', '', 'DM')}${gth('tot', '', '상')}${gth('tot', '', '중·하')}${gth('prog', '', 'TM 진행률')}${gth('prog', '', 'DM 진행률')}${gth('prog', '', '목표 달성')}</tr></thead>
-    <tbody>${list.map(cmpRow).join('') || `<tr><td colspan="11" style="${td};text-align:center;color:var(--i4);padding:20px">담당자가 없어요</td></tr>`}</tbody></table></div>
+      ${gth('tot', 'colspan="3"', '총계 관심')}${gth('prog', 'colspan="3"', '진행')}${gth('sp', 'rowspan="2"', '특이사항')}</tr>
+    <tr>${gth('week', '', 'TM')}${gth('week', '', 'DM')}${gth('tot', '', '상')}${gth('tot', '', '중·하')}${gth('tot', '', `💬 ${DEAL}`)}${gth('prog', '', 'TM 진행률')}${gth('prog', '', 'DM 진행률')}${gth('prog', '', '목표 달성')}</tr></thead>
+    <tbody>${list.map(cmpRow).join('') || `<tr><td colspan="12" style="${td};text-align:center;color:var(--i4);padding:20px">담당자가 없어요</td></tr>`}</tbody></table></div>
     <div class="gs-rsz" title="끌어서 높이 조절 · 더블클릭하면 전체 보기"></div>`;
   /* 명단 — 엑셀 TM 현황 시트 */
   let no = 0;

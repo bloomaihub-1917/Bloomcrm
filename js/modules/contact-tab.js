@@ -121,6 +121,8 @@ let ownFil = (() => { try { return localStorage.getItem('contact_owner') || ''; 
 let intFil = '';                   // 관심도 거르기 — '' 전체 | positive | hold | low | negative | none | noanswer(마지막 기록이 부재중)
 let notTodayFil = false;           // 오늘 아직 아무도 연락 안 한 곳만(끝난 곳 빼고)
 let missFil = false;               // 미연결이 정한 횟수 넘게 이어진 곳만
+let dealFil = false;               // «상담 중»인 곳만(상태와 상관없이)
+const dealDraft = {};              // 줄마다 치던 상담 메모 — { mid: { 칸: 값 } }. 저장하면 지운다(남아 있으면 팀원 기록 받기를 건너뛴다)
 const memoDraft = {};              // 줄마다 치던 메모 — 화면을 다시 그려도 남게
 let busy = 0;                      // 저장 중인 일 — 이 동안 받아 온 것은 덮어쓰지 않는다
 let lastSync = '';
@@ -175,7 +177,7 @@ export function setContactOwner(v){
 
 /* 15개 함수를 ../domain/rounds.js로 옮겼다 — 이 파일에서도 쓰고, 옛 경로로 가져가는 곳도 있어 다시 내보낸다 */
 import { roundById, membersOf, attemptsOf, newestFirst, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf, eventsOfPerson, repOf, mailListAoa, MAIL_LIST_COLS,
-  roundCategory, replaceSector, reclassifyChoices, isBuyerRound } from '../domain/rounds.js';
+  roundCategory, replaceSector, reclassifyChoices, isBuyerRound, DEAL, isDeal, DEAL_FIELDS } from '../domain/rounds.js';
 export { roundById, membersOf, attemptsOf, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf } from '../domain/rounds.js';
 
 /* ── 목표 = 전시 참가기업 등록 (contact_rounds.goal_exh) ──
@@ -321,16 +323,18 @@ export function renderToday(){
   // 부재중 = 마지막 기록이 부재중인 곳(관심도처럼 «마지막» 기준) — 관심도는 부재중을 건너뛰니 따로 본다
   const intHit = (x, k) => k === 'none' ? !x.int : k === 'noanswer' ? x.atts[0]?.reaction === 'noanswer' : x.int === k;
   const intN = (k) => all.filter(x => !x.dnc && intHit(x, k)).length;
+  const dealN = all.filter(x => !x.dnc && isDeal(x.m)).length;
   // 미연결 거르기를 켜면 상태(지금 할 곳·기다림)와 상관없이 안 끝난 곳을 다 본다 — 세는 숫자와 맞게
   let list = all.filter(x => stFil === 'dnc' ? x.dnc : !x.dnc)
-    .filter(x => stFil === 'dnc' || missFil || notTodayFil || intFil || stFil === 'all' ? true : stFil === 'now' ? (x.st === 'todo' || x.st === 'again')
+    .filter(x => stFil === 'dnc' || missFil || notTodayFil || intFil || dealFil || stFil === 'all' ? true : stFil === 'now' ? (x.st === 'todo' || x.st === 'again')
       : stFil === 'goal' ? isGoal(x.m) : stFil === 'contacted' ? x.atts.length > 0 : x.st === stFil)
     .filter(x => matchQ(x.m, q))
     .filter(x => !srcFil || (x.m.source || '') === srcFil)
     .filter(x => !ownFil || (ownFil === '__me' ? isMine(x.m) : ownFil === '__none' ? !x.m.assignee : x.m.assignee === ownFil))
     .filter(x => !missFil || (x.st !== 'done' && missStreak(x.atts) >= limit))
     .filter(x => !notTodayFil || stFil === 'dnc' || x.notToday)
-    .filter(x => !intFil || stFil === 'dnc' || intHit(x, intFil));
+    .filter(x => !intFil || stFil === 'dnc' || intHit(x, intFil))
+    .filter(x => !dealFil || stFil === 'dnc' || isDeal(x.m));
   // 다시 걸 차례 → 걸 차례 → 기다림 → 끝남. 다시 걸 차례는 오래 전에 건 곳부터
   const ORDER = { again: 0, todo: 1, wait: 2, done: 3 };
   // 팀원이 거는 중인 곳은 그 묶음 맨 뒤로 — 같은 곳에 둘이 걸지 않게
@@ -405,6 +409,7 @@ export function renderToday(){
           ${[...Object.entries(INTEREST), ['none', '관심 기록 없음'], ['noanswer', REACTIONS.noanswer.label]].map(([k, l]) => { const on = intFil === k, neg = k === 'negative';
             return `<button type="button" class="btn bs" onclick="setContactInt('${on ? '' : k}')" style="padding:2px 7px;font-size:var(--fs-11);white-space:nowrap;${on ? `background:${neg ? 'var(--re)' : 'var(--a)'};color:#fff;border-color:transparent` : neg ? 'color:var(--re)' : ''}">${l} <b>${intN(k)}</b></button>`; }).join('')}
         </span>
+        <button type="button" class="btn bs ct-deal-fil${dealFil ? ' on' : ''}" onclick="setContactDealFil(${dealFil ? 'false' : 'true'})" title="이야기가 잘돼 «상담 중»으로 표시한 곳 — 누르면 상태와 상관없이 다 봐요. 다시 누르면 풀려요">💬 ${DEAL} <b>${dealN}</b></button>
         ${intFil === 'negative' && list.some(x => !x.dnc) ? `<button class="btn bs" style="color:var(--re);border-color:var(--re)" onclick="moveToDnc([${list.filter(x => !x.dnc).map(x => `'${escAttr(x.m.id)}'`).join(',')}])" title="부정인 곳을 모두 «연락 안 함» 명단으로 옮겨요">🚫 이 ${list.filter(x => !x.dnc).length}곳 연락 안 함으로</button>` : ''}
         <a href="javascript:void(0)" onclick="setContactFil('${stFil === 'dnc' ? 'now' : 'dnc'}')" style="color:${stFil === 'dnc' ? 'var(--a)' : 'var(--re)'};font-weight:600" title="부정 등으로 더 연락하지 않기로 한 곳 — 다른 목록에서는 빠져요">${stFil === 'dnc' ? '← 명단으로 돌아가기' : `🚫 연락 안 함 ${dncN}`}</a>
         <label title="끝나지 않은 곳 중 오늘 아무도 기록을 남기지 않은 곳 — 켜면 처음·다시·기다리는 곳을 다 봐요" style="display:flex;align-items:center;gap:3px;cursor:pointer;color:${notTodayFil ? 'var(--a)' : 'var(--i3)'};font-weight:${notTodayFil ? 600 : 400}"><input type="checkbox" ${notTodayFil ? 'checked' : ''} onchange="setContactNotToday(this.checked)" style="margin:0">오늘 안 한 곳 ${notTodayN}</label>
@@ -419,6 +424,7 @@ export function renderToday(){
         : !list.length
           ? `<div class="empty" style="height:auto;padding:30px 10px"><p style="font-size:var(--fs-12)">${stFil === 'dnc' ? '연락 안 함으로 옮긴 곳이 없어요 — 부정인 곳에서 «연락 안 함으로»를 누르면 여기로 와요' : q ? '찾는 곳이 없어요' : stFil === 'now' ? `지금 ${verb} 곳이 없어요 — 기다리는 곳·끝난 곳·전체를 눌러 보세요` : '해당하는 곳이 없어요'}</p></div>`
           : (stFil === 'dnc' ? `<div style="font-size:var(--fs-11_5);color:var(--re);font-weight:600">🚫 연락 안 함 ${list.length}곳 — 이 행사에서는 더 연락하지 않아요</div>` : '')
+            + (list.slice(0, showLimit).some(x => isDeal(x.m)) ? ownerList(r) : '')   // 상담 메모의 담당 칸 후보 — 카드마다 만들지 않고 한 번
             + list.slice(0, showLimit).map(x => card(r, x)).join('')
             + (list.length > showLimit ? `<button class="btn" style="align-self:center" onclick="contactShowMore()">${list.length - showLimit}곳 더 보기</button>` : '')}
     </div>`;
@@ -639,7 +645,7 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
       ${catChip(r, m)}
       ${int ? `<span class="pill ${REACTIONS[int].cls}" title="마지막 관심 반응">${INTEREST[int]}</span>` : ''}
       ${dnc ? `<span class="pill p-red">🚫 연락 안 함</span>` : dncElse ? `<span class="pill p-red" title="같은 행사의 다른 차수에서 연락 안 함으로 옮긴 곳">🚫 다른 차수에서 연락 안 함</span>` : ''}
-      ${tagsOf(m).filter(t => t !== DNC).map(t => `<span class="pill ${t === '특별관 후보' ? 'p-green' : t === '소개서 하' ? 'p-amber' : 'p-gray'}">${t === '특별관 후보' ? '🌱 ' : ''}${escapeHtml(t)}</span>`).join('')}
+      ${tagsOf(m).filter(t => t !== DNC).map(t => `<span class="pill ${t === '특별관 후보' ? 'p-green' : t === DEAL ? 'p-purple' : t === '소개서 하' ? 'p-amber' : 'p-gray'}">${t === '특별관 후보' ? '🌱 ' : t === DEAL ? '💬 ' : ''}${escapeHtml(t)}</span>`).join('')}
       <span class="ct-sub">${[co?.country, m.source ? `출처 ${m.source}` : '', m.assignee ? `👤 ${m.assignee}` : ''].filter(Boolean).map(escapeHtml).join(' · ')}</span>
       <span class="ct-h-r">
         ${miss ? `<span class="ct-sub">미연결 ${miss}번 이어짐</span>` : ''}
@@ -672,6 +678,7 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
           ${histLine(co)}
           ${co ? `<a href="javascript:void(0)" onclick="toggleContactCoSum('${escAttr(m.id)}')" class="ct-sum-tg">${coSumOpen.has(m.id) ? '▴ 기업 요약 접기' : '▾ 기업 요약'}</a>` : ''}
           ${aiPitch[m.id] ? '' : `<a href="javascript:void(0)" onclick="askContactPitch('${escAttr(m.id)}')">✨ AI 영업 방향</a>`}
+          ${isDeal(m) || dnc ? '' : `<a href="javascript:void(0)" onclick="toggleContactDeal('${escAttr(m.id)}')" class="ct-deal-on" title="이야기가 잘된 곳 — 희망 부스·예산·결정권자·다음 할 일을 이 카드에 이어 적어요">💬 ${DEAL}으로</a>`}
         </div>
         ${pitchBox(m)}
         ${co && coSumOpen.has(m.id) ? coSummary(r, m, co, people) : ''}
@@ -705,6 +712,7 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
         </div>
       </div>
     </div>
+    ${isDeal(m) ? dealForm(r, m, atts, exh) : ''}
     ${editOpen.has(m.id) ? editForm(m) : ''}
   </div>`;
 }
@@ -1083,6 +1091,49 @@ function editForm(m){
   </div>`;
 }
 
+/* «💬 상담 메모» — «상담 중»인 줄에만 펼친다. 이 차수·이 기업 한 줄(round_members)이 참가 확정 전까지의 정본이다.
+   기존 칸(관심 분야·관심도·다음 연락일·담당)은 그 칸을 그대로 쓰고, 새 칸은 글 4개(DEAL_FIELDS).
+   저장은 patchMember(saveRoundMember) 한 길 — 바뀐 칸만 보낸다(팀원이 같은 줄을 고쳐도 안 덮게).
+   참가 확정은 기존 «✓ 전시 참가기업으로 등록»(toggleContactGoal) 그대로 — 진행 탭은 이 값을 복사하지 않고 읽기만 한다 */
+const INT_FROM_ATT = { positive: '상', hold: '중', low: '하' };
+function dealForm(r, m, atts, exh){
+  const id = escAttr(m.id);
+  const d = dealDraft[m.id] || {};
+  const val = (k) => (d[k] !== undefined ? d[k] : (m[k] || ''));
+  const kind = (isNew) => `<span class="ct-deal-k${isNew ? ' new' : ''}">${isNew ? '새 칸' : '기존 칸'}</span>`;
+  const inp = (k, ph, extra = '') => `<input id="dl-${k}-${id}" value="${escapeHtml(val(k))}" placeholder="${escapeHtml(ph)}" oninput="contactDealInput('${id}','${k}',this.value)"${extra}>`;
+  const row = (label, ctl, isNew) => `<label class="ct-deal-r"><b>${label}</b>${ctl}${kind(isNew)}</label>`;
+  const cat = roundCategory(r);
+  const eco = tagsOf(m).includes('특별관 후보');
+  const fromAtt = INT_FROM_ATT[interestOf(atts)] || '';
+  const iv = val('interest');
+  const f = Object.fromEntries(DEAL_FIELDS.map(([k, label, ph]) => [k, { label, ph }]));
+  const canRegister = goalIsExh(r) && !exh && !m.goal_at;
+  return `<div class="ct-deal">
+    <div class="ct-deal-h">💬 상담 메모 <span class="ct-sub">이 차수 · 이 기업 한 줄</span>
+      ${Object.keys(d).length ? '<span class="ct-deal-dirty">저장 안 한 글 있음</span>' : ''}
+      <span class="ct-deal-h-r ct-sub">참가 확정 전까지 정본</span></div>
+    <div class="ct-deal-g">
+      <div class="ct-deal-r"><b>관심 분야</b><span class="ct-deal-v" title="분류 칩(🏷)·«⋯ › 담당·표시·주의사항 고치기»에서 바꿔요">🏷 ${escapeHtml(cat || '분류 없음')}${eco ? ' · 🌱 특별관 후보' : ''}</span>${kind(false)}</div>
+      ${row('관심도', `<select id="dl-interest-${id}" onchange="contactDealInput('${id}','interest',this.value)">
+          <option value=""${iv ? '' : ' selected'}>기록 따라${fromAtt ? ` (${fromAtt})` : ''}</option>
+          ${['상', '중', '하'].map(g => `<option value="${g}"${iv === g ? ' selected' : ''}>${g}</option>`).join('')}</select>`, false)}
+      ${row(f.want_booth.label, inp('want_booth', f.want_booth.ph, ' title="희망만 적어요 — 확정 부스 타입·수량은 참가 확정 뒤 전시 진행 탭에서 정해요"'), true)}
+      ${row(f.budget.label, inp('budget', f.budget.ph), true)}
+      ${row(f.decider.label, inp('decider', f.decider.ph), true)}
+      ${row(f.next_todo.label, `<span class="ct-deal-two">${inp('next_todo', f.next_todo.ph)}<input type="date" id="dl-next_at-${id}" value="${escapeHtml(val('next_at'))}" onchange="contactDealInput('${id}','next_at',this.value)" title="날짜 = 다음 연락일(카드 아래 칸과 같은 값)"></span>`, true)}
+      ${row('담당', inp('assignee', '이름', ' list="ct-owners"'), false)}
+    </div>
+    <div class="ct-deal-f">
+      <button type="button" class="btn bs bp" onclick="saveContactDeal('${id}')">저장</button>
+      ${canRegister ? `<button type="button" class="btn bs ct-deal-go" onclick="toggleContactGoal('${id}')" title="기존 «✓ 전시 참가기업으로 등록»과 같아요 — 전시 진행관리에 «준비중»으로 들어가요">✓ 전시 참가기업으로 등록</button>` : ''}
+      ${exh ? '<span class="ct-ok">전시 참가기업으로 등록됨 — 진행 탭 위에 이 상담 내용이 읽기로 보여요</span>' : ''}
+      <a href="javascript:void(0)" onclick="toggleContactDeal('${id}')" title="«상담 중» 표시만 빼요 — 적은 값은 남아 다시 켜면 보여요">상담 중 끄기</a>
+      <span class="ct-deal-note">«상담 중» = 명단 줄 표시(tags) · 날짜 = «다음 연락»(next_at)</span>
+    </div>
+  </div>`;
+}
+
 /* ══════════════════════════════════════════
    기록 남기기
 ══════════════════════════════════════════ */
@@ -1264,6 +1315,47 @@ export async function saveContactMemberEdit(mid){
   editOpen.delete(mid);
   await patchMember(m, patch);
 }
+/* «상담 중» 켜고 끄기 — tags에 한 단어를 더하거나 뺀다(saveContactMemberEdit처럼 다른 표시는 그대로). 끄면 표시만 빠지고 상담 칸 값은 남는다 */
+export async function toggleContactDeal(mid){
+  const m = ROUND_MEMBERS.find(x => x.id === mid);
+  if(!m) return;
+  const on = !isDeal(m);
+  if(!on && dealDraft[mid] && Object.keys(dealDraft[mid]).length && !confirm('저장하지 않은 상담 메모가 있어요. 저장하지 않고 «상담 중»을 끌까요?')) return;
+  const tags = tagsOf(m).filter(t => t !== DEAL);
+  if(on) tags.push(DEAL);
+  if(!on) delete dealDraft[mid];
+  if(await patchMember(m, { tags: tags.join(',') })){
+    const r = roundById(m.round_id);
+    trackAction('status', on ? '컨택 상담 중' : '컨택 상담 중 끔', memberName(m),
+      `<b>${escapeHtml(memberName(m))}</b> · ${escapeHtml(r?.name || '')} — ${on ? '상담 중으로' : '상담 중 끔'}`, { kind: 'round_member', id: m.id });
+  }
+}
+export function contactDealInput(mid, k, v){
+  (dealDraft[mid] = dealDraft[mid] || {})[k] = v;
+}
+const DEAL_SAVE_KEYS = ['interest', ...DEAL_FIELDS.map(([k]) => k), 'next_at', 'assignee'];
+const DEAL_LABEL = Object.fromEntries([['interest', '관심도'], ['next_at', '다음 연락'], ['assignee', '담당'], ...DEAL_FIELDS.map(([k, l]) => [k, l])]);
+export async function saveContactDeal(mid){
+  const m = ROUND_MEMBERS.find(x => x.id === mid);
+  if(!m) return;
+  const vals = {};
+  DEAL_SAVE_KEYS.forEach(k => { const el = document.getElementById(`dl-${k}-${mid}`); if(el) vals[k] = String(el.value || '').trim(); });
+  if(vals.interest && !['상', '중', '하'].includes(vals.interest)) vals.interest = '';
+  const patch = {};
+  Object.entries(vals).forEach(([k, v]) => { if(v !== String(m[k] ?? '').trim()) patch[k] = v; });
+  delete dealDraft[mid];
+  if(!Object.keys(patch).length){ renderToday(); contactToast(`<b>${escapeHtml(memberName(m))}</b> — 바뀐 상담 메모가 없어요`); return; }
+  if(!(await patchMember(m, patch))){
+    dealDraft[mid] = vals;   // 저장 못 하면 치던 값을 카드에 남긴다
+    renderToday();
+    return;
+  }
+  const r = roundById(m.round_id);
+  const what = Object.keys(patch).map(k => escapeHtml(DEAL_LABEL[k])).join(' · ');
+  contactToast(`<b>${escapeHtml(memberName(m))}</b> — 상담 메모 저장함 (${what})`);
+  trackAction('edit', '컨택 상담 메모', memberName(m),
+    `<b>${escapeHtml(memberName(m))}</b> · ${escapeHtml(r?.name || '')} — 상담 메모 ${what} 고침`, { kind: 'round_member', id: m.id });
+}
 /* 다른 차수로 옮기기 — 명단 줄의 차수만 바꾸고, 이 곳의 연락 기록도 새 차수로 같이 옮긴다 */
 export function openMoveMember(mid){
   const m = ROUND_MEMBERS.find(x => x.id === mid);
@@ -1389,6 +1481,7 @@ export function setContactSrc(v){ srcFil = v; showLimit = 150; renderToday(); }
 export function setContactInt(v){ intFil = v; showLimit = 150; renderToday(); }
 export function setContactNotToday(on){ notTodayFil = !!on; showLimit = 150; renderToday(); }
 export function setContactMiss(on){ missFil = !!on; showLimit = 150; renderToday(); }
+export function setContactDealFil(on){ dealFil = !!on; showLimit = 150; renderToday(); }
 /* 치던 메모는 담아만 둔다 — 다시 그리지 않는다 */
 /* TM 걸기 전에 이 기업이 어느 행사에 어떤 역할로 왔는지 — 기업DB(co.events)와 같은 값. 최근 행사부터 */
 /* AI 영업 방향 — 이 회사는 어떤 곳이고 어떻게 다가갈지. 담당자 이름·번호·메일은 보내지 않는다 */
@@ -1619,12 +1712,12 @@ document.addEventListener('keydown', (e) => {
    다시 그리면 치던 글자가 날아간다. 저장 중일 때도 건너뛴다(방금 넣은 줄이 잠깐 사라진다).
 ══════════════════════════════════════════ */
 const SYNC_MS = 30000;
-const sig = (o) => `${o.rounds.length}|${o.members.length}|${o.attempts.length}|${JSON.stringify(o.members.map(m => [m.id, m.next_at, m.goal_at, m.closed_at, m.calling_by, m.calling_at, m.caution, m.hold_until]))}|${o.attempts.map(a => a.id).join(',').length}`;
+const sig = (o) => `${o.rounds.length}|${o.members.length}|${o.attempts.length}|${JSON.stringify(o.members.map(m => [m.id, m.next_at, m.goal_at, m.closed_at, m.calling_by, m.calling_at, m.caution, m.hold_until, m.tags, m.want_booth, m.budget, m.decider, m.next_todo]))}|${o.attempts.map(a => a.id).join(',').length}`;
 const contactViewOn = () => curApp === 'crm' && ['today', 'grid', 'report'].includes(crmV);
 function typing(){
   const a = document.activeElement;
   const inView = a && a.closest && a.closest('#v-today') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
-  return inView || Object.keys(personForm).length || editOpen.size
+  return inView || Object.keys(personForm).length || editOpen.size || Object.keys(dealDraft).length
     || document.getElementById('round-ed') || document.getElementById('round-fill') || document.getElementById('round-import') || document.getElementById('round-assign');
 }
 export async function syncContactNow(force){
@@ -2320,6 +2413,7 @@ Object.assign(window, {
   openContactCat, filterContactCat, reclassifyContactCommit, undoContactReclassify,
   fillMode, fillPickSec, openSendToRound, openAssign, assignCommit, setContactOwner, sendRoundInfo, sendCommit, setContactNotToday, openMoveMember, moveMemberCommit,
   moveToDnc, restoreFromDnc, setContactInt,
+  toggleContactDeal, contactDealInput, saveContactDeal, setContactDealFil,
   pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setEvAllView, toggleNavClosed, exportRoundList, exportEvAllCoXlsx, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactEdit, askContactPitch, closeContactPitch,
   pickContactPerson, pickContactChannel, recordContact, undoContactAttempt, setContactNext,
   toggleContactGoal, closeContactMember, reopenContactMember, saveContactMemberEdit, removeContactMember,

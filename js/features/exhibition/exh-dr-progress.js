@@ -15,6 +15,7 @@ import { BOOTH_LOCK_MSG, isBoothLine, isBoothRecord } from './exh-booth-price.js
 import { discountOf } from './exh-discount.js';
 import { builderBlock, dateRow, deleteExhApp, flagRow, grades, localId, saveExhApp, sct, syncTag, textRow } from '../../modules/exh-drawer.js';
 import { boothDesignBlock, catalogDatalist, catalogPickMissing, itemListId, pickCatalogItem } from './exh-dr-booth.js';
+import { DEAL, DEAL_FIELDS, dealMembersFor, isDeal, roundById } from '../../domain/rounds.js';
 
 /* ══════════════════════════════════════════
    1) 진행 — 매뉴얼 / 신청서 / 부스 / 도록 / 현장
@@ -715,10 +716,33 @@ function dBook(x){
    정산 탭에서는 여전히 미수로 보인다(리드 결정 12-11) */
 const payNoRecord = (x) => !!x.payment_done_at && !paymentsFor(x.id).some(p => p.kind !== 'refund');
 
+/* «💬 컨택 상담에서(읽기만)» — 참가 확정 전 컨택 카드(round_members)에 적은 희망 부스·예산·결정권자·다음 할 일.
+   같은 기업(org_id)·같은 행사의 차수 명단 줄을 그대로 읽어 보여 준다 — 여기로 복사하지 않고, 부스·금액 칸도 채우지 않는다
+   (부스 정본은 아래 «부스 배정», 12-13 B안). 고치려면 «카드 열기»로 컨택 카드에서 */
+function dealReadBox(x){
+  const ms = dealMembersFor(x.event_id || exhEvent, x.org_id);
+  if(!ms.length) return '';
+  const line = (m) => {
+    const r = roundById(m.round_id);
+    const vals = DEAL_FIELDS.map(([k, label]) => [label, String(m[k] || '').trim()]).filter(([, v]) => v);
+    if(m.next_at) vals.push(['다음 연락', m.next_at]);
+    if(m.assignee) vals.push(['담당', m.assignee]);
+    return `<div class="exh-deal-i">
+      <div class="exh-deal-h">💬 컨택 상담에서 <span class="exh-deal-ro">(읽기만)</span>
+        <span class="exh-deal-r">${escapeHtml(r?.name || '')}${isDeal(m) ? ` · ${DEAL}` : ''}</span>
+        <a href="javascript:void(0)" onclick="window.closeExhDr?.();window.switchApp?.('crm');window.openRoundMember?.('${escAttr(m.id)}')" title="컨택 «${escapeHtml(r?.name || '')}» 카드로 가요 — 상담 메모는 거기서 고쳐요">카드 열기 ↗</a></div>
+      <div class="exh-deal-v">${vals.length ? vals.map(([l, v]) => `<span><b>${escapeHtml(l)}</b> ${escapeHtml(v)}</span>`).join('') : '<span class="exh-deal-none">상담 칸이 비어 있어요</span>'}</div>
+    </div>`;
+  };
+  return `<div class="exh-deal">${ms.map(line).join('')}
+    <div class="exh-deal-note">복사해 두지 않아요 — 컨택 명단 줄을 그대로 읽어 보여 줘요. 희망 부스는 희망일 뿐, 확정 부스는 아래 «부스 배정»에서 정해요.</div></div>`;
+}
+
 function dProgress(x){
   /* 층 없는 행사(EVK 등)는 층 칸을 그리지 않는다(오너 승인, 2026-12-08) — 이 기업에 층이 적혀 있거나 행사에 층 쓰는 곳이 있으면 그린다 */
   const showFloor = !!String(x.booth_floor ?? '').trim() || eventUsesFloor(x.event_id || exhEvent);
   return `
+  ${dealReadBox(x)}
   ${sct('매뉴얼', dateRow(x, 'manual_sent_at', '매뉴얼 발송') + dateRow(x, 'manual_replied_at', '매뉴얼 회신'))}
 
   ${sct('정산 확인',

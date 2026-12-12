@@ -320,7 +320,8 @@ export function buildTestFixtures(){
     const id = `RM-${round.id}-${oi}`;
     members.push({ id, round_id: round.id, org_id: orgs[oi].id, org_name: ORG_SRC[oi][0], source: '테스트 데이터',
       caution: '', hold_until: '', call_hours: '', next_at, goal_at: '', closed_at: closed ? day(-1) : '',
-      closed_reason: closed, created_at: round.created_at, calling_by: '', calling_at: '' });
+      closed_reason: closed, created_at: round.created_at, calling_by: '', calling_at: '',
+      tags: '', assignee: '', interest: '', want_booth: '', budget: '', decider: '', next_todo: '' });   // 상담 메모 4칸 — 화면에서 고치면 이 줄(메모리)에 남는다
     return id;
   };
   const addAttempt = (round, mid, oi, reaction, d, note = '') => attempts.push({

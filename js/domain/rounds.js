@@ -28,6 +28,29 @@ export function addDays(n){
 }
 export const genId = (prefix, i = 0) => `${prefix}${Date.now()}_${i}`;
 
+/* ══════════════════════════════════════════
+   상담 중 — 이야기가 잘된 곳을 명단 줄(round_members)에서 이어 적는다(12-13 오너 «B안대로»)
+   표시는 tags의 «상담 중» 한 단어(«특별관 후보»와 같은 길). 자세히 적는 칸은 글 칸 4개 —
+   희망 부스는 희망만(확정 부스는 전시 진행 탭이 정본), 결정권자는 글(연락처 id 칸 아님).
+   다음 할 일의 날짜는 next_at(다음 연락일)을 그대로 쓴다. 참가 확정 뒤 진행 탭은 이 값을 읽기만 한다.
+══════════════════════════════════════════ */
+export const DEAL = '상담 중';
+export const isDeal = (m) => String(m?.tags || '').split(',').map(s => s.trim()).includes(DEAL);
+export const DEAL_FIELDS = [
+  ['want_booth', '희망 부스', '조립 2부스 · 전기 2kW 추가'],
+  ['budget', '예산', '다음 주 결재'],
+  ['decider', '결정권자', '대표 결재'],
+  ['next_todo', '다음 할 일', '결재 결과 듣고 신청서 보내기'],
+];
+export const hasDealNote = (m) => DEAL_FIELDS.some(([k]) => String(m?.[k] || '').trim());
+/* 한 행사·한 기업의 상담 줄 — 진행 탭 읽기 상자(exh-dr-progress.js). «상담 중»이거나 상담 칸이 적힌 줄, 최근 차수 먼저 */
+export function dealMembersFor(eventId, orgId){
+  if(!eventId || !orgId) return [];
+  const rids = new Set(CONTACT_ROUNDS.filter(r => r.event_id === eventId).map(r => r.id));
+  return ROUND_MEMBERS.filter(m => rids.has(m.round_id) && String(m.org_id) === String(orgId) && (isDeal(m) || hasDealNote(m)))
+    .sort((a, b) => String(roundById(b.round_id)?.date_from || b.created_at || '').localeCompare(String(roundById(a.round_id)?.date_from || a.created_at || '')));
+}
+
 /* 기업 목록 — 기업DB(CO_DB)가 정본이다. 비어 있으면(시험 모드) 연락처의 소속으로 묶는다. */
 let fbCache = null, fbSig = '';
 export function coList(){

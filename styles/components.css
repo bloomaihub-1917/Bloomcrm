@@ -311,6 +311,48 @@ tr.row-sel{background:var(--ad)}
   .ct-ints>*{flex:none}
   .ct-keyhint{display:none}
 }
+/* 컨택 «💬 상담 중»과 «상담 메모»(contact-tab.js dealForm, 12-13 B안) — «상담 중»인 줄에만 카드 아래에 펼친다.
+   보라 = 상담 중(카드 머리 pill p-purple과 같은 색). 칸마다 «기존 칸 / 새 칸» 표를 붙여 어디에 저장되는지 보인다 */
+.ct-deal-on{color:var(--pu) !important;font-weight:600}
+.ct-deal-fil{padding:2px 7px;font-size:var(--fs-11);white-space:nowrap;color:var(--pu)}
+.ct-deal-fil.on{background:var(--pu);color:#fff;border-color:transparent}
+.ct-deal{border:1.5px solid var(--pu);border-radius:var(--r);background:var(--W);overflow:hidden}
+.ct-deal-h{display:flex;align-items:center;flex-wrap:wrap;gap:2px 10px;padding:6px 10px;background:var(--pb);color:var(--pu);font-weight:700}
+.ct-deal-h .ct-sub{font-weight:400}
+.ct-deal-h-r{margin-left:auto}
+.ct-deal-dirty{font-size:var(--fs-11);font-weight:600;color:var(--am)}
+.ct-deal-g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px;padding:2px 10px}
+.ct-deal-r{display:grid;grid-template-columns:5.5rem minmax(0,1fr) auto;align-items:center;gap:6px;padding:5px 0;border-bottom:1px solid var(--i8);font-weight:400}
+.ct-deal-r>b{font-size:var(--fs-12);font-weight:600;color:var(--i2)}
+.ct-deal-r input,.ct-deal-r select{width:100%;min-width:0;font-size:var(--fs-12);padding:4px 7px;border:1px solid var(--i6);border-radius:var(--rd-4);background:var(--W);color:var(--i1)}
+.ct-deal-two{display:flex;gap:6px;min-width:0}
+.ct-deal-two input[type=date]{width:auto;flex:none}
+.ct-deal-v{color:var(--i2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ct-deal-k{font-size:var(--fs-10_5);font-weight:600;color:var(--g);background:var(--gb);border-radius:var(--rd-4);padding:0 5px;white-space:nowrap}
+.ct-deal-k.new{color:var(--am);background:var(--ab)}
+.ct-deal-f{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;padding:6px 10px;border-top:1px solid var(--i7);font-size:var(--fs-11);color:var(--i4)}
+.ct-deal-f a{color:var(--i3)}
+.ct-deal-go{color:var(--g);border-color:var(--g);font-weight:600}
+.ct-deal-note{margin-left:auto}
+@media(max-width:900px){.ct-deal-g{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){
+  .ct-deal-r{grid-template-columns:4.5rem minmax(0,1fr)}
+  .ct-deal-r>.ct-deal-k{display:none}
+  .ct-deal-two{flex-wrap:wrap}.ct-deal-two input[type=date]{width:100%}
+  .ct-deal-note{margin-left:0}
+}
+/* 현황표 담당자 비교 «💬 상담 중» 칸 */
+.gs-deal{display:inline-block;padding:1px 7px;border-radius:var(--rd-pill);background:var(--pb);color:var(--pu);font-weight:700}
+/* 전시 진행관리 진행 탭 위 «💬 컨택 상담에서(읽기만)»(exh-dr-progress.js dealReadBox) — 컨택 명단 줄을 읽기만, 복사·부스 칸 채우기 없음 */
+.exh-deal{border:1.5px dashed var(--pu);border-radius:var(--r);background:var(--pb);padding:8px 12px;margin-bottom:12px;display:flex;flex-direction:column;gap:6px;font-size:var(--fs-12);color:var(--i2)}
+.exh-deal-h{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;font-weight:700;color:var(--i1)}
+.exh-deal-h a{color:var(--pu);font-weight:600;margin-left:auto}
+.exh-deal-ro{font-weight:400;color:var(--pu)}
+.exh-deal-r{font-size:var(--fs-11);font-weight:400;color:var(--i4)}
+.exh-deal-v{display:flex;flex-wrap:wrap;gap:2px 14px;line-height:1.6}
+.exh-deal-v b{font-weight:600;color:var(--i3)}
+.exh-deal-none{color:var(--i4)}
+.exh-deal-note{font-size:var(--fs-11);color:var(--i4)}
 /* «⋯» 메뉴 — 드물게 쓰는 일 */
 .ct-more{position:relative;margin-left:auto}
 .ct-more>summary{list-style:none;cursor:pointer;font-size:var(--fs-15);font-weight:700;color:var(--i3);padding:0 10px;border:1px solid var(--i6);border-radius:var(--rs);line-height:1.4}
