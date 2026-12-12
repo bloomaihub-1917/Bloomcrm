@@ -224,7 +224,11 @@ const tagsOf = (x) => issueTags(x).filter(t => t.k !== 'cx').map(t => tagHtml(t,
 function catText(x){
   const c = exhCategory(x);
   if(!c.list.length) return '';
-  return `<span title="${c.src === 'org' ? '신청서에 분야가 없어 기업DB 섹터로 보여 줘요' : '참가신청서에 고른 참여 분야'}">${escapeHtml(c.list.join(' · '))}${c.src === 'org' ? '<sup class="xs-src">DB</sup>' : ''}</span>`;
+  /* 묶인 이름을 보이고(부스 탭·요약과 같게, exh-category.js groupCategories) 원래 적힌 이름은 마우스 설명으로 */
+  const raw = (c.raw || []).join(', ');
+  const tip = [c.src === 'org' ? '신청서에 분야가 없어 기업DB 섹터로 보여 줘요' : '참가신청서에 고른 참여 분야',
+    raw && raw !== c.list.join(', ') ? `원래 이름: ${raw}` : ''].filter(Boolean).join(' · ');
+  return `<span title="${escAttr(tip)}">${escapeHtml(c.list.join(' · '))}${c.src === 'org' ? '<sup class="xs-src">DB</sup>' : ''}</span>`;
 }
 function boothCell(x){
   const b = boothQtyInfo(x);
