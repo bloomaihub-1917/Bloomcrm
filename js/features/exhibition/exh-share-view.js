@@ -23,7 +23,7 @@ import { escAttr, escapeHtml, isMobile } from '../../utils.js';
 import { isPending, isInbound } from '../../shared/mail/mail-mark.js';
 import { CANCELLED, boothQtyInfo, fmtMoney, invoiceGap, liveInvoices, money, needsReissue, settleState, taxNeed } from './exh-calc.js';
 import { discountOf } from './exh-discount.js';
-import { exhCategory } from './exh-category.js';
+import { exhCategory, exhCategoryTip } from './exh-category.js';
 import { exhMemoText } from './exh-memo.js';
 import { exhUi } from './exh-ui.js';
 import { STEPS, cancelledExhibitors, cellState, exhContacts, exhNames, exhLocked, isBookOnly, shortCell } from '../../modules/exh-tab.js';
@@ -224,11 +224,8 @@ const tagsOf = (x) => issueTags(x).filter(t => t.k !== 'cx').map(t => tagHtml(t,
 function catText(x){
   const c = exhCategory(x);
   if(!c.list.length) return '';
-  /* 묶인 이름을 보이고(부스 탭·요약과 같게, exh-category.js groupCategories) 원래 적힌 이름은 마우스 설명으로 */
-  const raw = (c.raw || []).join(', ');
-  const tip = [c.src === 'org' ? '신청서에 분야가 없어 기업DB 섹터로 보여 줘요' : '참가신청서에 고른 참여 분야',
-    raw && raw !== c.list.join(', ') ? `원래 이름: ${raw}` : ''].filter(Boolean).join(' · ');
-  return `<span title="${escAttr(tip)}">${escapeHtml(c.list.join(' · '))}${c.src === 'org' ? '<sup class="xs-src">DB</sup>' : ''}</span>`;
+  /* 묶인 이름을 보이고(부스 탭·요약과 같게) 원래 적힌 이름(신청서 «기타» 포함)은 마우스 설명으로 — 설명 글은 부스 표와 같은 exhCategoryTip */
+  return `<span title="${escAttr(exhCategoryTip(c))}">${escapeHtml(c.list.join(' · '))}${c.src === 'org' ? '<sup class="xs-src">DB</sup>' : ''}</span>`;
 }
 function boothCell(x){
   const b = boothQtyInfo(x);

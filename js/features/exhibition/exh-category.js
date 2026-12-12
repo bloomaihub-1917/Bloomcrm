@@ -20,7 +20,7 @@ import { orgIdForName } from '../../domain/orgs.js';
 import { normalizeCompanyKey } from '../../domain/org-names.js';
 import { loadExhCategories } from '../../api/share-register.js';
 import { escapeHtml } from '../../utils.js';
-import { groupCategories, groupCategory, groupKey } from '../../domain/category-groups.js';   // 신청서 이름 → 기업DB 섹터 이름(표시할 때만)
+import { groupCategories, groupKey, resolveEtc } from '../../domain/category-groups.js';   // 신청서 이름 → 기업DB 섹터 이름, 신청서 «기타» → 기업DB 분야(표시할 때만)
 
 /* 신청서는 «대행사, IT솔루션»처럼 쉼표로 여럿 — «판촉(기념품,굿즈)»처럼 괄호 안 쉼표는 나누지 않는다 */
 const splitApp = (v) => String(v || '').split(/[,，](?![^(]*\))/).map(s => s.trim()).filter(Boolean);
@@ -58,16 +58,26 @@ function appCategories(evKey){
 }
 const rerender = (evKey) => { if(evKey === exhEvent && typeof window.renderExh === 'function') window.renderExh(); };
 
-/* 이 참가기업의 카테고리 — { list: 분야 이름[], src: 'app'(신청서) | 'org'(기업DB) | '' } */
+/* 이 참가기업의 카테고리 — { list: 분야 이름[], raw: 원래 적힌 이름[], src: 'app'(신청서) | 'org'(기업DB) | '', etc }
+   부스 표·요약 카드·기업리스트(현황 공유)가 모두 이 함수 하나로 본다. */
 export function exhCategory(x){
   const app = appCategories(x.event_id);
   const o = x.org_id ? getOrgById(x.org_id) : null;
   const fromApp = (x.org_id && app.byOrg.get(x.org_id))
     || [x.company_name, o && o.name_ko, o && o.name_en].map(normalizeCompanyKey).filter(Boolean).map(k => app.byName.get(k)).find(Boolean);
-  /* list = 묶인 이름(부스 탭·요약에 보이는 것), raw = 원래 적힌 이름(칸에 마우스를 올리면 보인다) */
-  if(fromApp) return { list: groupCategories(fromApp), raw: fromApp, src: 'app' };
   const fromOrg = o && o.sectors ? parseSectors(o.sectors).map(sectorName).filter(Boolean) : [];
-  return fromOrg.length ? { list: groupCategories(fromOrg), raw: fromOrg, src: 'org' } : { list: [], raw: [], src: '' };
+  /* list = 묶인 이름(부스 탭·요약에 보이는 것), raw = 원래 적힌 이름(칸에 마우스를 올리면 보인다).
+     신청서에서 «기타»를 골랐으면 기업DB 분야로 센다 — etc = 대신 쓴 기업DB 분야(오너 12-13, domain/category-groups.js resolveEtc) */
+  if(fromApp){ const r = resolveEtc(fromApp, fromOrg); return { list: r.list, raw: fromApp, src: 'app', etc: r.etc }; }
+  return fromOrg.length ? { list: groupCategories(fromOrg), raw: fromOrg, src: 'org', etc: '' } : { list: [], raw: [], src: '', etc: '' };
+}
+
+/* 칸에 마우스를 올리면 보이는 설명 — 어디서 온 값인지, 바뀐 이름이면 원래 이름(신청서 «기타» 포함) */
+export function exhCategoryTip(c){
+  const raw = (c.raw || []).join(', ');
+  return [c.src === 'org' ? '신청서에 참여 분야가 없어 기업DB 섹터로 대신 보여 줘요' : '참가신청서에 고른 참여 분야',
+    raw && raw !== c.list.join(', ') ? `원래 이름: ${raw}` : '',
+    c.etc ? '«기타»는 기업DB 분야로 셈' : ''].filter(Boolean).join(' · ');
 }
 
 /* 부스 표 칸·카드 줄에 넣는 글자 — 없으면 null(부른 쪽이 «—»를 그린다).
@@ -76,10 +86,7 @@ export function exhCategory(x){
 export function exhCategoryHtml(x){
   const c = exhCategory(x);
   if(!c.list.length) return null;
-  const renamed = c.raw.filter(n => groupCategory(n) !== String(n).trim());
-  const tip = [c.src === 'org' ? '신청서에 참여 분야가 없어 기업DB 섹터로 대신 보여 줘요' : '참가신청서에 고른 참여 분야',
-    renamed.length ? `원래 이름: ${c.raw.join(', ')}` : ''].filter(Boolean).join(' · ');
-  return `<span title="${escapeHtml(tip)}">${c.list.map(escapeHtml).join(' · ')}${
+  return `<span title="${escapeHtml(exhCategoryTip(c))}">${c.list.map(escapeHtml).join(' · ')}${
     c.src === 'org' ? '<span style="color:var(--i5);margin-left:5px;white-space:nowrap">기업DB</span>' : ''}</span>`;
 }
 
@@ -88,7 +95,7 @@ export function exhCategoryHtml(x){
    기업DB 섹터에 같은 것이 있으면 그 이름을 쓴다. boothQty는 요약의 부스 수 계산 그대로 받는다. */
 const catKey = groupKey;
 export function categorySummary(all, boothQty){
-  const rows = new Map();   // key → { name, co, booth }
+  const rows = new Map();   // key → { name, co, booth, etc: 신청서 «기타»를 이 분야로 센 기업 수 }
   const src = { app: 0, org: 0, none: 0, noneBooth: 0 };
   all.forEach(x => {
     const c = exhCategory(x);
@@ -97,10 +104,11 @@ export function categorySummary(all, boothQty){
     [...new Set(c.list.map(catKey))].forEach(k => {
       if(!rows.has(k)){
         const sec = COMPANY_SECTORS.find(s => catKey(s.name) === k);
-        rows.set(k, { name: sec ? sec.name : c.list.find(n => catKey(n) === k), co: 0, booth: 0 });
+        rows.set(k, { name: sec ? sec.name : c.list.find(n => catKey(n) === k), co: 0, booth: 0, etc: 0 });
       }
       const r = rows.get(k);
       r.co++; r.booth += boothQty(x);
+      if(c.etc && catKey(c.etc) === k) r.etc++;
     });
   });
   return {

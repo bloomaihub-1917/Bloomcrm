@@ -1317,7 +1317,7 @@ export function renderExhSummary(all){
 function categoryBlock(all, block, sub){
   const c = categorySummary(all, boothQty);
   if(!c.rows.length && !c.src.none) return '';
-  const pills = c.rows.map(r => `<span class="pill p-gray" style="font-size:var(--fs-9_5)" title="${escapeHtml(r.name)} — 기업 ${r.co}곳 · 부스 ${r.booth}">${escapeHtml(r.name)} ${r.co}</span>`).join('')
+  const pills = c.rows.map(r => `<span class="pill p-gray" style="font-size:var(--fs-9_5)" title="${escapeHtml(r.name)} — 기업 ${r.co}곳 · 부스 ${r.booth}${r.etc ? ` · 신청서 «기타» ${r.etc}곳은 기업DB 분야로 셈` : ''}">${escapeHtml(r.name)} ${r.co}</span>`).join('')
     + (c.src.none ? `<span class="pill p-amber" style="font-size:var(--fs-9_5)" title="신청서에도 기업DB에도 분야가 없어요 — 기업DB에서 섹터를 붙이면 빠집니다 · 부스 ${c.src.noneBooth}">카테고리 없음 ${c.src.none}</span>` : '');
   return block('참가 카테고리', `<div style="display:flex;flex-wrap:wrap;gap:3px">${pills}</div>
     ${sub(`<span title="참가신청서에 고른 참여 분야를 먼저, 없으면 기업DB 섹터로 셉니다${c.multi ? ` — 여러 분야를 고른 ${c.multi}곳은 분야마다 한 번씩 세어 합계가 전체보다 많아요` : ''}">기업 수 기준 · 신청서 ${c.src.app} · 기업DB ${c.src.org}</span>`)}

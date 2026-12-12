@@ -37,3 +37,24 @@ export function groupCategories(list){
   });
   return out;
 }
+
+/* ── 신청서 «기타» → 그 기업의 기업DB 분야 (오너 12-13) ──
+   신청서에서 «기타»를 고른 곳은 기업DB 섹터로 센다(예: 법무법인 → «이벤트·MICE 기타», 케이터링 업체 → «케이터링»).
+   보여 주고 셀 때만이다 — 신청서·기업DB 값은 그대로 둔다.
+   - 기업DB 분야가 없으면(또는 기업DB도 그냥 «기타»면) «기타» 그대로.
+   - 기업DB 분야가 여럿이면 묶기와 같은 규칙(적힌 순서대로, 앞이 이긴다)으로 하나 — 기업DB에 적힌 첫 분야(대표 분야)를 쓰되,
+     그 기업이 신청서에서 따로 고른 분야와 같은 것은 건너뛴다(«기타»를 고른 뜻은 그 밖의 분야라서). 모두 같으면 첫 분야.
+   appList = 신청서에 적힌 분야 이름[], orgList = 기업DB 섹터 이름[]
+   → { list: 묶인 이름[](groupCategories), etc: «기타» 대신 쓴 기업DB 분야 이름(안 바꿨으면 '') } */
+export const ETC_NAME = '기타';
+const isEtc = (n) => groupKey(n) === groupKey(ETC_NAME);
+export function resolveEtc(appList, orgList){
+  const app = (appList || []).map(n => String(n || '').trim()).filter(Boolean);
+  let etc = '';
+  if(app.some(isEtc)){
+    const others = new Set(app.filter(n => !isEtc(n)).map(n => groupKey(groupCategory(n))));
+    const org = groupCategories(orgList).filter(n => !isEtc(n));   // 기업DB도 그냥 «기타»면 바꿀 것이 없다
+    etc = org.find(n => !others.has(groupKey(n))) || org[0] || '';
+  }
+  return { list: groupCategories(etc ? app.map(n => isEtc(n) ? etc : n) : app), etc };
+}
