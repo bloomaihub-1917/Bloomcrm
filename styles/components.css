@@ -1387,6 +1387,27 @@ tr.xs-off td{background:var(--i9);color:var(--i4)}
 .xs-card-amt small{display:block;font-size:var(--fs-10);font-weight:500;color:var(--i4)}
 .xs-card-tags{display:flex;flex-wrap:wrap;gap:3px}
 .xs-card .xs-memo-t{width:auto}
+/* 묶음 — 팔로업 필요 / 빠진 서류·미입금 / 다 됨. 한 표 안의 머리 줄이라 칸 폭이 묶음마다 같다. 숫자 카드를 누르면 여기로 스크롤 */
+.xs-tbl tr.xs-grp td{padding:16px 5px 6px;background:var(--W);border-bottom:2px solid var(--i6);cursor:default}
+.xs-tbl tbody.xs-grp-b:first-of-type tr.xs-grp td{padding-top:8px}
+.xs-tbl tbody tr.xs-grp:hover td,.xs-tbl tbody tr.xs-grp-0:hover td{background:var(--W)}
+.xs-grp{scroll-margin-top:56px}
+.xs-grp-h{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 0}
+.xs-grp-o{margin-left:auto;padding-left:12px;font-size:var(--fs-10_5);color:var(--i4)}
+.xs-grp-c .xs-grp-s{order:3;flex-basis:100%;margin-top:2px}
+.xs-grp-l{font-size:var(--fs-13);font-weight:800;color:var(--i1)}
+.xs-grp-l::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px;background:var(--i5)}
+.xs-grp-follow .xs-grp-l::before{background:var(--a)}
+.xs-grp-todo .xs-grp-l::before{background:var(--am)}
+.xs-grp-done .xs-grp-l::before{background:var(--g)}
+.xs-grp-n{font-size:var(--fs-12);font-weight:700;color:var(--i2);font-variant-numeric:tabular-nums;margin:0 8px 0 4px}
+.xs-grp-s{font-size:var(--fs-11);color:var(--i4)}
+.xs-tbl tr.xs-grp-0 td{color:var(--i4);font-size:var(--fs-11_5);cursor:default;padding:10px 5px}
+.xs-grp-c{padding:12px 2px 6px}
+.xs-cards>.xs-grp-c:first-child{padding-top:0}
+.xs-cards>.xs-grp-0{color:var(--i4);font-size:var(--fs-12);padding:4px 2px 8px}
+.xs-legend{display:inline-flex;align-items:center;gap:5px;font-size:var(--fs-11);color:var(--i4);white-space:nowrap;margin-left:6px}
+.xs-legend .xs-sw{margin-left:6px}
 @media(max-width:1280px){.xs-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:768px){
   /* 숫자 카드·칩은 한 줄로 두고 옆으로 민다 — 쌓이면 명단이 첫 화면 밖으로 밀린다 */
@@ -1397,4 +1418,5 @@ tr.xs-off td{background:var(--i9);color:var(--i4)}
   .xs-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
   .xs-chip{flex:none}
   .xs-chips-gap{display:none}
+  .xs-legend{display:none}
 }

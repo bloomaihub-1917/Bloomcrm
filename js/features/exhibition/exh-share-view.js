@@ -241,14 +241,12 @@ function moneyCell(x){
 }
 /* ── 거르기 ── 기업리스트 «필터 ▾»로 거른 목록(list) 위에서 한 번 더 거른다 */
 const SHARE_FILS = {
-  owing: (x) => { const st = settleState(x).state; return st === 'unpaid' || st === 'partial'; },
   issue: (x) => issueTags(x).some(t => t.k !== 'cx'),
   gap:   (x) => gapTags(x).length > 0,
-  noapp: (x) => gapTags(x).some(t => t.k === 'noapp'),
-  free:  (x) => !!(x.grade && x.grade !== 'Exhibitor') || issueTags(x).some(t => t.k === 'free'),
   follow: (x) => followOf(x).length > 0,
 };
-export function setShareFil(k){ exhUi.shareFil = exhUi.shareFil === k || k === 'all' ? '' : k; exhUi.shareTag = ''; window.renderExh?.(); }
+/* 4차부터 상태 칩은 없다(묶음이 대신) — 예전 onclick 이름이 남아 있어도 깨지지 않게 «전체»로만 되돌린다 */
+export function setShareFil(){ exhUi.shareFil = ''; exhUi.shareTag = ''; window.renderExh?.(); }
 export function setShareTag(k){ exhUi.shareTag = exhUi.shareTag === k ? '' : k; window.renderExh?.(); }
 export function toggleShareCx(){ exhUi.shareCx = !exhUi.shareCx; window.renderExh?.(); }
 export function setShareRep(v){ exhUi.shareRep = v; window.renderExh?.(); }
@@ -266,14 +264,62 @@ function baseList(list){
 const repsOf = (x) => salesRepOf(x).split(', ').filter(Boolean);
 function applyShareFil(list){
   let l = list;
-  if(exhUi.shareFil && SHARE_FILS[exhUi.shareFil]) l = l.filter(SHARE_FILS[exhUi.shareFil]);
   if(exhUi.shareTag) l = l.filter(x => [...issueTags(x), ...gapTags(x)].some(t => t.k === exhUi.shareTag));
   if(exhUi.shareRep) l = l.filter(x => exhUi.shareRep === '__none' ? !repsOf(x).length : repsOf(x).includes(exhUi.shareRep));
   if(exhUi.shareCat) l = l.filter(x => exhUi.shareCat === '__none' ? !exhCategory(x).list.length : exhCategory(x).list.includes(exhUi.shareCat));
   return l;
 }
 
-/* ── 숫자 카드 ── 참가 취소는 뺀 기업 기준(진행 단계 칩과 같은 분모). 누르면 그 조건으로 거른다 */
+/* ── 묶음 ── 필터를 누르지 않아도 할 일이 보이게 한 표를 셋으로 나눈다(위에서부터 먼저 할 것)
+   follow  팔로업 필요     followOf(새 신청서·새 추가 요청·처리 안 한 받은 메일)가 하나라도 있으면
+   todo    빠진 서류·미입금 그 밖에 진행 4칸(신청서·인보이스·세금계산서·입금) 중 «완료» 아닌 칸이 있으면 — 입금 칸이 미입금·부분 입금을 맡는다
+   done    다 됨           진행 4칸이 모두 완료(취소 기업도 여기, 취소는 줄에 «취소» 표시)
+   빠진 데이터 배지(영업 담당·부스 종류 등)는 줄에 그대로 보이고 묶음을 가르지 않는다 — 서류·돈이 끝난 기업이 «담당 없음» 하나로 위에 남지 않게 */
+const stepDone = (x, k) => cellState(x, stepOf(k)).state === 'done';
+const missSteps = (x) => SHARE_STEPS.filter(k => !stepDone(x, k));
+function groupOf(x){
+  if(followOf(x).length) return 'follow';
+  if(x.status !== CANCELLED && missSteps(x).length) return 'todo';
+  return 'done';
+}
+/* 새로 온 순 — 팔로업 묶음은 처리 안 한 접수·메일이 들어온 때, 나머지는 마지막으로 받은 것(접수·받은 메일·신청서 날짜) */
+const day = (v) => String(v || '').trim();
+function recentOf(x, onlyOpen){
+  const apps = onlyOpen ? openApps(x) : appsFor(x.id);
+  const mails = onlyOpen ? [...logsFor(x.id).filter(isPending), ...openInquiriesFor(x.id)] : logsFor(x.id).filter(isInbound);
+  return [...apps.map(a => day(a.received_at)), ...mails.map(l => day(l.ts)), onlyOpen ? '' : day(x.app_received_at)]
+    .reduce((m, v) => v > m ? v : m, '');
+}
+const GROUPS = [
+  { k: 'follow', l: '팔로업 필요', tip: '새 신청서·새 추가 요청·처리 안 한 받은 메일 — 신청서 탭 «반영 완료», 메일 «✓ 처리 완료»로 빠져요', empty: '지금 팔로업할 곳이 없어요' },
+  { k: 'todo', l: '빠진 서류·미입금', tip: '신청서·인보이스·세금계산서·입금 중 아직 안 끝난 칸이 있는 기업', empty: '빠진 서류·미입금 없음' },
+  { k: 'done', l: '다 됨', tip: '신청서·인보이스·세금계산서·입금이 모두 끝난 기업', empty: '아직 다 끝난 곳이 없어요' },
+];
+function groupRows(list){
+  const g = { follow: [], todo: [], done: [] };
+  list.forEach(x => g[groupOf(x)].push(x));
+  Object.entries(g).forEach(([k, l]) => {
+    const r = new Map(l.map(x => [x.id, recentOf(x, k === 'follow')]));
+    l.sort((a, b) => r.get(b.id).localeCompare(r.get(a.id)));   // 같은 날짜는 원래 순서(정렬은 안정)
+  });
+  return g;
+}
+/* 묶음 머리 한 줄 요약 — 무엇 때문에 이 묶음인지 */
+function groupSub(k, l){
+  if(!l.length) return '';
+  if(k === 'follow') return ['app', 'add', 'mail'].map(t => [t, l.filter(x => followOf(x).some(v => v.k === t)).length]).filter(([, c]) => c)
+    .map(([t, c]) => `${{ app: '새 신청서', add: '새 추가 요청', mail: '새 메일' }[t]} ${c}`).join(' · ');
+  if(k === 'todo') return SHARE_STEPS.map(st => [st, l.filter(x => !stepDone(x, st)).length]).filter(([, c]) => c)
+    .map(([st, c]) => `${{ app_received_at: '신청서', 'calc:invoice': '인보이스', 'calc:tax': '세금계산서', 'calc:payment': '입금' }[st]} 안 됨 ${c}`).join(' · ');
+  return '';
+}
+const groupHead = (gr, l) => `<div class="xs-grp-h"><span class="xs-grp-l">${gr.l}</span><span class="xs-grp-n">${l.length}곳</span><span class="xs-grp-s">${escapeHtml(groupSub(gr.k, l))}</span>${
+  l.length > 1 ? `<span class="xs-grp-o" title="${gr.k === 'follow' ? '처리 안 한 접수·메일이 들어온 때' : '마지막으로 받은 접수·메일·신청서 날짜'}">새로 온 순</span>` : ''}</div>`;
+export function scrollShareGroup(k){
+  document.getElementById(`xs-grp-${k}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+
+/* ── 숫자 카드 ── 참가 취소는 뺀 기업 기준(진행 단계 칩과 같은 분모). 누르면 그 묶음으로 스크롤만(거르지 않는다) */
 function statsHtml(all){
   const N = all.length;
   const done = (key) => all.filter(x => cellState(x, stepOf(key)).state === 'done').length;
@@ -282,54 +328,45 @@ function statsHtml(all){
   const part = all.filter(x => settleState(x).state === 'partial').length;
   const iss = all.filter(SHARE_FILS.issue).length, gap = all.filter(SHARE_FILS.gap).length;
   const cx = cancelledExhibitors(exhEvent).length;
+  const nDone = all.filter(x => groupOf(x) === 'done').length;
   const fol = all.filter(SHARE_FILS.follow);
   const folSub = ['app', 'add', 'mail'].map(k => [k, fol.filter(x => followOf(x).some(v => v.k === k)).length])
     .filter(([, c]) => c).map(([k, c]) => `${{ app: '신청', add: '추가', mail: '메일' }[k]} ${c}`).join(' · ');
   const pct = (n) => N ? Math.round(n / N * 100) : 0;
-  const card = ({ l, n, of, sub, cls = '', fil = '', tip = '' }) => `<div class="xs-kpi${cls ? ' ' + cls : ''}${fil ? ' xs-kpi-go' : ''}${fil && exhUi.shareFil === fil ? ' on' : ''}"${
-      fil ? ` role="button" tabindex="0" onclick="setShareFil('${fil}')" title="${escAttr(tip)}"` : ''}>
+  const card = ({ l, n, of, sub, cls = '', go = '', tip = '' }) => `<div class="xs-kpi${cls ? ' ' + cls : ''}${go ? ' xs-kpi-go' : ''}"${
+      go ? ` role="button" tabindex="0" onclick="scrollShareGroup('${go}')" title="${escAttr(tip)}"` : ''}>
     <div class="xs-kpi-l">${l}</div>
     <div class="xs-kpi-n">${n}${of !== undefined ? `<small>/${of}</small>` : ''}</div>
     ${of !== undefined ? `<div class="xs-bar"><i style="width:${pct(n)}%"></i></div>` : ''}
     <div class="xs-kpi-s">${sub || '&nbsp;'}</div></div>`;
   const a = done('app_received_at'), i = done('calc:invoice'), t = done('calc:tax');
   return `<div class="sec"><div class="xs-kpis">
-    ${card({ l: '팔로업 필요', n: fol.length, sub: folSub || '새로 들어온 것 없음', cls: fol.length ? 'xs-nw' : '', fil: 'follow', tip: '새 신청서·새 추가 요청·처리 안 한 받은 메일이 있는 기업 — 누르면 그 기업만' })}
-    ${card({ l: '참가사', n: N, sub: cx ? `취소 ${cx}곳 제외` : '취소 없음' })}
-    ${card({ l: '신청서', n: a, of: N, sub: `${pct(a)}% · 없음 ${N - a}`, fil: 'noapp', tip: '누르면 신청서 없는 기업만' })}
-    ${card({ l: '인보이스', n: i, of: N, sub: `${pct(i)}% · 발송 ${sent}` })}
-    ${card({ l: '세금계산서', n: t, of: N, sub: `${pct(t)}%` })}
-    ${card({ l: '입금 완납', n: paid, of: N, sub: `부분 입금 ${part}`, fil: 'owing', tip: '누르면 미입금·부분입금 기업만' })}
-    ${card({ l: '특이사항', n: iss, sub: '있는 기업', cls: 'xs-am', fil: 'issue', tip: '누르면 특이사항 있는 기업만' })}
-    ${card({ l: '빠진 데이터', n: gap, sub: '있는 기업', cls: 'xs-re', fil: 'gap', tip: '누르면 빠진 데이터 있는 기업만' })}
+    ${card({ l: '팔로업 필요', n: fol.length, sub: folSub || '새로 들어온 것 없음', cls: fol.length ? 'xs-nw' : '', go: 'follow', tip: '누르면 «팔로업 필요» 묶음으로' })}
+    ${card({ l: '참가사', n: N, sub: `다 됨 ${nDone}${cx ? ` · 취소 ${cx} 제외` : ''}`, go: 'done', tip: '누르면 «다 됨» 묶음으로' })}
+    ${card({ l: '신청서', n: a, of: N, sub: `${pct(a)}% · 없음 ${N - a}`, go: 'todo', tip: '누르면 «빠진 서류·미입금» 묶음으로' })}
+    ${card({ l: '인보이스', n: i, of: N, sub: `${pct(i)}% · 발송 ${sent}`, go: 'todo', tip: '누르면 «빠진 서류·미입금» 묶음으로' })}
+    ${card({ l: '세금계산서', n: t, of: N, sub: `${pct(t)}%`, go: 'todo', tip: '누르면 «빠진 서류·미입금» 묶음으로' })}
+    ${card({ l: '입금 완납', n: paid, of: N, sub: `부분 입금 ${part}`, go: 'todo', tip: '누르면 «빠진 서류·미입금» 묶음으로' })}
+    ${card({ l: '특이사항', n: iss, sub: '있는 기업 · 줄마다 주황', cls: 'xs-am' })}
+    ${card({ l: '빠진 데이터', n: gap, sub: '있는 기업 · 줄마다 빨강', cls: 'xs-re' })}
   </div></div>`;
 }
 
+/* 칩 줄 — 상태 칩은 묶음이 대신하고, 사람·분야로 좁히는 두 개만 남긴다(PC에서도 접지 않는다) */
 function chipsHtml(base, shown){
-  const n = (fn) => base.filter(fn).length;
-  const chip = (k, label, cnt, sw = '') => `<button class="xs-chip${exhUi.shareFil === k || (k === 'all' && !exhUi.shareFil) ? ' on' : ''}"
-    onclick="setShareFil('${k}')">${sw ? `<i class="xs-sw ${sw}"></i>` : ''}${label}<span class="xs-chip-n">${cnt}</span></button>`;
   const reps = [...new Set(base.flatMap(repsOf))].sort((a, b) => a.localeCompare(b, 'ko'));
   const noRep = base.filter(x => !repsOf(x).length).length;
   const cats = [...new Set(base.flatMap(x => exhCategory(x).list))].sort((a, b) => a.localeCompare(b, 'ko'));
   const noCat = base.filter(x => !exhCategory(x).list.length).length;
   const sel = (fn, cur, head, opts) => `<select class="xs-chip xs-sel${cur ? ' on' : ''}" onchange="${fn}(this.value)" title="${head}">
     <option value="">${head} 전체</option>${opts.map(([v, l]) => `<option value="${escAttr(v)}"${cur === v ? ' selected' : ''}>${escapeHtml(l)}</option>`).join('')}</select>`;
-  const nCx = cancelledExhibitors(exhEvent).length;
   const tag = exhUi.shareTag ? `<button class="xs-chip on" onclick="setShareTag('')">${escapeHtml(TAG_LABEL[exhUi.shareTag] || exhUi.shareTag)} ✕</button>` : '';
   return `<div class="sec sec-bar xs-chips">
-    ${chip('all', '전체', base.length)}
-    ${chip('follow', '팔로업 필요', n(SHARE_FILS.follow), 'xs-sw-new')}
-    ${chip('owing', '미입금·부분입금', n(SHARE_FILS.owing))}
-    ${chip('noapp', '신청서 없음', n(SHARE_FILS.noapp))}
-    ${chip('issue', '특이사항', n(SHARE_FILS.issue), 'xs-is')}
-    ${chip('gap', '빠진 데이터', n(SHARE_FILS.gap), 'xs-gap')}
-    ${chip('free', '후원·무상', n(SHARE_FILS.free))}
-    ${nCx || exhUi.shareCx ? `<button class="xs-chip${exhUi.shareCx ? ' on' : ''}" onclick="toggleShareCx()">취소 포함<span class="xs-chip-n">${nCx}</span></button>` : ''}
-    <span class="xs-chips-gap"></span>
     ${sel('setShareRep', exhUi.shareRep, '담당 영업', [...reps.map(r => [r, r]), ...(noRep ? [['__none', `담당 없음 (${noRep})`]] : [])])}
     ${sel('setShareCat', exhUi.shareCat, '카테고리', [...cats.map(c => [c, c]), ...(noCat ? [['__none', `카테고리 없음 (${noCat})`]] : [])])}
     ${tag}
+    <span class="xs-legend"><i class="xs-sw xs-is"></i>특이사항 <i class="xs-sw xs-gap"></i>빠진 데이터 <i class="xs-sw xs-sw-new"></i>새로 = 처리 전</span>
+    <span class="xs-chips-gap"></span>
     <span class="xs-count">${shown.length === base.length ? `${base.length}곳` : `<b>${shown.length}곳</b> / ${base.length}곳`}</span>
   </div>`;
 }
@@ -348,7 +385,7 @@ const SHARE_STEPS = ['app_received_at', 'calc:invoice', 'calc:tax', 'calc:paymen
 const STEP_HEAD = { app_received_at: '신청서', 'calc:invoice': '인보이스', 'calc:tax': '세금계산서', 'calc:payment': '입금' };
 
 /* PC 표 — 자주 보는 칸(신청서·인보이스·세금계산서·입금·비품·특이사항)을 앞에, 참고 칸(금액·부스·받은 것·메모·담당)을 뒤에 */
-function tableHtml(list){
+function tableHtml(g){
   const row = (x) => {
     const rep = salesRepOf(x);
     const memo = exhMemoText(x);
@@ -371,12 +408,13 @@ function tableHtml(list){
       <th title="주황 = 특이사항(알고 있을 것) · 빨강 테두리 = 빠진 데이터(채울 칸)">특이사항 · 빠진 데이터</th>
       <th class="xs-r">청구 / 입금</th><th>부스 · 카테고리</th>
       <th title="체크: 진행 탭 «매뉴얼 회신»·프로그램북 탭 «자료 수신»과 같은 칸 · 글: 진행 탭 «기타 › 메모»">받은 것 · 진행 메모</th><th>영업 담당</th>
-    </tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>
-    ${!list.length ? '<div class="empty xs-empty">조건에 맞는 기업이 없어요</div>' : ''}</div>`;
+    </tr></thead>${GROUPS.map(gr => `<tbody class="xs-grp-b xs-grp-${gr.k}">
+      <tr class="xs-grp" id="xs-grp-${gr.k}"><td colspan="11" title="${escAttr(gr.tip)}">${groupHead(gr, g[gr.k])}</td></tr>
+      ${g[gr.k].length ? g[gr.k].map(row).join('') : `<tr class="xs-grp-0"><td colspan="11">${gr.empty}</td></tr>`}</tbody>`).join('')}</table></div></div>`;
 }
 
 /* 휴대폰 — 기업 하나에 카드 하나: 이름·담당 → 진행 4칸(같은 폭 네 칸) → 비품·받은 것·금액 한 줄 → 배지 → 메모 */
-function cardsHtml(list){
+function cardsHtml(g){
   const card = (x) => {
     const rep = salesRepOf(x);
     const memo = exhMemoText(x);
@@ -403,14 +441,15 @@ function cardsHtml(list){
       ${memo ? `<div class="xs-memo-t">${escapeHtml(memo)}</div>` : ''}
     </div>`;
   };
-  return `<div class="sec-rows xs-cards">${list.map(card).join('')}${!list.length ? '<div class="empty xs-empty">조건에 맞는 기업이 없어요</div>' : ''}</div>`;
+  return `<div class="sec-rows xs-cards">${GROUPS.map(gr => `<div class="xs-grp xs-grp-c xs-grp-${gr.k}" id="xs-grp-${gr.k}" title="${escAttr(gr.tip)}">${groupHead(gr, g[gr.k])}</div>
+    ${g[gr.k].length ? g[gr.k].map(card).join('') : `<div class="xs-grp-0">${gr.empty}</div>`}`).join('')}</div>`;
 }
 
 export function renderShareView(list, all){
   const base = baseList(list);
-  const fl = new Set(base.filter(SHARE_FILS.follow).map(x => x.id));
-  const shown = applyShareFil(base).sort((a, b) => (fl.has(b.id) ? 1 : 0) - (fl.has(a.id) ? 1 : 0));
-  const body = isMobile() ? cardsHtml(shown) : tableHtml(shown);
+  const shown = applyShareFil(base);
+  const g = groupRows(shown);
+  const body = isMobile() ? cardsHtml(g) : tableHtml(g);
   return statsHtml(all) + chipsHtml(base, shown) + body;
 }
 /* ── 연락처 보기 — 기업마다 담당자 이름·직함·메일·전화(마스터DB에 이어진 사람은 그 값) ── */
@@ -437,3 +476,4 @@ window.setShareTag = setShareTag;
 window.toggleShareCx = toggleShareCx;
 window.setShareRep = setShareRep;
 window.setShareCat = setShareCat;
+window.scrollShareGroup = scrollShareGroup;
