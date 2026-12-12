@@ -214,6 +214,7 @@ export function boothPriceBlock(x){
   const note = p.state === 'ok' ? `부스 금액 ${p.cur} ${p.vat ? `${p.base.toLocaleString()}(VAT 별도) → ${p.unit.toLocaleString()}(VAT 포함)` : `${p.unit.toLocaleString()}(VAT 없음)`} × ${p.billedQty}${p.billedQty !== p.qty ? `(청구 부스 수, 실제 ${p.qty})` : ''} = <b>${p.amount.toLocaleString()}</b> — 금액 탭에 자동으로 들어가요`
     : p.state === 'manual' ? '직접 넣은 부스 금액 줄(옛 방식)이 있어 자동 금액을 넣지 않아요 — 진행 탭 값으로 옮기는 정리가 필요해요(관리자)'
     : p.state === 'noprice' ? `«${escapeHtml(p.label)}» ${tierLabel(p.tier)} ${p.cur} 단가가 비어 있어요 — 행사 › 부스에서 적으세요`
+    : isSharedBooth(x) ? '공동 부스 — 분담 금액은 정산에서'
     : '부스 타입을 고르면 단가대로 금액이 들어가요';
   /* 특별할인가(정산 탭 exh-discount.js — 음수 «기타» 줄 한 줄)가 있으면 부스 정가 옆에 할인과 청구 금액을 같이 —
      할인은 부스 칸(청구 부스 수)으로 흉내 내지 않고 할인가 장치 하나로만 둔다(오너 12-12 가제트) */
