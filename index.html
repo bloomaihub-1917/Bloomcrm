@@ -11,7 +11,7 @@
      칸반/폼/타임라인 등)가 전부 무시되고 있었다. 기본 규칙끼리 겹치는 셀렉터는
      없어서 순서를 바꿔도 데스크톱 화면에는 영향이 없다. -->
 <link rel="stylesheet" href="styles/components.css?v=20261213b">
-<link rel="stylesheet" href="styles/layout.css?v=20261206a">
+<link rel="stylesheet" href="styles/layout.css?v=20261213a">
 <link rel="stylesheet" href="styles/nametag.css?v=20261116a">
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
@@ -875,6 +875,8 @@
   <button class="mob-menu-btn" onclick="toggleSb()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
   <div class="mob-title">기업 DB</div>
   <button class="mob-action-btn" onclick="openCoSearch()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg></button>
+  <!-- 휴대폰에서도 기업 추가 — .tb(PC 상단바)가 모바일에서 숨겨져 PC 단추가 안 보였다. 같은 공용 창(openAddOrgModal → org-add.js)을 연다 -->
+  <button class="mob-action-btn primary mob-add-co" onclick="openAddOrgModal()" aria-label="기업 추가"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>기업 추가</button>
 </div>
   <!-- 모바일 검색 — Master DB와 같다(.tb가 모바일에서 숨겨진다) -->
   <div class="mob-srch">

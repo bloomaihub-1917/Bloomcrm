@@ -156,6 +156,9 @@ button{font-family:inherit;cursor:pointer}input,select,textarea{font-family:inhe
   .mob-action-btn.primary { background: var(--a); border-color: var(--a); }
   .mob-action-btn svg { width: 16px; height: 16px; color: var(--i2); }
   .mob-action-btn.primary svg { color: var(--on); }
+  /* 글자가 있는 단추(기업 DB «기업 추가») — 아이콘만 있는 36px 단추와 높이는 같고 폭만 글자만큼 */
+  .mob-action-btn.mob-add-co { width: auto; padding: 0 12px; gap: 4px; color: var(--on); font-size: var(--fs-13); font-weight: 600; white-space: nowrap; }
+  .mob-action-btn.mob-add-co svg { width: 14px; height: 14px; }
 
   /* Hide desktop topbar on mobile */
   .tb { display: none; }
