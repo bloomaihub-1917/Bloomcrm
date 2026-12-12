@@ -95,7 +95,7 @@ tr.row-sel{background:var(--ad)}
 .co-tbl{table-layout:fixed}
 .co-tbl th,.co-tbl td{overflow:hidden;text-overflow:ellipsis}
 .co-tbl .c-sector{width:13%}.co-tbl .c-kind{width:104px}.co-tbl .c-country{width:76px}.co-tbl .c-phone{width:124px}
-.co-tbl .c-email{width:17%}.co-tbl .c-website{width:15%}.co-tbl .c-people{width:64px}.co-tbl .c-events{width:52px}
+.co-tbl .c-email{width:17%}.co-tbl .c-website{width:15%}.co-tbl .c-people{width:100px}.co-tbl td.c-people .pill{padding-left:6px;padding-right:6px}.co-tbl .c-events{width:52px}
 .co-tbl .tdco>div{min-width:0}
 .co-tbl .tdnm,.co-tbl .tdsb{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .co-tbl .co-sent{display:none;padding:14px;text-align:center;color:var(--i4);font-size:var(--fs-12);white-space:normal}
@@ -439,6 +439,28 @@ tr.row-sel{background:var(--ad)}
 .mf2{padding:10px 18px;border-top:1px solid var(--i6);display:flex;gap:7px;justify-content:flex-end;background:var(--i9)}
 .fg{margin-bottom:11px}.fl{font-size:var(--fs-10);font-weight:700;color:var(--i3);letter-spacing:.05em;text-transform:uppercase;margin-bottom:4px;display:block}
 .fgr{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+/* 공용 «기업 추가» 창(features/companies/org-add.js) — 명함 한 장: 기업명 → 담당자 → 기업 정보 */
+.mw.oa-mw{z-index:1200}
+.oa-modal [hidden]{display:none!important}
+.oa-modal{width:600px;max-width:calc(100vw - 32px);max-height:90vh}
+.oa-sub{font-size:var(--fs-11_5);color:var(--i4);line-height:1.6;margin-bottom:12px}
+.oa-h{display:flex;align-items:baseline;gap:8px;margin:14px 0 6px;padding-top:12px;border-top:1px solid var(--i7);font-size:var(--fs-12_5);color:var(--i1)}
+.oa-h span{font-size:var(--fs-11);color:var(--i4)}
+.oa-person{display:grid;grid-template-columns:1.1fr .8fr 1fr 1.4fr 28px;gap:6px;margin-bottom:6px;align-items:center}
+.oa-person .fi{min-width:0}.oa-x{width:28px;align-self:stretch;padding:0;justify-content:center}
+.oa-rep input{margin-top:3px;flex-shrink:0}
+.oa-row-btns{display:flex;gap:6px;margin-bottom:8px}
+.oa-rep{display:flex;align-items:flex-start;gap:6px;line-height:1.5;font-size:var(--fs-11_5);color:var(--i3);margin:4px 0 10px;cursor:pointer}
+.oa-link{display:flex;align-items:center;gap:8px;font-size:var(--fs-12);color:var(--i3);background:var(--ad);border:1px solid var(--a);border-radius:var(--r);padding:7px 10px;margin:-4px 0 8px}
+.oa-link .btn{margin-left:auto}
+.oa-hits-h{font-size:var(--fs-11);color:var(--i4);margin:-4px 0 4px}
+.oa-hits{display:flex;flex-direction:column;gap:4px;max-height:150px;overflow:auto;margin-bottom:8px}
+.oa-hits .btn{display:flex;align-items:center;gap:8px;text-align:left;font-size:var(--fs-12)}
+.oa-hits .btn span{color:var(--i4);font-size:var(--fs-11)}.oa-hits .oa-hit-r{margin-left:auto}
+#oa-more-btn{margin-bottom:10px}
+.oa-msg{font-size:var(--fs-11_5);min-height:16px;color:var(--i4);margin-top:6px}.oa-msg.bad{color:var(--re)}
+@media(max-width:768px){.oa-modal{max-width:none}}
+@media(max-width:600px){.oa-person{grid-template-columns:1fr 1fr;padding-bottom:6px;border-bottom:1px dashed var(--i7)}.oa-person .oa-x{grid-column:1/-1;justify-self:end;width:auto;padding:2px 10px}.oa-person .oa-x:empty{display:none}}
 .dls{border:1px solid var(--i6);border-radius:var(--rs);overflow:hidden;margin-top:4px;display:none;max-height:170px;overflow-y:auto}
 .drw{padding:8px 10px;cursor:pointer;border-bottom:1px solid var(--i7);display:flex;align-items:center;gap:8px;transition:background .1s}
 .drw:last-child{border-bottom:none}.drw:hover,.drw.pk{background:var(--ad)}

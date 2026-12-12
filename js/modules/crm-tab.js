@@ -40,6 +40,7 @@ import { ab, td, escapeHtml, escAttr, isMobile } from '../utils.js';
 import { trackAction, changed } from '../core/audit-log.js';
 import { postToSheet } from '../api.js';
 import { ensureOrgsForNames } from '../domain/orgs.js';
+import { openOrgAddModal } from '../features/companies/org-add.js';   // 공용 «기업 추가» 창
 import { sendMail, eventMailFrom, loadUnassigned, linkUnassignedCrm } from '../api/mail-send.js';
 import { pendingMarkMsg } from '../shared/mail/pending-mark.js';
 import { varChipsHtml, registerVarResolver } from '../shared/mail/var-chips.js';
@@ -930,7 +931,7 @@ export function mSrch(v) {
   const addNew = raw && !exact
     ? `<div class="drw${mSel?.isNew && mSel.name === raw ? ' pk' : ''}" onclick="pickCo(this,'${escAttr(raw)}','','','',true)">
         <div class="drn" style="color:var(--a)">＋ «${escapeHtml(raw)}» 새 기업으로 넣기</div>
-        <div class="drm">목록에 없는 기업 — 넣으면 기업DB에도 등록돼요</div></div>` : '';
+        <div class="drm">목록에 없는 기업 — 누르면 담당자와 함께 기업DB에 넣어요</div></div>` : '';
   if (!res.length && !addNew) {
     el.style.display = 'none';
     return;
@@ -951,6 +952,19 @@ export function mSrch(v) {
 }
 
 export function pickCo(el, name, nameEn, sector, hq, isNew = false) {
+  /* 목록에 없는 기업 — 공용 «기업 추가» 창(기업명 + 담당자)으로 기업DB에 먼저 넣고, 넣은 기업을 고른 것으로 둔다 */
+  if (isNew) {
+    openOrgAddModal({
+      title: '새 기업 넣기', name, kind: '잠재고객사', source: 'CRM 타겟 추가',
+      onSaved: ({ org }) => {
+        const nm = org.name_ko || org.name_en || name;
+        setMSel({ name: nm, nameEn: org.name_en || '', sector: '', hq: org.country || '', isNew: false });
+        const si = document.getElementById('m-si'); if (si) si.value = nm;
+        const dl = document.getElementById('m-dl'); if (dl) dl.style.display = 'none';
+      },
+    });
+    return;
+  }
   setMSel({ name, nameEn, sector, hq, isNew });
   document.querySelectorAll('.drw').forEach(r => r.classList.remove('pk'));
   el.classList.add('pk');

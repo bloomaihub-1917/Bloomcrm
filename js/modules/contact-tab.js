@@ -35,7 +35,7 @@ import { postToSheet } from '../api.js';
 import { reloadContactData } from '../api/exh-save.js';
 import { buildCoDB } from '../domain/co-db.js';
 import { markSalesTargets } from '../domain/sales-targets.js';
-import { ensureOrgsForNames, orgIdForName } from '../domain/orgs.js';
+import { openOrgAddModal } from '../features/companies/org-add.js';   // 공용 «기업 추가» 창
 import { aiContactPitch } from '../api/ai.js';
 import { upsertContact } from '../api/contacts.js';   // 연락처 한 길(서버 contactUpserter) — «담당자로 바꾸기»
 
@@ -2017,14 +2017,8 @@ function renderFill(){
     <input type="text" id="rf-q" placeholder="기업명 검색" oninput="fillSearch(this.value)" style="width:100%;font-size:var(--fs-12_5);padding:6px 8px;border:1px solid var(--i6);border-radius:var(--rs)">
     <div id="rf-res" style="margin-top:4px"></div>
     <div style="font-size:var(--fs-12);font-weight:600;margin:16px 0 6px;padding-top:12px;border-top:1px solid var(--i7)">기업DB에 없는 곳 새로 넣기</div>
-    <div style="font-size:var(--fs-11_5);color:var(--i3);margin-bottom:6px">기업은 기업DB에, 담당자는 Master DB에 함께 들어가요. 같은 이름의 기업·사람이 있으면 거기에 이어요.</div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end">
-      ${[['co', '기업명 *', '(주)블룸', 160], ['name', '담당자 이름', '홍길동', 100], ['title', '직위', '팀장', 70],
-         ['phone', '전화', '010-0000-0000', 120], ['email', '메일', 'name@company.com', 160]].map(([k, l, ph, w]) =>
-        `<label style="display:flex;flex-direction:column;gap:2px;font-size:var(--fs-10_5);color:var(--i4);flex:1;min-width:${w}px">${l}
-          <input id="rf-n-${k}" placeholder="${ph}" style="font-size:var(--fs-12);padding:5px 7px;border:1px solid var(--i6);border-radius:var(--rs)"></label>`).join('')}
-      <button class="btn bs bp" id="rf-n-go" onclick="fillAddNew()">넣기</button>
-    </div>`);
+    <div style="font-size:var(--fs-11_5);color:var(--i3);margin-bottom:6px">기업은 기업DB에, 담당자는 Master DB에 함께 들어가요(공용 «기업 추가» 창). 같은 이름의 기업·사람이 있으면 거기에 이어요.</div>
+    <button class="btn bs bp" id="rf-n-go" onclick="fillAddNew()">+ 기업·담당자 넣기</button>`);
 }
 export function fillMode(m){
   if(fill.mode === m) return;
@@ -2099,67 +2093,30 @@ export async function fillAddOne(key){
   if(c && await addMembers([c], '직접 추가')) fillSearch(document.getElementById('rf-q')?.value || '');
 }
 
-/* 기업DB에 없는 곳을 한 줄씩 — 기업을 만들고(이름 같으면 잇고) 담당자를 Master DB에 넣은 뒤 명단에 넣는다 */
-export async function fillAddNew(){
-  const v = (k) => (document.getElementById(`rf-n-${k}`)?.value || '').trim();
-  const coNm = v('co'), name = v('name'), email = v('email'), phone = v('phone'), title = v('title');
-  if(!coNm){ alert('기업명을 적어주세요.'); return; }
-  if(email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ alert('메일 주소 모양이 아니에요.'); return; }
+/* 기업DB에 없는 곳 — 공용 «기업 추가» 창(features/companies/org-add.js)으로 기업과 담당자를 함께 넣고(이름 같으면 잇고),
+   저장 뒤 이 차수 명단에 넣는다. 전에는 이 자리에 한 줄짜리 입력(기업·담당자 1명)이 따로 있었고
+   담당자도 따로 만들었다(nextContactId + 이름 비교) — 이제 연락처 한 길(contactUpserter)을 탄다. */
+export function fillAddNew(){
   const r = roundById(curRoundId);
   if(!r) return;
-  const btn = document.getElementById('rf-n-go'); if(btn) btn.disabled = true;
-  try {
-    const res = await ensureOrgsForNames([coNm], '잠재고객사');
-    const orgId = orgIdForName(coNm);
-    if(!res.ok || !orgId){ alert('기업DB에 기업을 넣지 못했어요. 다시 눌러 주세요.'); return; }
-    let cid = null;
-    if(name){
-      const nk = (x) => String(x || '').replace(/\s/g, '').toLowerCase();
-      const same = contacts.find(c => !hasLeft(c) && (nk(c.nameKo) === nk(name) || nk(c.nameEn) === nk(name))
-        && (String(c.org_id || '') === String(orgId) || (email && nk(c.email1) === nk(email))));
-      if(same){
-        cid = same.id;
-        const patch = {};
-        if(!same.email1 && email) patch.email1 = email;
-        if(!same.phone1 && phone) patch.phone1 = phone;
-        if(!same.titleKo && title) patch.titleKo = title;
-        if(!same.org_id) patch.org_id = String(orgId);
-        if(Object.keys(patch).length){
-          Object.assign(same, patch);
-          await postToSheet({ sheet: 'contacts', action: 'upsert', row: contactRow23(same) }, '담당자 고침');
-        }
+  openOrgAddModal({
+    title: '기업DB에 없는 곳 새로 넣기', saveLabel: '명단에 넣기', kind: '잠재고객사',
+    sub: `«${escapeHtml(r.name || '')}» 명단에 넣어요 — 기업은 기업DB에, 담당자는 Master DB에 함께 들어가요`,
+    source: `${evLabel(r.event_id)} 컨택(${r.name || ''})`,
+    onSaved: async ({ orgId, contactIds, summary }) => {
+      try { buildCoDB(); } catch(e){}
+      const co = coList().find(c => String(c.key) === String(orgId));
+      if(!co) return '기업DB에서 방금 넣은 기업을 찾지 못했어요. 새로고침 뒤 «한 곳씩 찾아 넣기»로 넣어주세요.';
+      const cids = contactIds.length ? contactIds : null;
+      if(membersOf(r.id).some(m => String(m.org_id) === String(co.key))){
+        contactToast(`«${escapeHtml(coName(co))}»은(는) 이미 명단에 있어요 · ${escapeHtml(summary)}`);
       } else {
-        const ko = /[가-힣]/.test(name);
-        const o = coOf(orgId)?.org || {};
-        const c = {
-          id: newContactId(), nameKo: ko ? name : '', nameEn: ko ? '' : name,
-          orgKo: /[가-힣]/.test(coNm) ? coNm : (o.name_ko || ''), orgEn: /[가-힣]/.test(coNm) ? (o.name_en || '') : coNm,
-          titleKo: title, titleEn: '', deptKo: '', deptEn: '', country: '', cat: 'attendee', lang: ko ? 'KO' : 'EN',
-          source: `${evLabel(r.event_id)} 컨택(${r.name || ''})`, date: td(), status: 'new',
-          email1: email, email2: '', phone1: phone, phone2: '', beat: '', products: '', tags: '', org_id: String(orgId),
-          left_at: '', moved_to_id: '', memo1: '', memo2: '', memo3: '', prefix: '',
-        };
-        if(!Number.isSafeInteger(c.id)){ alert('연락처 번호를 만들지 못했어요. 다시 눌러 주세요.'); return; }
-        contacts.push(c);
-        const pr = await postToSheet({ sheet: 'contacts', row: contactRow23(c) }, '담당자 추가');
-        if(!pr.ok){ contacts.splice(contacts.indexOf(c), 1); return; }
-        cid = c.id;
-        trackAction('add', '연락처 추가', name, `${escapeHtml(name)} / ${escapeHtml(coNm)} 추가 — 컨택 «${escapeHtml(r.name || '')}»에서`,
-          { kind: 'contact', id: c.id });
+        if(!await addMembers([co], '직접 추가', r.id, cids)) return '명단에 넣지 못했어요. 다시 눌러 주세요. (기업·담당자는 저장됐어요)';
+        contactToast(`«${escapeHtml(coName(co))}» 명단에 넣었어요 · ${escapeHtml(summary)}`);
       }
-    }
-    try { buildCoDB(); } catch(e){}
-    const co = coList().find(c => String(c.key) === String(orgId));
-    if(!co){ alert('기업DB에서 방금 넣은 기업을 찾지 못했어요. 새로고침 뒤 «한 곳씩 찾아 넣기»로 넣어주세요.'); return; }
-    if(membersOf(r.id).some(m => String(m.org_id) === String(co.key))){
-      alert(`«${coName(co)}»은(는) 이미 명단에 있어요.${cid ? ' 담당자는 Master DB에 넣었어요.' : ''}`);
-    } else if(!await addMembers([co], '직접 추가', r.id, cid ? [cid] : null)) return;
-    if(cid) pickedContact[membersOf(r.id).find(m => String(m.org_id) === String(co.key))?.id] = String(cid);
-    ['co', 'name', 'title', 'phone', 'email'].forEach(k => { const el = document.getElementById(`rf-n-${k}`); if(el) el.value = ''; });
-    contactToast(`«${escapeHtml(coName(co))}»${name ? ` · ${escapeHtml(name)}` : ''} 명단에 넣었어요`);
-  } finally {
-    if(btn) btn.disabled = false;
-  }
+      if(cids) pickedContact[membersOf(r.id).find(m => String(m.org_id) === String(co.key))?.id] = String(cids[0]);
+    },
+  });
 }
 
 /* ── 담당 나누기 — 명단 기업의 분야마다 맡을 사람을 적으면 그 분야 기업에 담당이 붙는다.

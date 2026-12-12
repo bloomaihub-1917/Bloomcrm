@@ -74,6 +74,7 @@ import { aiCompanyPairs, aiOrgQueryPlan, aiOrgPdfSummary } from '../api/ai.js';
 import { parseSectors, joinSectors, mainSectors, sectorNamesInDomain, domainName, domainOfSector, findSectorByName, UNASSIGNED_DOMAIN } from '../domain/sectors.js';
 /* 화면 상태는 ../features/companies/co-ui.js의 coUi 한곳에 둔다 — 이 탭의 구획을 다른 파일로 떼어도 같은 값을 보게 */
 import { coUi } from '../features/companies/co-ui.js';
+import { openOrgAddModal, closeOrgAddModal, oaSubmit } from '../features/companies/org-add.js';   // 공용 «기업 추가» 창
 /* 마스터DB는 window로 다시 그린다 — 기업 탭과 마스터DB 탭이 서로의 화면 파일을 끌어오지 않게 */
 export const renderMDB = () => window.renderMDB?.();
 export const buildMDBEvList = () => window.buildMDBEvList?.();
@@ -826,77 +827,26 @@ export function onAddOrgDomainChange(){
 }
 
 /* ── 기업 직접 추가 ──
-   전에는 연락처를 넣어야만 기업이 생겼다. 담당자를 아직 모르는 회사를 먼저
-   적어둘 수 있어야 영업 대상이나 시공 벤더를 관리할 수 있다. */
+   전에는 연락처를 넣어야만 기업이 생겼고, 그다음엔 기업만 넣고 담당자는 나중에 따로 넣게 했다.
+   그 «나중»이 오지 않아 담당자 없는 기업이 쌓였다 — 이제 공용 «기업 추가» 창(features/companies/org-add.js)이
+   기업명과 담당자를 한 번에 받는다. 이 입구는 종류·분야·섹터를 고르는 칸만 덧붙인다
+   (보고 있던 섹터·분야가 기본값). 이미 있는 기업이면 거기에 담당자를 붙이고 그 기업을 연다. */
 export function openAddOrgModal(){
-  if(document.getElementById('add-org-modal')) return;
-  const el = document.createElement('div');
-  el.id = 'add-org-modal';
-  el.className = 'mw on';
-  /* 배경을 눌러 닫되, 누르기 시작한 곳이 패널 안이면 닫지 않는다.
-     글자를 드래그로 선택하다 패널 밖에서 손을 떼면 click의 target이 배경이 되는데,
-     그것까지 닫아 버리면 복사하려다 입력하던 내용을 통째로 잃는다. */
+  if(document.getElementById('org-add-modal')) return;
   const pick = currentCoSectorPick();
-  let downOnBg = false;
-  el.addEventListener('mousedown', (e) => { downOnBg = (e.target === el); });
-  el.addEventListener('click', (e) => { if(e.target === el && downOnBg) closeAddOrgModal(); });
-  el.innerHTML = `<div class="modal" style="max-width:420px">
-    <div class="mh"><div class="mt2">기업 추가</div><button class="mc" onclick="closeAddOrgModal()">✕</button></div>
-    <div class="mb">
-      <div style="font-size:var(--fs-11_5);color:var(--i4);margin-bottom:12px;line-height:1.6">
-        담당자를 아직 몰라도 기업을 먼저 등록할 수 있어요. 나중에 연락처를 넣으면 자동으로 이어집니다.</div>
-      <div class="fg"><label class="fl">기업명 (국문)</label><input class="fi" id="ao-nameKo" placeholder="예: 스튜디오블룸"></div>
-      <div class="fg"><label class="fl">기업명 (영문)</label><input class="fi" id="ao-nameEn" placeholder="예: Studio Bloom"></div>
-      <div class="fg"><label class="fl">종류</label>
-        <select class="fi" id="ao-kind">${ORG_KINDS.map(k =>
-          `<option value="${escapeHtml(k.key)}"${k.key === '잠재고객사' ? ' selected' : ''}>${escapeHtml(k.label)}</option>`).join('')}</select></div>
+  openOrgAddModal({
+    title: '기업 추가', kind: '잠재고객사', kindPick: true, source: '기업DB에서 기업 추가',
+    sectorHtml: `<div class="fgr">
       <div class="fg"><label class="fl">분야</label>
         <select class="fi" id="ao-domain" onchange="onAddOrgDomainChange()">${coDomainOptionsHtml(pick.domain)}</select></div>
       <div class="fg"><label class="fl">섹터</label>
-        <select class="fi" id="ao-sector">${coSectorOptionsHtml(pick.domain, pick.sector)}</select></div>
-      <div class="fg"><label class="fl">국가</label><input class="fi" id="ao-country" placeholder="예: 대한민국"></div>
-      <div class="fg"><label class="fl">웹사이트</label><input class="fi" id="ao-website" placeholder="https://"></div>
-      <div class="fg"><label class="fl">사업자등록번호</label><input class="fi" id="ao-bizNo" placeholder="000-00-00000"></div>
-      <div class="fg"><label class="fl">대표 전화</label><input class="fi" id="ao-phone" placeholder="02-000-0000"></div>
-      <div class="fg"><label class="fl">대표 메일</label><input class="fi" id="ao-email" placeholder="info@example.com"></div>
-      <div class="fg"><label class="fl">취급 품목</label><input class="fi" id="ao-products" placeholder="예: LED, 렌탈,포토"></div>
-      <div class="fg"><label class="fl">메모</label><textarea class="fi" id="ao-notes" rows="2"></textarea></div>
-      <div id="ao-msg" style="font-size:var(--fs-11_5);min-height:16px;margin-bottom:8px"></div>
-      <div style="display:flex;gap:8px;justify-content:flex-end">
-        <button class="btn bs" onclick="closeAddOrgModal()">취소</button>
-        <button class="btn bp" id="ao-save" onclick="submitAddOrg()">등록</button>
-      </div>
-    </div>
-  </div>`;
-  document.body.appendChild(el);
-  document.getElementById('ao-nameKo')?.focus();
-}
-export function closeAddOrgModal(){ document.getElementById('add-org-modal')?.remove(); }
-
-export async function submitAddOrg(){
-  const v = (id) => (document.getElementById(id) || {}).value?.trim() || '';
-  const msg = document.getElementById('ao-msg');
-  const btn = document.getElementById('ao-save');
-  if(btn){ btn.disabled = true; btn.textContent = '등록 중…'; }
-
-  const sector = v('ao-sector');
-  const r = await window.createOrg({
-    nameKo: v('ao-nameKo'), nameEn: v('ao-nameEn'), kind: v('ao-kind'),
-    sectors: sector ? [sector] : [],
-    country: v('ao-country'), website: v('ao-website'), bizNo: v('ao-bizNo'),
-    products: v('ao-products'), phone: v('ao-phone'), email: v('ao-email'),
-    notes: v('ao-notes'),
+        <select class="fi" id="ao-sector">${coSectorOptionsHtml(pick.domain, pick.sector)}</select></div></div>`,
+    onSaved: ({ orgId }) => { selectCo(orgId); },
   });
-  if(!r.ok){
-    if(btn){ btn.disabled = false; btn.textContent = '등록'; }
-    if(msg){ msg.style.color = 'var(--re)'; msg.textContent = r.error; }
-    // 이미 있는 회사면 새로 만드는 대신 그 회사를 열어준다
-    if(r.org){ setTimeout(() => { closeAddOrgModal(); selectCo(r.org.id); }, 900); }
-    return;
-  }
-  closeAddOrgModal();
-  selectCo(r.id);
 }
+export function closeAddOrgModal(){ closeOrgAddModal(); }
+/* 예전 «등록» 단추 이름 — 창이 공용으로 바뀌어 그 창의 저장을 부른다 */
+export async function submitAddOrg(){ return oaSubmit(); }
 
 export function searchCoM(v){ setCoDashQ(v); }
 
@@ -979,6 +929,9 @@ const CO_TABLE_COLS = [
 ];
 const coTableCols = () => CO_TABLE_COLS;
 
+/* 담당자 0명 · 대표 전화/메일도 없는 기업 — «—»로 두면 빈칸으로 지나쳐서, 채워야 할 곳으로 보이게 따로 표시한다(2026-12-12) */
+const CO_NO_PEOPLE = '<span class="pill p-amber" style="font-size:var(--fs-10)" title="담당자도 대표 전화·메일도 없어요 — 기업을 열어 담당자를 넣어 주세요">담당자 없음</span>';
+
 function coKindPill(kind){
   const k = ORG_KINDS.find(x => x.key === kind);
   if(!k) return dash;
@@ -986,7 +939,7 @@ function coKindPill(kind){
 }
 
 function coTableCell(key, c, i){
-  const num = (n, unit) => n ? n + unit : dash;
+  const num = (n, unit, none = dash) => n ? n + unit : none;
   switch(key){
     case 'name': {
       return `<div class="tdco">
@@ -1015,7 +968,7 @@ function coTableCell(key, c, i){
         : (c.website ? escapeHtml(c.website) : dash);
     }
     case 'people':  return coRepOnly(c) ? '<span class="pill p-blue" style="font-size:var(--fs-10)" title="담당자 없음 — 기업DB 대표 전화·메일만 있어요">대표만</span>'
-      : num((c.contacts || []).filter(p => !p.left_at).length, '명');
+      : num((c.contacts || []).filter(p => !p.left_at).length, '명', CO_NO_PEOPLE);
     case 'events':  return num(c.events.length, '회');
     default: return dash;
   }

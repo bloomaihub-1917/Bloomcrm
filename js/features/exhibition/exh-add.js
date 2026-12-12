@@ -7,9 +7,9 @@
 
 import { trackAction } from '../../core/audit-log.js';
 import { normalizeCompanyKey } from '../../domain/org-names.js';
-import { findOrgCandidates, orgIdForName, reloadOrgs } from '../../domain/orgs.js';
-import { createOrg } from '../companies/co-detail.js';
-import { EVENT_LIST, ORGS, contacts, evPartDone, exhEvent, exhibitorsForEvent, findOrgByName, getOrgById, orgName, participations, setExhEvent } from '../../state.js';
+import { orgIdForName, reloadOrgs } from '../../domain/orgs.js';
+import { openOrgAddModal, closeOrgAddModal, oaSubmit } from '../companies/org-add.js';   // 공용 «기업 추가» 창
+import { EVENT_LIST, contacts, evPartDone, exhEvent, exhibitorsForEvent, getOrgById, participations, setExhEvent } from '../../state.js';
 import { escapeHtml, td } from '../../utils.js';
 import { EXH_ROLES, activeExhibitors, reloadExhibitors } from './exh-calc.js';
 import { exhUi } from './exh-ui.js';
@@ -30,172 +30,53 @@ import { batchCreateExhibitors, buildExhEvList, exhEventOptions, exhLocked, exhN
 /* findOrgCandidates는 domain/orgs.js로 옮겼다 — 공용 «기업 추가» 창도 쓴다. 옛 경로로 가져가는 곳이 있어 다시 내보낸다 */
 export { findOrgCandidates } from '../../domain/orgs.js';
 
+/* 공용 «기업 추가» 창(features/companies/org-add.js)을 연다 — 기업명·담당자·기업DB 후보 잇기는 그 창이,
+   이 입구는 «신청순» 칸과 «이 행사에 이미 있는지» 확인, 저장 뒤 전시 진행관리 줄 만들기만 한다. */
 export function openExhAdd(){
   closeExhAdd();
   if(exhLocked()){
     alert('진행 완료된 행사예요.\n설정 › 행사 관리 › 진행 파트에서 "진행 중"으로 되돌리세요.');
     return;
   }
-  const pop = document.createElement('div');
-  pop.id = 'exh-add-modal';
-  pop.className = 'mw on';
-  let downOnBg = false;
-  pop.addEventListener('mousedown', (e) => { downOnBg = (e.target === pop); });
-  pop.addEventListener('click', (e) => { if(e.target === pop && downOnBg) closeExhAdd(); });
-
   // 신청순은 다음 번호를 미리 넣어 둔다 — 새로 신청한 곳이니 대개 맨 뒤다.
   // 고칠 수 있게 열어 두는 건, 늦게 입력했지만 신청은 먼저 받은 경우가 있어서다.
   const next = Math.max(0, ...activeExhibitors(exhEvent)
     .map(x => Number(x.apply_order) || 0)) + 1;
-
-  pop.innerHTML = `<div class="modal" style="max-width:480px">
-    <div class="mh"><div class="mt2">참가기업 추가</div>
-      <div class="mc">기업DB에 없는 기업도 여기서 바로 등록해요 — 기업DB에도 함께 만들어집니다</div></div>
-    <div class="mb">
-      <div class="fg"><label class="fl">기업명 (국문) *</label>
-        <input class="fi" id="exh-add-ko" placeholder="예) 주식회사 블룸" autocomplete="off"></div>
-      <div class="fg"><label class="fl">기업명 (영문)</label>
-        <input class="fi" id="exh-add-en" placeholder="예) Bloom Co., Ltd." autocomplete="off"></div>
-      <div class="fg"><label class="fl">국가</label>
-        <input class="fi" id="exh-add-country" placeholder="비우면 국내로 봅니다" autocomplete="off"></div>
-      <div class="fg"><label class="fl">신청순</label>
-        <input class="fi" id="exh-add-order" value="${next}" inputmode="numeric"></div>
-      <div id="exh-add-hits" style="margin:-4px 0 8px"></div>
-      <div id="exh-add-msg" style="font-size:var(--fs-11_5);color:var(--i4);min-height:16px"></div>
-    </div>
-    <div class="mf2">
-      <button class="btn" onclick="closeExhAdd()">취소</button>
-      <button class="btn bp" onclick="confirmExhAdd()" id="exh-add-btn">추가</button>
-    </div></div>`;
-  document.body.appendChild(pop);
-  ['exh-add-ko', 'exh-add-en'].forEach((id) => {
-    document.getElementById(id)?.addEventListener('input', renderExhAddHits);
-  });
-  document.getElementById('exh-add-ko')?.focus();
-}
-
-/* 고른 기업을 붙들어 둔다 — 이름을 더 고쳐도 연결은 유지된다.
-   비어 있으면 "이름으로 찾기"로 돌아간다. */
-
-export function renderExhAddHits(){
-  const box = document.getElementById('exh-add-hits');
-  if(!box) return;
-  const v = (id) => String(document.getElementById(id)?.value || '').trim();
-
-  if(exhUi.exhAddPickedOrg){
-    const o = getOrgById(exhUi.exhAddPickedOrg);
-    if(o){
-      box.innerHTML = `<div style="display:flex;align-items:center;gap:8px;background:var(--bl-w,#eff6ff);border:1px solid var(--bl,#3b82f6);border-radius:var(--r);padding:7px 10px">
-        <span style="font-size:var(--fs-12);color:var(--i3)">기업DB의 <b>${escapeHtml(orgName(o))}</b>에 연결합니다</span>
-        <button class="btn" style="margin-left:auto;padding:2px 8px;font-size:var(--fs-11)" id="exh-add-unpick">해제</button></div>`;
-      document.getElementById('exh-add-unpick')?.addEventListener('click', () => {
-        exhUi.exhAddPickedOrg = ''; renderExhAddHits();
-      });
-      return;
-    }
-    exhUi.exhAddPickedOrg = '';
-  }
-
-  const seen = new Set();
-  const hits = [...findOrgCandidates(v('exh-add-ko')), ...findOrgCandidates(v('exh-add-en'))]
-    .filter(h => !seen.has(h.org.id) && seen.add(h.org.id))
-    .sort((a, b) => b.score - a.score).slice(0, 6);
-  if(!hits.length){ box.innerHTML = ''; return; }
-
-  box.innerHTML = `<div style="font-size:var(--fs-11);color:var(--i4);margin-bottom:4px">기업DB에 비슷한 이름이 있어요 — 같은 곳이면 눌러서 연결하세요</div>
-    <div style="display:flex;flex-direction:column;gap:4px;max-height:150px;overflow:auto">${
-      hits.map(({ org: o, score }) => `<button class="btn" data-org="${escapeHtml(o.id)}"
-        style="display:flex;align-items:center;gap:8px;text-align:left;padding:5px 9px;font-size:var(--fs-12)">
-        <span style="font-weight:600">${escapeHtml(o.name_ko || o.name_en || '')}</span>
-        ${o.name_ko && o.name_en ? `<span style="color:var(--i4);font-size:var(--fs-11)">${escapeHtml(o.name_en)}</span>` : ''}
-        <span style="margin-left:auto;color:var(--i4);font-size:var(--fs-11)">${score >= 1 ? '같은 이름' : `${Math.round(score*100)}%`}</span>
-      </button>`).join('')}</div>`;
-  box.querySelectorAll('[data-org]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const o = getOrgById(b.dataset.org);
-      if(!o) return;
-      exhUi.exhAddPickedOrg = o.id;
-      const ko = document.getElementById('exh-add-ko'), en = document.getElementById('exh-add-en');
-      if(ko && o.name_ko) ko.value = o.name_ko;
-      if(en && o.name_en) en.value = o.name_en;
-      renderExhAddHits();
-    });
+  const ev = exhEvent;
+  openOrgAddModal({
+    title: '참가기업 추가', saveLabel: '추가', kind: '전시참가기업',
+    sub: '기업DB에 없는 기업도 여기서 바로 등록해요 — 기업DB에도 함께 만들어지고, 담당자는 Master DB에 들어가요',
+    source: `${ev} 전시 참가기업 추가`, notes: `${ev} 전시 참가기업으로 등록`,
+    extraHtml: `<div class="fg"><label class="fl">신청순</label><input class="fi" id="exh-add-order" value="${next}" inputmode="numeric"></div>`,
+    validate: ({ nameKo, nameEn, existing }) => {
+      const key = normalizeCompanyKey(existing ? (existing.name_ko || existing.name_en) : (nameKo || nameEn));
+      const dup = exhibitorsForEvent(ev).find(x => x.company_key === key || (existing && String(x.org_id || '') === String(existing.id)));
+      return dup ? `이미 이 행사에 등록된 기업이에요 — ${exhNames(dup).ko}` : '';
+    },
+    onSaved: async ({ orgId, org, existing, summary, vals }) => {
+      /* 전시 참가기업 — 이름은 기업DB에 넣은 그대로 쓴다. 여기서 다르게 적으면 같은 회사가 화면마다 다른 이름으로 보인다. */
+      const name = (org && (org.name_ko || org.name_en)) || vals.nameKo || vals.nameEn;
+      const rec = {
+        event_id: ev, org_id: String(orgId || ''),
+        company_key: normalizeCompanyKey(name), company_name: name,
+        status: '준비중', apply_order: vals.get('exh-add-order'), updated_at: td(),
+      };
+      const res = await batchCreateExhibitors([rec]);
+      if(!res.ok) return '전시 등록에 실패했어요. 네트워크 확인 후 다시 시도해주세요. (기업·담당자는 저장됐어요)';
+      await reloadExhibitors();
+      await reloadOrgs();
+      buildExhEvList();
+      renderExh();
+      trackAction('add', '전시 참가기업 추가', name,
+        `<b>${escapeHtml(name)}</b>를 ${escapeHtml(ev)} 참가기업으로 추가${
+          existing ? ' (기업DB의 기존 기업에 연결)' : ' — 기업DB에도 새로 등록'} · ${escapeHtml(summary)}`);
+    },
   });
 }
 
-export function closeExhAdd(){ exhUi.exhAddPickedOrg = ''; document.getElementById('exh-add-modal')?.remove(); }
-
-export async function confirmExhAdd(){
-  const v = (id) => String(document.getElementById(id)?.value || '').trim();
-  const msg = document.getElementById('exh-add-msg');
-  const say = (t, bad) => { if(msg){ msg.textContent = t; msg.style.color = bad ? 'var(--re)' : 'var(--i4)'; } };
-
-  const nameKo = v('exh-add-ko'), nameEn = v('exh-add-en');
-  const name = nameKo || nameEn;
-  if(!name) return say('기업명을 입력해주세요.', true);
-
-  const key = normalizeCompanyKey(name);
-  const dupExh = exhibitorsForEvent(exhEvent).find(x => x.company_key === key);
-  if(dupExh) return say(`이미 이 행사에 등록된 기업이에요 — ${exhNames(dupExh).ko}`, true);
-
-  const btn = document.getElementById('exh-add-btn');
-  if(btn){ btn.disabled = true; btn.textContent = '추가 중…'; }
-  const fail = (t) => { if(btn){ btn.disabled = false; btn.textContent = '추가'; } say(t, true); };
-
-  /* ① 기업DB — 같은 이름이 있으면 그 기업을 쓴다.
-     createOrg는 중복이면 ok:false와 함께 그 기업(org)을 돌려준다. */
-  let orgId = '';
-  /* 고른 기업이 있으면 그걸 쓴다. 없으면 국문·영문 둘 다로 찾는다 —
-     영문명으로만 등록된 기업에 국문명을 치면(반대도 마찬가지) 한쪽만 보던
-     때는 못 찾고 같은 회사를 하나 더 만들었다. */
-  const existing = (exhUi.exhAddPickedOrg && getOrgById(exhUi.exhAddPickedOrg))
-    || findOrgByName(nameKo, normalizeCompanyKey)
-    || findOrgByName(nameEn, normalizeCompanyKey);
-
-  /* 이름이 똑같지는 않지만 비슷한 기업이 있으면 한 번 묻는다. 오타 하나로
-     기업DB가 갈리면 지난 행사 이력이 두 줄로 흩어진다. */
-  if(!existing){
-    const near = [...findOrgCandidates(nameKo), ...findOrgCandidates(nameEn)]
-      .filter(h => h.score < 1).slice(0, 3);
-    if(near.length){
-      const names = near.map(h => `· ${orgName(h.org)}`).join('\n');
-      const go = confirm(`기업DB에 비슷한 이름이 있어요:\n${names}\n\n같은 곳이면 취소하고 위 목록에서 골라 연결하세요.\n정말 새 기업으로 만들까요?`);
-      if(!go) return say('기업DB의 후보 중에서 골라주세요.');
-    }
-  }
-
-  if(existing){
-    orgId = existing.id;
-    say(`기업DB에 이미 있는 «${orgName(existing)}»에 이어 붙였어요.`);
-  } else {
-    const r = await createOrg({
-      nameKo, nameEn, kind: '전시참가기업',
-      country: v('exh-add-country'),
-      notes: `${exhEvent} 전시 참가기업으로 등록`,
-    });
-    if(!r.ok && !r.org) return fail(r.error || '기업DB 등록에 실패했어요.');
-    orgId = r.ok ? r.id : r.org.id;
-  }
-
-  /* ② 전시 참가기업 — 이름은 기업DB에 넣은 그대로 쓴다. 여기서 다르게 적으면
-     같은 회사가 화면마다 다른 이름으로 보인다. */
-  const rec = {
-    event_id: exhEvent, org_id: String(orgId || ''),
-    company_key: key, company_name: nameKo || nameEn,
-    status: '준비중', apply_order: v('exh-add-order'), updated_at: td(),
-  };
-  const res = await batchCreateExhibitors([rec]);
-  if(!res.ok) return fail('전시 등록에 실패했어요. 네트워크 확인 후 다시 시도해주세요.');
-
-  await reloadExhibitors();
-  await reloadOrgs();
-  closeExhAdd();
-  buildExhEvList();
-  renderExh();
-  trackAction('add', '전시 참가기업 추가', name,
-    `<b>${escapeHtml(name)}</b>를 ${escapeHtml(exhEvent)} 참가기업으로 추가${
-      existing ? ' (기업DB의 기존 기업에 연결)' : ' — 기업DB에도 새로 등록'}`);
-}
+export function closeExhAdd(){ exhUi.exhAddPickedOrg = ''; closeOrgAddModal(); }
+/* 예전 «추가» 단추 이름 — 공용 창의 저장을 부른다 */
+export async function confirmExhAdd(){ return oaSubmit(); }
 
 /* ══════════════════════════════════════════
    참가기업 불러오기 — 트래킹 대상 확보
