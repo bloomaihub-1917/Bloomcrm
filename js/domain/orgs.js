@@ -6,6 +6,7 @@
 import { COMPANY_SECTORS, ORGS, API_BASE_URL, currentUser, findOrgByName } from '../state.js';
 import { postToSheet } from '../api.js';
 import { normalizeCompanyKey, abbrOf } from './org-names.js';
+import { levenshteinDist } from '../utils.js';
 
 /* ══════════════════════════════════════════
    업종 원문값 → 표준 섹터 추천
@@ -178,4 +179,36 @@ export async function reloadOrgs(){
 export function orgIdForName(name){
   const o = findOrgByName(name, normalizeCompanyKey);
   return o ? o.id : '';
+}
+
+/* 기업DB 후보 찾기 — 이름을 치는 동안 이미 있는 기업을 보여준다.
+
+   정확히 같은 이름만 봐서는 부족했다. 표기가 조금만 달라도(오타, 띄어쓰기,
+   국문/영문 교차) 새 기업이 하나 더 생기고, 지난 행사 이력이 두 줄로 갈렸다.
+   그래서 (a) 부분일치와 (b) 레벤슈타인 근사값까지 후보로 올린다. 자동으로
+   붙이지는 않는다 — 비슷한 이름의 다른 회사도 실제로 있기 때문에, 고르는 건
+   사람이 한다. */
+export function findOrgCandidates(raw, limit = 6){
+  const t = String(raw || '').trim();
+  if(t.length < 2) return [];
+  const k = normalizeCompanyKey(t);
+  if(!k) return [];
+  const out = [];
+  for(const o of ORGS){
+    const names = [o.name_ko, o.name_en, ...String(o.aliases || '').split('\n')]
+      .map(n => String(n || '').trim()).filter(Boolean);
+    let best = 0;
+    for(const n of names){
+      const nk = normalizeCompanyKey(n);
+      if(!nk) continue;
+      if(nk === k){ best = 1; break; }
+      if(nk.includes(k) || k.includes(nk)){ best = Math.max(best, 0.9); continue; }
+      const maxLen = Math.max(nk.length, k.length);
+      if(maxLen < 3) continue;
+      const sim = 1 - levenshteinDist(nk, k) / maxLen;
+      if(sim >= 0.7) best = Math.max(best, sim);
+    }
+    if(best > 0) out.push({ org: o, score: best });
+  }
+  return out.sort((a, b) => b.score - a.score).slice(0, limit);
 }

@@ -7,10 +7,10 @@
 
 import { trackAction } from '../../core/audit-log.js';
 import { normalizeCompanyKey } from '../../domain/org-names.js';
-import { orgIdForName, reloadOrgs } from '../../domain/orgs.js';
+import { findOrgCandidates, orgIdForName, reloadOrgs } from '../../domain/orgs.js';
 import { createOrg } from '../companies/co-detail.js';
 import { EVENT_LIST, ORGS, contacts, evPartDone, exhEvent, exhibitorsForEvent, findOrgByName, getOrgById, orgName, participations, setExhEvent } from '../../state.js';
-import { escapeHtml, levenshteinDist, td } from '../../utils.js';
+import { escapeHtml, td } from '../../utils.js';
 import { EXH_ROLES, activeExhibitors, reloadExhibitors } from './exh-calc.js';
 import { exhUi } from './exh-ui.js';
 import { batchCreateExhibitors, buildExhEvList, exhEventOptions, exhLocked, exhNames, renderExh } from '../../modules/exh-tab.js';
@@ -27,37 +27,8 @@ import { batchCreateExhibitors, buildExhEvList, exhEventOptions, exhLocked, exhN
    만들지 않고 그 기업에 잇는다 — 여기서 또 만들면 기업DB에 같은 회사가
    두 줄 생기고, 지난 행사 이력이 갈린다.
 ══════════════════════════════════════════ */
-/* 기업DB 후보 찾기 — 이름을 치는 동안 이미 있는 기업을 보여준다.
-
-   정확히 같은 이름만 봐서는 부족했다. 표기가 조금만 달라도(오타, 띄어쓰기,
-   국문/영문 교차) 새 기업이 하나 더 생기고, 지난 행사 이력이 두 줄로 갈렸다.
-   그래서 (a) 부분일치와 (b) 레벤슈타인 근사값까지 후보로 올린다. 자동으로
-   붙이지는 않는다 — 비슷한 이름의 다른 회사도 실제로 있기 때문에, 고르는 건
-   사람이 한다. */
-export function findOrgCandidates(raw, limit = 6){
-  const t = String(raw || '').trim();
-  if(t.length < 2) return [];
-  const k = normalizeCompanyKey(t);
-  if(!k) return [];
-  const out = [];
-  for(const o of ORGS){
-    const names = [o.name_ko, o.name_en, ...String(o.aliases || '').split('\n')]
-      .map(n => String(n || '').trim()).filter(Boolean);
-    let best = 0;
-    for(const n of names){
-      const nk = normalizeCompanyKey(n);
-      if(!nk) continue;
-      if(nk === k){ best = 1; break; }
-      if(nk.includes(k) || k.includes(nk)){ best = Math.max(best, 0.9); continue; }
-      const maxLen = Math.max(nk.length, k.length);
-      if(maxLen < 3) continue;
-      const sim = 1 - levenshteinDist(nk, k) / maxLen;
-      if(sim >= 0.7) best = Math.max(best, sim);
-    }
-    if(best > 0) out.push({ org: o, score: best });
-  }
-  return out.sort((a, b) => b.score - a.score).slice(0, limit);
-}
+/* findOrgCandidates는 domain/orgs.js로 옮겼다 — 공용 «기업 추가» 창도 쓴다. 옛 경로로 가져가는 곳이 있어 다시 내보낸다 */
+export { findOrgCandidates } from '../../domain/orgs.js';
 
 export function openExhAdd(){
   closeExhAdd();
