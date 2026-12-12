@@ -1015,8 +1015,17 @@ function exhTodoHtml(){
   const inqOpen = !!exhUi.inqOpen && inq.length > 0;
   if(!rows.length) return `<div class="sec"><div class="exh-todo exh-todo-none"><b>먼저 챙길 것</b>
     <span>지금은 없어요 — 신청서·반영 안 한 신청·답 안 한 문의 모두 0곳</span></div></div>`;
+  /* «현황 공유» 보기에서는 기본으로 접어 둔다 — 표 묶음(팔로업 필요 등)이 할 일을 이미 보여 줘서 위가 길면 명단이 밀린다.
+     접힌 줄에 건수만, 누르면 펼침. 줄 하나를 골라 거른 중이면 무엇을 거른 건지 보여야 하니 펼쳐 둔다. 다른 보기는 전처럼 */
+  const share = (window.exhListMode?.() || 'steps') === 'share';
+  const picked = rows.some(r => todoOn(r.k));
+  if(share && !exhUi.todoOpen && !picked) return `<div class="sec"><div class="exh-todo exh-todo-fold" role="button" tabindex="0"
+      onclick="toggleExhTodo()" onkeydown="if(event.key==='Enter')toggleExhTodo()" title="누르면 펼쳐요">
+    <b>먼저 챙길 것</b><span class="exh-todo-sum">${rows.map(r => `${{ app: '신청서 안 옴', appopen: '반영 안 한 신청', reply: '답 안 한 요청' }[r.k]} <b class="${r.lv}">${r.n}</b>`).join(' · ')}</span>
+    <span class="exh-todo-unf">펼치기 ▾</span></div></div>`;
   return `<div class="sec"><div class="exh-todo">
-    <div class="exh-todo-h"><b>먼저 챙길 것</b><span>빠뜨리면 안 되는 것 · 누르면 그 기업만 보여요</span></div>
+    <div class="exh-todo-h"><b>먼저 챙길 것</b><span>빠뜨리면 안 되는 것 · 누르면 그 기업만 보여요</span>${
+      share && !picked ? '<button class="btn bs exh-todo-fold-b" type="button" onclick="toggleExhTodo()">접기 ▴</button>' : ''}</div>
     ${rows.map((r, i) => `<div class="exh-todo-it${todoOn(r.k) ? ' on' : ''}" role="button" tabindex="0" onclick="pickExhTodo('${r.k}')"
         onkeydown="if(event.key==='Enter')pickExhTodo('${r.k}')" title="${todoOn(r.k) ? '한 번 더 누르면 전체로' : '누르면 이 기업들만 명단에'}">
       <span class="exh-todo-i ${r.lv}">${i + 1}</span>
@@ -1031,6 +1040,7 @@ function exhTodoHtml(){
 /* 미답변 문의 줄 목록 — «먼저 챙길 것» «답 안 한 요청·문의» 줄의 «문의 목록 ▾»로 연다(전에는 띠의 «펼치기»).
    하단 배지(updateExhBadge)와 상태 필터 «미답변 문의»는 그대로다. 취소 기업은 빼고 센다(사이드바·배지·필터와 같게) */
 export function toggleExhInq(){ exhUi.inqOpen = !exhUi.inqOpen; renderExh(); }
+export function toggleExhTodo(){ exhUi.todoOpen = !exhUi.todoOpen; renderExh(); }   // «현황 공유»에서 «먼저 챙길 것» 접기·펼치기(새로 열면 접힘)
 function inquiryListHtml(open){
   return `<div class="exh-todo-inq">
       ${open.slice(0, 8).map(({ l, x }) => {
@@ -2009,6 +2019,7 @@ window.setExhEvent2 = setExhEvent2;
 window.setExhFilter = setExhFilter;
 window.setExhView = setExhView;
 window.toggleExhInq = toggleExhInq;
+window.toggleExhTodo = toggleExhTodo;
 window.pickExhTodo = pickExhTodo;
 /* «더보기 ▾»(보기 줄)·«열 더 보기»는 <details>로 연다 — 밖을 누르거나 Esc면 닫는다 */
 document.addEventListener('click', (e) => {

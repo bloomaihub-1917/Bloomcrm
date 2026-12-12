@@ -1200,6 +1200,16 @@ tr.row-sel{background:var(--ad)}
 .exh-todo-n small{font-size:var(--fs-11);font-weight:500;color:var(--i3);margin-left:2px}
 .exh-todo-go{flex:none;min-width:64px;text-align:right;font-size:var(--fs-11_5);color:var(--a);white-space:nowrap}
 .exh-todo-more{flex:none}
+/* «현황 공유»에서 접힌 «먼저 챙길 것» — 한 줄에 건수만, 누르면 펼침 */
+.exh-todo-fold{display:flex;align-items:baseline;gap:4px 12px;padding:9px 14px;cursor:pointer;min-width:0}
+.exh-todo-fold:hover{background:var(--i9)}
+.exh-todo-fold>b{flex:none;font-size:var(--fs-13);color:var(--i1)}
+.exh-todo-sum{flex:1;min-width:0;font-size:var(--fs-11_5);color:var(--i3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exh-todo-sum b{font-weight:800}
+.exh-todo-sum b.re{color:var(--re)}
+.exh-todo-sum b.am{color:var(--am)}
+.exh-todo-fold-b{margin-left:auto}
+.exh-todo-unf{flex:none;font-size:var(--fs-11_5);color:var(--a);white-space:nowrap}
 .exh-todo-inq{display:flex;flex-direction:column;gap:1px;padding:0 14px 10px 46px}
 .exh-todo-none{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;padding:9px 14px;font-size:var(--fs-12);color:var(--i3)}
 .exh-ff-ct{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;font-size:var(--fs-12);color:var(--i2)}

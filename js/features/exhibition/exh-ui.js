@@ -29,6 +29,7 @@ export const exhUi = {
   shareFil: '',   // 현황 공유 칩 — owing | issue | gap | noapp | free
   shareTag: '',   // 현황 공유 배지 하나로 거르기(특이사항·빠진 데이터 키)
   shareCx: false,   // 현황 공유에 취소 기업도
+  todoOpen: false,   // «현황 공유»에서 «먼저 챙길 것» 펼침(기본 접힘)
   shareRep: '',   // 담당 영업 (__none = 담당 없음)
   shareCat: '',   // 카테고리 (__none = 없음)
 };
