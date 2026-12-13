@@ -71,10 +71,23 @@ const RULE_CASES = [
   ['등록했습니다', 'positive', 'applied'],
   ['참가 예정', 'positive', 'applied'],
   ['내년에도 참여 예정', 'positive', 'applied'],
-  // 신청 + 거절이 섞인 말 — 지금은 applied가 거절 줄보다 먼저라 관심 상(오너 거절 규칙과 부딪치는 자리, 보고만·바꾸지 않음)
+  // 12-13 오너 «거절은 참여 안 하겠다는 것» — 신청 + 부속 프로그램(바이어·상담회·부스 추가 …)만 거절은 관심 상(지난 예문표 report-build6의 신청+거절 줄 전부)
   ['신청 했음 + 바이어 건 거절', 'positive', 'applied'],
-  // 메모 글 속 «긍정»은 high 줄(관심 중) 그대로 — 관심 상으로 바뀐 것은 엑셀 «긍정» 칸(EXCEL_RESULT_COLS)
-  ['긍정', 'hold', 'high'],
+  ['참가 신청했는데 바이어 상담은 거절', 'positive', 'applied'],
+  ['참가 예정인데 상담회는 불참', 'positive', 'applied'],
+  ['참가 신청 완료했으나 부스 추가는 어렵다', 'positive', 'applied'],
+  ['참가 신청 완료, 상담회 참가는 어려움', 'positive', 'applied'],   // 예전 부정(hard)
+  ['신청했고 매칭은 원치 않음', 'positive', 'applied'],
+  ['신청했지만 내년에 다시 연락', 'positive', 'applied'],           // 거절 말 없음 — 메모 제안도 없음(예전 그대로)
+  // 참가 자체를 거절·불참하면 신청이 있어도 부정(예전 관심 상)
+  ['신청했지만 불참', 'negative', 'refuse'],
+  ['신청했는데 참가 의사 없음', 'negative', 'refuse'],
+  // 신청이 없으면 부속 프로그램 거절이라도 예전 그대로 부정
+  ['바이어 건은 거절', 'negative', 'refuse'],
+  // 메모 글 속 «긍정» — 엑셀 «긍정» 칸과 같이 관심 상(12-13 오너 답). «관심 상» 글은 관심 중 그대로
+  ['긍정', 'positive', 'yes'],
+  ['반응 긍정적', 'positive', 'yes'],
+  ['긍정적으로 검토하겠다', 'hold', 'review'],
   ['참가 안내 드렸음', '', ''],
   ['참가 안내 메일 확인하겠다', 'hold', 'review'],
   ['통화했음 좋았음', '', ''],
@@ -104,6 +117,11 @@ const RECONTACT_CASES = [
   // 거절·불참 말이 없으면 부정이 아니다(지금처럼 비움 — 엑셀은 예전 짐작)
   ['지금 바빠서 다음 주에 다시', '', ''],
   ['다음에 연락 주세요', '', ''],
+  // 신청 + 부속 프로그램만 거절 + 재연락 — 관심 상 + 메모(예전 부정 + 메모)
+  ['신청했음, 바이어 건은 거절. 내년에 다시 연락', 'positive', '내년에 다시 연락'],
+  ['참가 예정. 상담회는 불참, 다음에 연락 주세요', 'positive', '다음에 연락 주세요'],
+  // 참가 자체의 거절은 신청이 있어도 부정 + 메모
+  ['신청했지만 불참, 내년에 다시 연락', 'negative', '내년에 다시 연락'],
 ];
 test('오너 규칙 — 거절·불참 + 재연락은 부정 + 메모 제안, 거절 말 없는 «다음 주에 다시»는 부정 아님', async () => {
   const { judgeTm, tmRulesForAi, sameAttemptKey } = await esm('js/domain/tm-rules.js');
@@ -142,6 +160,9 @@ const IMPORT_CASES = [
   ['완료', 'hold'],
   ['신청했음', 'positive'],                            // 12-13 오너 답 — 규칙표 applied가 관심 상
   ['참가 예정', 'positive'],
+  ['신청했음, 바이어 건은 거절. 내년에 다시 연락', 'positive'],   // 예전 부정
+  ['신청했지만 불참', 'negative'],                    // 예전 관심 상
+  ['긍정', 'positive'],                               // 예전 관심 중
   ['통화했음 좋았음', 'hold'],
 ];
 test('엑셀 가져오기 guessReaction — 따로 노는 긍정·거절 짐작 없이 규칙표와 같은 판단', async () => {
@@ -303,6 +324,7 @@ test('서버 /contact-advice — 프롬프트에 «님»·직함 붙은 이름·
     // 오너 규칙(12-13) — 프롬프트가 «거절·불참 + 재연락 → 부정, 재연락 말은 메모»를 말한다
     const head = prompts.at(-1).split('통화한 내용:')[0];
     assert.ok(/재연락 말이 섞여도 negative/.test(head) && /memo 줄에 그대로/.test(head), '프롬프트에 오너 규칙 문구가 없음');
+    assert.ok(/참가 거절과 부속 프로그램 거절은 다릅니다/.test(head) && /부속 프로그램만 거절·불참한 말은 행사 참가 거절이 아니라 positive/.test(head), '프롬프트에 부속 프로그램 구분 문구가 없음');
     // 메일 같은 글·너무 긴 글은 거절
     assert.strictEqual((await call('보낸 사람: a\n받는 사람: b\n제목: c')).code, 400);
     assert.strictEqual((await call('가'.repeat(900))).code, 400);
