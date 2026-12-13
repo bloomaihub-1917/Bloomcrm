@@ -63,12 +63,14 @@ export const TM_RULES = [
   { key: 'hold',    say: '보류(거절·의사 없음이 섞이지 않은 것)',     result: 'hold', test: (s) => /보류/.test(s) && !REFUSE.test(s) },
   { key: 'review',  say: '«메일 확인하겠다»·«검토하겠다»',           result: 'hold',
     test: (s) => /메일\s*(을\s*)?(확인|보고|검토)|검토\s*(하겠|해\s*보겠|후|해\s*본다|중)/.test(s) && !REFUSE.test(s) },
-  /* applied·high — 오너 표의 «엑셀 관심 상 → 관심 중». 예전 가져오기 짐작이 «관심 상»(positive)으로 읽던 말까지 같이 본다
-     (sh-tm-1211.js --rest5가 그 짐작의 관심 상을 관심 중으로 넣은 그대로). «신청·등록 했음»은 거절이 섞여도 먼저(예전 짐작과 같은 순서) */
-  { key: 'applied', say: '«신청·등록 했음»·«참가 예정»(엑셀 «관심 상»과 같이 봄)', result: 'hold',
+  /* applied — «신청·등록 했음»·«참가 예정»은 관심 상(12-13 오너 답). 거절이 섞여도 먼저(예전 짐작과 같은 순서) —
+     «신청 했음 + 바이어 건 거절»도 관심 상으로 나온다(거절 규칙과 부딪치는 자리, 오너 답 대기) */
+  { key: 'applied', say: '«신청·등록 했음»·«참가 예정»', result: 'positive',
     test: (s) => /신청\s*(했|함|완)|등록\s*(했|함|완)|참여\s*예정|참가\s*예정/.test(s) },
   { key: 'refuse',  say: '거절·참가 의사 없음·불참',                 result: 'negative', test: (s) => REFUSE.test(s) },
-  /* «하겠다»는 참가·신청·진행처럼 행사에 대한 말일 때만(«대표님께 확인하겠다»는 관심 중이 아니라 판단 안 됨) */
+  /* high — 오너 표의 «엑셀 관심 상 → 관심 중»(12-12). 예전 가져오기 짐작이 «관심 상»(positive)으로 읽던 말까지 같이 본다
+     (sh-tm-1211.js --rest5가 그 짐작의 관심 상을 관심 중으로 넣은 그대로).
+     «하겠다»는 참가·신청·진행처럼 행사에 대한 말일 때만(«대표님께 확인하겠다»는 관심 중이 아니라 판단 안 됨) */
   { key: 'high',    say: '엑셀 «관심 상»(관심 상·긍정·완료·«참가·신청하겠다»)', result: 'hold',
     test: (s) => /관심\s*상|긍정|완료|(참가|참여|신청|등록|출전|출품|진행)\s*(을\s*|를\s*)?하겠|진행\s*예정/.test(s) },
 ];
@@ -89,7 +91,7 @@ export function judgeTm(text){
 export const tmRulesForAi = () => TM_RULES.map(r => ({ say: r.say, result: r.result, memo: typeof r.memo === 'string' ? r.memo : '', note: r.note || r.why || '' }));
 
 /* 엑셀 «결과» 칸 머리글 → 결과 key (차수 칸 모양, contact-import.js). 머리글은 띄어쓰기를 지운 글.
-   «관심 상» 칸은 오너 규칙대로 관심 중. 나머지는 예전 가져오기 그대로(긍정 → 관심 상, 보류 → 관심 중 …) */
+   «관심 상» 칸은 오너 규칙대로 관심 중(12-12). «긍정» 칸은 관심 상(12-13 오너 답). 나머지는 예전 가져오기 그대로(보류 → 관심 중 …) */
 export const EXCEL_RESULT_COLS = [
   ['high',     /관심상/,   'hold'],
   ['mid',      /관심중/,   'hold'],

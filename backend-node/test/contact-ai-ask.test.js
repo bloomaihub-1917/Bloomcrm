@@ -65,7 +65,16 @@ const RULE_CASES = [
   ['보류', 'hold', 'hold'],
   ['엑셀 관심 상', 'hold', 'high'],
   ['참가하겠다', 'hold', 'high'],
-  ['신청했음', 'hold', 'applied'],
+  // 12-13 오너 답 — «신청했다·참가 예정»은 관심 상. 엑셀 «관심 상» 글은 그대로 관심 중(12-12)
+  ['신청했음', 'positive', 'applied'],
+  ['참가 신청 완료', 'positive', 'applied'],
+  ['등록했습니다', 'positive', 'applied'],
+  ['참가 예정', 'positive', 'applied'],
+  ['내년에도 참여 예정', 'positive', 'applied'],
+  // 신청 + 거절이 섞인 말 — 지금은 applied가 거절 줄보다 먼저라 관심 상(오너 거절 규칙과 부딪치는 자리, 보고만·바꾸지 않음)
+  ['신청 했음 + 바이어 건 거절', 'positive', 'applied'],
+  // 메모 글 속 «긍정»은 high 줄(관심 중) 그대로 — 관심 상으로 바뀐 것은 엑셀 «긍정» 칸(EXCEL_RESULT_COLS)
+  ['긍정', 'hold', 'high'],
   ['참가 안내 드렸음', '', ''],
   ['참가 안내 메일 확인하겠다', 'hold', 'review'],
   ['통화했음 좋았음', '', ''],
@@ -131,6 +140,8 @@ const IMPORT_CASES = [
   ['거절', 'negative'],
   ['없는 번호', 'noanswer'],
   ['완료', 'hold'],
+  ['신청했음', 'positive'],                            // 12-13 오너 답 — 규칙표 applied가 관심 상
+  ['참가 예정', 'positive'],
   ['통화했음 좋았음', 'hold'],
 ];
 test('엑셀 가져오기 guessReaction — 따로 노는 긍정·거절 짐작 없이 규칙표와 같은 판단', async () => {
@@ -144,6 +155,13 @@ test('엑셀 가져오기 guessReaction — 따로 노는 긍정·거절 짐작 
   // 폴백에 규칙표와 따로 노는 거절·긍정 정규식이 다시 생기지 않게
   assert.ok(!/return 'positive'/.test(fn[0]), 'guessReaction 폴백이 관심 상(positive)을 내면 안 된다');
   assert.strictEqual((fn[0].match(/return 'negative'/g) || []).length, 1, '부정은 규칙표 REFUSE 한 줄에서만');
+});
+test('엑셀 결과 칸 — «긍정» 칸은 관심 상, «관심 상» 칸은 관심 중(12-13·12-12 오너 답)', async () => {
+  const { EXCEL_RESULT_COLS } = await esm('js/domain/tm-rules.js');
+  const col = (h) => EXCEL_RESULT_COLS.find(([, re]) => re.test(h))?.[2];
+  assert.strictEqual(col('긍정'), 'positive');
+  assert.strictEqual(col('관심상'), 'hold');
+  assert.strictEqual(col('관심중'), 'hold');
 });
 test('엑셀 가져오기 ruleMemo — 재연락 말은 원래 메모에 이미 있으니 메모를 그대로 둔다', async () => {
   const { judgeTm } = await esm('js/domain/tm-rules.js');
