@@ -170,7 +170,7 @@ test('오너 규칙 — 거절·불참 + 재연락은 부정 + 메모 제안, �
   assert.strictEqual(sameAttemptKey({ at: 'd', note: '없는 번호 · 번호 확인 필요' }), 'd|TM|없는 번호');
 });
 
-/* ── 2) 엑셀 가져오기 짐작 — 규칙표 → 폴백(부재·반송·규칙표 REFUSE·기본 관심 중) ── */
+/* ── 2) 엑셀 가져오기 짐작 — 규칙표 → 폴백(부재·반송·규칙표 isRefusal·기본 관심 중) ── */
 const IMPORT_CASES = [
   ['참가 안내 드렸음', 'hold'],
   ['참가 안내 메일 확인하겠다', 'hold'],
@@ -192,6 +192,14 @@ const IMPORT_CASES = [
   ['신청했지만 불참', 'negative'],                    // 예전 관심 상
   ['긍정', 'positive'],                               // 예전 관심 중
   ['통화했음 좋았음', 'hold'],
+  // 12-13 리드 결정 — 부속 프로그램만 «참가 예정 없음»은 가져오기에서도 부정이 아니라 기본값(관심 중). 예전 부정(폴백 REFUSE)
+  ['바이어 상담회 참가 예정 없음', 'hold'],
+  ['세미나 참가 예정 없음', 'hold'],
+  ['부스 추가 참가 예정 없음', 'hold'],
+  // 부속 프로그램이라도 다른 거절 말·참가 자체의 «예정 없음»은 그대로 부정
+  ['바이어 건은 거절', 'negative'],
+  ['세미나 불참', 'negative'],
+  ['참가 예정 없음', 'negative'],
 ];
 test('엑셀 가져오기 guessReaction — 따로 노는 긍정·거절 짐작 없이 규칙표와 같은 판단', async () => {
   const rules = await esm('js/domain/tm-rules.js');
@@ -199,11 +207,12 @@ test('엑셀 가져오기 guessReaction — 따로 노는 긍정·거절 짐작 
   const fn = src.match(/function guessReaction\(t\)\{[\s\S]*?\n\}/);
   assert.ok(fn, 'contact-import.js에서 guessReaction을 찾지 못함');
   // eslint-disable-next-line no-new-func
-  const guessReaction = new Function('judgeTm', 'REFUSE', `${fn[0]}\nreturn guessReaction;`)(rules.judgeTm, rules.REFUSE);
+  const guessReaction = new Function('judgeTm', 'isRefusal', `${fn[0]}\nreturn guessReaction;`)(rules.judgeTm, rules.isRefusal);
   for (const [t, want] of IMPORT_CASES) assert.strictEqual(guessReaction(t), want, `«${t}» → ${L[guessReaction(t)]} (기대 ${L[want]})`);
   // 폴백에 규칙표와 따로 노는 거절·긍정 정규식이 다시 생기지 않게
   assert.ok(!/return 'positive'/.test(fn[0]), 'guessReaction 폴백이 관심 상(positive)을 내면 안 된다');
-  assert.strictEqual((fn[0].match(/return 'negative'/g) || []).length, 1, '부정은 규칙표 REFUSE 한 줄에서만');
+  assert.strictEqual((fn[0].match(/return 'negative'/g) || []).length, 1, '부정은 규칙표 isRefusal 한 줄에서만');
+  assert.ok(/isRefusal\(s\)/.test(fn[0]) && !/REFUSE\.test/.test(fn[0]), '폴백 거절은 규칙표 isRefusal로(REFUSE를 따로 보지 않는다)');
 });
 test('엑셀 결과 칸 — «긍정» 칸은 관심 상, «관심 상» 칸은 관심 중(12-13·12-12 오너 답)', async () => {
   const { EXCEL_RESULT_COLS } = await esm('js/domain/tm-rules.js');

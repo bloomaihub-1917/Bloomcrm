@@ -25,7 +25,7 @@ import { trackAction } from '../core/audit-log.js';
 import { normalizeCompanyKey } from '../domain/org-names.js';
 import { REACTIONS, renderRoundNav } from './contact-tab.js';
 import { roundById, membersOf, coList, coOf, fullContacts } from '../domain/rounds.js';
-import { judgeTm, EXCEL_RESULT_COLS, REFUSE, freshAttempts } from '../domain/tm-rules.js';   // TM 결과 규칙표(정본) — 화면·AI 제안과 같은 판단
+import { judgeTm, EXCEL_RESULT_COLS, isRefusal, freshAttempts } from '../domain/tm-rules.js';   // TM 결과 규칙표(정본) — 화면·AI 제안과 같은 판단
 
 /* ── 머리글 알아보기 ── 띄어쓰기·줄바꿈을 지우고 견준다 */
 const norm = (v) => String(v ?? '').replace(/\s+/g, '').trim();
@@ -54,7 +54,8 @@ const findCol = (H, key, after = -1) => {
 /* ── 반응 짐작 ── 먼저 TM 결과 규칙표(domain/tm-rules.js, 오너 규칙)를 본다 — 맞는 줄이 있으면 그 결과.
    규칙표가 «판단 안 됨»(거절과 재요청이 섞임)이거나 맞는 줄이 없으면 아래 예전 짐작으로 넣는다(기록에는 결과가 있어야 해서) —
    가져오기 전 미리보기에서 사람이 본다. «없는 번호»는 규칙표가 부재중 + 메모 «번호 확인 필요»로 잡는다(ruleMemo).
-   예전 짐작에는 규칙표에 없는 것만 남긴다(부재·반송, 거절은 규칙표의 같은 REFUSE) — 따로 노는 «긍정·거절» 짐작은 없다.
+   예전 짐작에는 규칙표에 없는 것만 남긴다(부재·반송, 거절은 규칙표 refuse 줄과 같은 isRefusal) — 따로 노는 «긍정·거절» 짐작은 없다.
+   «세미나 참가 예정 없음»처럼 부속 프로그램만 안 한다는 말은 isRefusal이 거절로 보지 않아 기본값(관심 중)으로 간다(12-13 리드 결정).
    순서가 중요하다(«부재»가 «부정»보다 먼저) */
 function guessReaction(t){
   const s = String(t || '');
@@ -63,7 +64,7 @@ function guessReaction(t){
   if(/부재|안\s*받|받지\s*않|수신음|통화\s*중|(연결|통화)\s*(이\s*|가\s*)?(안|x|불가|어려|곤란)|전화\s*x/i.test(s)) return 'noanswer';
   if(/반송|틀린\s*(메일|이메일)|서버.*(거부|불가)|없는\s*(메일|이메일)/.test(s)) return 'bounce';
   // 규칙표가 «판단 안 됨»(거절과 재요청이 섞임)인 글 — 기록엔 결과가 있어야 해서 지금은 부정(오너 답 대기, 바꿀 곳은 이 한 줄)
-  if(REFUSE.test(s)) return 'negative';
+  if(isRefusal(s)) return 'negative';
   return 'hold';
 }
 /* 규칙표가 결과와 같이 남기라는 메모(«없는 번호» → «번호 확인 필요»)를 기록 메모 끝에 붙인다 */

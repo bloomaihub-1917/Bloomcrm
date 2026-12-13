@@ -71,6 +71,9 @@ function sideNoPlanOnly(s){
   const hits = refuseHits(s);
   return hits.length > 0 && hits.every(m => NO_PLAN.test(m[0]) && SIDE_PROGRAM.test(clauseBefore(s, m.index)));
 }
+/* 거절 줄(refuse)의 판단 — REFUSE 말이 있고, «신청 + 부속 프로그램만 거절»·«부속 프로그램 예정 없음»만이 아닌 것.
+   엑셀 가져오기 폴백(contact-import.js guessReaction)도 이 함수 하나로 «부정»을 고른다 — 규칙표와 따로 판단하지 않게 */
+export const isRefusal = (s) => REFUSE.test(s) && !sideOnlyRefusal(s) && !sideNoPlanOnly(s);
 /* 참가 거절 — 거절·불참·참가 어려움 말이 있고, «신청 + 부속 프로그램만 거절»·«부속 프로그램 예정 없음»만이 아닌 것 */
 const refusesEvent = (s) => (REFUSE.test(s) || HARD.test(s)) && !sideOnlyRefusal(s) && !sideNoPlanOnly(s);
 /* «안 온다·못 와요·안 나간다·가지 않는다» 꼴만. 동사 뒤를 끝말(온다·와요·갈 거…)이나 낱말 끝으로 막는다 —
@@ -106,7 +109,7 @@ export const TM_RULES = [
     memo: (s) => (sideOnlyRefusal(s) ? recontactMemo(s) : ''),   // 메모 제안은 부속 프로그램 거절이 섞인 말에만(그냥 «신청했음»은 예전처럼 메모 없음)
     note: '부속 프로그램만 거절은 참가 거절이 아님 — 재연락 말은 메모로',
     test: (s) => APPLIED.test(s) && (!(REFUSE.test(s) || HARD.test(s)) || sideOnlyRefusal(s)) },
-  { key: 'refuse',  say: '거절·참가 의사 없음·불참',                 result: 'negative', test: (s) => REFUSE.test(s) && !sideNoPlanOnly(s) },
+  { key: 'refuse',  say: '거절·참가 의사 없음·불참',                 result: 'negative', test: isRefusal },
   /* 메모 글 속 «긍정» — 엑셀 «긍정» 칸(EXCEL_RESULT_COLS)과 같이 관심 상(12-13 오너 답). 거절 줄 뒤라 거절이 섞이면 부정 */
   { key: 'yes',     say: '«긍정»(엑셀 «긍정» 칸과 같이 봄)',           result: 'positive', test: (s) => /긍정/.test(s) },
   /* high — 오너 표의 «엑셀 관심 상 → 관심 중»(12-12). 예전 가져오기 짐작이 «관심 상»(positive)으로 읽던 말까지 같이 본다
