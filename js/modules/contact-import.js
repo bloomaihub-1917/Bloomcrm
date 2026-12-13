@@ -25,7 +25,7 @@ import { trackAction } from '../core/audit-log.js';
 import { normalizeCompanyKey } from '../domain/org-names.js';
 import { REACTIONS, renderRoundNav } from './contact-tab.js';
 import { roundById, membersOf, coList, coOf, fullContacts } from '../domain/rounds.js';
-import { judgeTm, EXCEL_RESULT_COLS, REFUSE, TM_RULES } from '../domain/tm-rules.js';   // TM 결과 규칙표(정본) — 화면·AI 제안과 같은 판단
+import { judgeTm, EXCEL_RESULT_COLS, REFUSE, freshAttempts } from '../domain/tm-rules.js';   // TM 결과 규칙표(정본) — 화면·AI 제안과 같은 판단
 
 /* ── 머리글 알아보기 ── 띄어쓰기·줄바꿈을 지우고 견준다 */
 const norm = (v) => String(v ?? '').replace(/\s+/g, '').trim();
@@ -68,12 +68,6 @@ function guessReaction(t){
 }
 /* 규칙표가 결과와 같이 남기라는 메모(«없는 번호» → «번호 확인 필요»)를 기록 메모 끝에 붙인다 */
 const ruleMemo = (text, note) => { const m = judgeTm(text).memo; return m && !String(note || '').includes(m) ? [note, m].filter(Boolean).join(' · ') : note; };
-
-/* 같은 기록 판정 키 — 시각·채널·원래 메모. 결과와 규칙 메모(«· 번호 확인 필요»)는 빼고 본다:
-   규칙표가 생기기 전(04cac57 전)에 넣은 파일을 다시 가져와 결과·메모가 달라져도 기록이 한 번 더 들어가지 않게.
-   이미 넣은 기록은 바꾸지 않는다(예전 결과 그대로 남는다) */
-const RULE_MEMO_TAIL = new RegExp(`(\\s*·\\s*(${TM_RULES.filter(r => r.memo).map(r => r.memo).join('|')}))+$`);
-const sameAttemptKey = (x) => `${x.at}|${x.channel || 'TM'}|${String(x.note || '').replace(RULE_MEMO_TAIL, '').trim()}`;
 
 /* ── 날짜 읽기 ── Date · 엑셀 일련번호 · «2025-09-25» · «9/25» · «1015»(10월 15일) */
 const pad = (n) => String(n).padStart(2, '0');
@@ -369,13 +363,9 @@ export async function commitRoundImport(){
       if(goalHit && !m.goal_at) p.goal_at = lastDay;
       if(Object.keys(p).length) patches.push([m, p]);
     }
-    // 같은 기록은 한 번만 — 이미 있는 것과 이번 파일 안의 겹침 둘 다(sameAttemptKey: 결과·규칙 메모는 빼고 본다)
-    const seen = new Set(CONTACT_ATTEMPTS.filter(x => x.member_id === m.id).map(sameAttemptKey));
+    // 같은 기록은 한 번만 — 이미 있는 것과 이번 파일 안의 겹침 둘 다(domain/tm-rules.js freshAttempts — 메모 있으면 결과·규칙 메모 빼고, 메모 없으면 결과까지 견줌)
     const people = fullContacts(coOf(g.orgId));
-    g.attempts.forEach(x => {
-      const k = sameAttemptKey(x);
-      if(seen.has(k)) return;
-      seen.add(k);
+    freshAttempts(CONTACT_ATTEMPTS.filter(x => x.member_id === m.id), g.attempts).forEach(x => {
       const pn = x.person.replace(/\s+/g, '');
       const p = pn && people.find(c => [c.nameKo, c.nameEn].some(n => String(n || '').replace(/\s+/g, '') === pn));
       attempts.push({ id: `CA-${Date.now()}_${seq++}`, round_id: r.id, member_id: m.id, org_id: g.orgId,

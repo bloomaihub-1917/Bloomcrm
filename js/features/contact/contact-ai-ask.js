@@ -281,79 +281,99 @@ export async function aiAskApply(mid){
   a.step = 'applying';
   const go = document.getElementById('ct-ai-go-' + mid);
   if(go){ go.disabled = true; go.textContent = '반영하는 중…'; }
-  const un = (v) => unmask(v, a.map);
-  const pick = (kind) => a.res.proposals.find((p, i) => p.kind === kind && a.on.has(i));
-  const saved = [], filled = [], skipped = [];
-  const L = (k) => (k === 'reaction' ? `${ctx.ch} 결과` : KIND_LABEL[k]);
+  /* 저장이 중간에 멈추면(오류) 카드로 돌아가 알린다 — 이미 저장한 줄은 체크를 꺼서 다시 «반영»해도 두 번 들어가지 않게.
+     오류는 삼키지 않는다(finally — 그대로 위로 올라가 콘솔에 남는다) */
+  const doneIdx = new Set();
+  const mark = (...ps) => ps.filter(Boolean).forEach(p => doneIdx.add(a.res.proposals.indexOf(p)));
+  let finished = false;
+  try {
+    const un = (v) => unmask(v, a.map);
+    const pick = (kind) => a.res.proposals.find((p, i) => p.kind === kind && a.on.has(i));
+    const saved = [], filled = [], skipped = [];
+    const L = (k) => (k === 'reaction' ? `${ctx.ch} 결과` : KIND_LABEL[k]);
 
-  // 받을 사람
-  const pp = pick('pick_person');
-  const pPerson = pp && ctx.people[+pp.ref.slice(1) - 1];
-  if(pPerson){ window.pickContactPerson?.(mid, String(pPerson.id)); saved.push(L('pick_person')); }
-  // 메모 — 메모 칸을 바꾼다(결과를 기록하면 같이 저장). 규칙표 메모(«번호 확인 필요»)는 결과와 함께 붙인다
-  const pr = pick('reaction');
-  const rule = pr && ctx.ch === 'TM' ? judgeTm(a.raw) : null;
-  let memo = pick('memo') ? un(pick('memo').value) : null;
-  if(rule?.memo && rule.reaction === pr.value){ const base = memo ?? (document.getElementById('ca-memo-' + mid)?.value ?? ctx.memo ?? ''); if(!base.includes(rule.memo)) memo = [base.trim(), rule.memo].filter(Boolean).join(' · '); }
-  if(memo !== null){
-    window.contactMemo?.(mid, memo);
-    const el = document.getElementById('ca-memo-' + mid);
-    if(el) el.value = memo;
-    if(!pr) filled.push(`${L('memo')}(결과 단추를 누르면 같이 기록돼요)`);
-  }
-  // 결과 + 다음 연락
-  const pn = pick('next_at');
-  if(pr && pr.value){
-    const R = ctx.REACTIONS[pr.value];
-    await window.recordContact?.(mid, pr.value, pn ? pn.value : undefined);
-    /* 관심 중처럼 다음 연락일을 고르는 결과에 날짜 제안이 없으면 recordContact가 날짜 칩부터 띄운다 — 칩을 골라야 기록된다 */
-    if(!pn && R?.pickNext && !R.close) filled.push(`${L('reaction')} ${R.label} — 카드의 날짜 칩에서 다음 연락일을 고르면 기록돼요`);
-    else saved.push(`${L('reaction')} ${R?.label || pr.value}${pn ? ` · 다음 연락 ${pn.value}` : ''}${memo !== null ? ' · 메모' : ''}`);
-  } else if(pn){ window.setContactNext?.(mid, pn.value); saved.push(`${L('next_at')} ${pn.value}`); }
-  // 관심도
-  const pi = pick('interest');
-  if(pi){ await window.setMemberInterest?.(mid, pi.value); saved.push(`${L('interest')} ${pi.value}`); }
-  // 다음 단계 — 기존 단추와 같은 함수(확인창 그대로)
-  const ps = pick('next_step');
-  let deal = ctx.deal;
-  if(ps){
-    if(ps.value === 'deal' && !deal){ await window.toggleContactDeal?.(mid); deal = !!ctxOf(mid)?.deal; if(deal) saved.push(NEXT_STEP_LABEL.deal); }
-    else if(ps.value === 'exh_register' || ps.value === 'goal'){ await window.toggleContactGoal?.(mid); if(ctxOf(mid)?.goalDone) saved.push(NEXT_STEP_LABEL[ps.value]); }
-    else if(ps.value === 'dnc'){ await window.moveToDnc?.([mid]); saved.push(NEXT_STEP_LABEL.dnc); }
-  }
-  // 상담 메모 — «상담 중»일 때만, 상담 메모 저장(saveContactDeal) 한 길
-  const dealRows = DEAL_KINDS.map(k => pick(k)).filter(Boolean);
-  if(dealRows.length){
-    if(deal){
-      dealRows.forEach(p => window.contactDealInput?.(mid, p.kind, un(p.value)));
+    // 받을 사람
+    const pp = pick('pick_person');
+    const pPerson = pp && ctx.people[+pp.ref.slice(1) - 1];
+    if(pPerson){ window.pickContactPerson?.(mid, String(pPerson.id)); saved.push(L('pick_person')); mark(pp); }
+    // 메모 — 메모 칸을 바꾼다(결과를 기록하면 같이 저장). 규칙표 메모(«번호 확인 필요»)는 결과와 함께 붙인다
+    const pr = pick('reaction');
+    const rule = pr && ctx.ch === 'TM' ? judgeTm(a.raw) : null;
+    let memo = pick('memo') ? un(pick('memo').value) : null;
+    if(rule?.memo && rule.reaction === pr.value){ const base = memo ?? (document.getElementById('ca-memo-' + mid)?.value ?? ctx.memo ?? ''); if(!base.includes(rule.memo)) memo = [base.trim(), rule.memo].filter(Boolean).join(' · '); }
+    if(memo !== null){
+      window.contactMemo?.(mid, memo);
+      const el = document.getElementById('ca-memo-' + mid);
+      if(el) el.value = memo;
+      if(!pr) filled.push(`${L('memo')}(결과 단추를 누르면 같이 기록돼요)`);
+      mark(pick('memo'));
+    }
+    // 결과 + 다음 연락
+    const pn = pick('next_at');
+    if(pr && pr.value){
+      const R = ctx.REACTIONS[pr.value];
+      await window.recordContact?.(mid, pr.value, pn ? pn.value : undefined);
+      /* 관심 중처럼 다음 연락일을 고르는 결과에 날짜 제안이 없으면 recordContact가 날짜 칩부터 띄운다 — 칩을 골라야 기록된다 */
+      if(!pn && R?.pickNext && !R.close) filled.push(`${L('reaction')} ${R.label} — 카드의 날짜 칩에서 다음 연락일을 고르면 기록돼요`);
+      else saved.push(`${L('reaction')} ${R?.label || pr.value}${pn ? ` · 다음 연락 ${pn.value}` : ''}${memo !== null ? ' · 메모' : ''}`);
+      mark(pr, pn);
+    } else if(pn){ window.setContactNext?.(mid, pn.value); saved.push(`${L('next_at')} ${pn.value}`); mark(pn); }
+    // 관심도
+    const pi = pick('interest');
+    if(pi){ await window.setMemberInterest?.(mid, pi.value); saved.push(`${L('interest')} ${pi.value}`); mark(pi); }
+    // 다음 단계 — 기존 단추와 같은 함수(확인창 그대로)
+    const ps = pick('next_step');
+    let deal = ctx.deal;
+    if(ps){
+      if(ps.value === 'deal' && !deal){ await window.toggleContactDeal?.(mid); deal = !!ctxOf(mid)?.deal; if(deal) saved.push(NEXT_STEP_LABEL.deal); }
+      else if(ps.value === 'exh_register' || ps.value === 'goal'){ await window.toggleContactGoal?.(mid); if(ctxOf(mid)?.goalDone) saved.push(NEXT_STEP_LABEL[ps.value]); }
+      else if(ps.value === 'dnc'){ await window.moveToDnc?.([mid]); saved.push(NEXT_STEP_LABEL.dnc); }
+      mark(ps);
+    }
+    // 상담 메모 — «상담 중»일 때만, 상담 메모 저장(saveContactDeal) 한 길
+    const dealRows = DEAL_KINDS.map(k => pick(k)).filter(Boolean);
+    if(dealRows.length){
+      if(deal){
+        dealRows.forEach(p => window.contactDealInput?.(mid, p.kind, un(p.value)));
+        rerender();
+        await window.saveContactDeal?.(mid);
+        saved.push(dealRows.map(p => L(p.kind)).join('·'));
+        mark(...dealRows);
+      } else skipped.push(`${dealRows.map(p => L(p.kind)).join('·')} — «상담 중»이 아니에요`);
+    }
+    // 폼 채우기 — 저장은 사람이(«저장»·«추가»)
+    const editRows = EDIT_KINDS.map(k => pick(k)).filter(Boolean);
+    if(editRows.length){
+      fill[mid] = { ...(fill[mid] || {}), edit: Object.fromEntries(editRows.map(p => [p.kind, un(p.value)])) };
+      if(!ctxOf(mid)?.editOpen) window.toggleContactEdit?.(mid);
+      filled.push(`${editRows.map(p => L(p.kind)).join('·')}(«저장»)`);
+    }
+    const np = pick('new_person');
+    if(np){
+      const x = np.person;
+      fill[mid] = { ...(fill[mid] || {}), person: { name: un(x.name), title: un(x.title), dept: un(x.dept), phone1: un(x.phone), email: un(x.email) } };
+      const k = ctx.people.length || !(ctx.co?.phone || ctx.co?.email) ? 'new' : 'rep';
+      if(ctxOf(mid)?.personForm !== k) window.openPersonForm?.(mid, k);
+      else rerender();
+      filled.push(`${L('new_person')}(«${k === 'rep' ? '담당자로 바꾸기' : '추가'}»)`);
+    }
+    const all = [...saved, ...filled];
+    if(all.length) trackAction('log', '컨택 AI 제안 반영', memberName(ctx.m),
+      `<b>${escapeHtml(memberName(ctx.m))}</b> · ${escapeHtml(ctx.r?.name || '')} — AI 제안 반영: ${escapeHtml([...a.on].map(i => L(a.res.proposals[i].kind)).join(' · '))}`,
+      { kind: 'round_member', id: mid });
+    // 친 글·가림표 대응표는 여기서 지운다 — 남는 것은 반영 결과 한 줄뿐
+    ask[mid] = { step: 'done', done: { saved, filled, skipped } };
+    finished = true;
+    rerender();
+  } finally {
+    if(!finished && ask[mid] === a){
+      a.step = 'card';
+      a.on = new Set([...a.on].filter(i => !doneIdx.has(i)));
+      a.error = `반영하다 멈췄어요${doneIdx.size ? ' — 저장된 줄은 체크를 껐어요' : ''}. 남은 줄을 확인하고 다시 «반영»을 눌러 주세요`;
       rerender();
-      await window.saveContactDeal?.(mid);
-      saved.push(dealRows.map(p => L(p.kind)).join('·'));
-    } else skipped.push(`${dealRows.map(p => L(p.kind)).join('·')} — «상담 중»이 아니에요`);
+      window.alert?.('AI 제안을 반영하다 멈췄어요. 카드에서 남은 줄을 확인해 주세요.');
+    }
   }
-  // 폼 채우기 — 저장은 사람이(«저장»·«추가»)
-  const editRows = EDIT_KINDS.map(k => pick(k)).filter(Boolean);
-  if(editRows.length){
-    fill[mid] = { ...(fill[mid] || {}), edit: Object.fromEntries(editRows.map(p => [p.kind, un(p.value)])) };
-    if(!ctxOf(mid)?.editOpen) window.toggleContactEdit?.(mid);
-    filled.push(`${editRows.map(p => L(p.kind)).join('·')}(«저장»)`);
-  }
-  const np = pick('new_person');
-  if(np){
-    const x = np.person;
-    fill[mid] = { ...(fill[mid] || {}), person: { name: un(x.name), title: un(x.title), dept: un(x.dept), phone1: un(x.phone), email: un(x.email) } };
-    const k = ctx.people.length || !(ctx.co?.phone || ctx.co?.email) ? 'new' : 'rep';
-    if(ctxOf(mid)?.personForm !== k) window.openPersonForm?.(mid, k);
-    else rerender();
-    filled.push(`${L('new_person')}(«${k === 'rep' ? '담당자로 바꾸기' : '추가'}»)`);
-  }
-  const all = [...saved, ...filled];
-  if(all.length) trackAction('log', '컨택 AI 제안 반영', memberName(ctx.m),
-    `<b>${escapeHtml(memberName(ctx.m))}</b> · ${escapeHtml(ctx.r?.name || '')} — AI 제안 반영: ${escapeHtml([...a.on].map(i => L(a.res.proposals[i].kind)).join(' · '))}`,
-    { kind: 'round_member', id: mid });
-  // 친 글·가림표 대응표는 여기서 지운다 — 남는 것은 반영 결과 한 줄뿐
-  ask[mid] = { step: 'done', done: { saved, filled, skipped } };
-  rerender();
 }
 
 Object.assign(window, { aiAskOpen, aiAskClose, aiAskInput, aiAskPreview, aiAskBack, aiAskSend, aiAskCheck, aiAskApply, applyTmRule });

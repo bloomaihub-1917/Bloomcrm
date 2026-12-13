@@ -19,11 +19,18 @@
 const MIXED = /(다시|재)\s*(한\s*번)?\s*(검토|요청|연락)|등록은\s*해|관람/;
 /* «참가 안»은 «참가 안내»와 갈라 «참가 안 함·안 해·안 할»만 본다(예전 짐작은 «참가 안내»도 거절로 읽었다) */
 export const REFUSE = /거절|불참|불가능|(참여|참가)\s*(불가|x|안\s*(함|해|하|할|한))|(참가|참여)?\s*의사\s*(가\s*)?(없|x)|관심\s*(x|없)|안\s*하겠|원치\s*않/i;
-/* «어렵다»는 참가·참여·출전·출품 곁에서만(«지금 통화 어려울 것 같다»는 참가 어려움이 아니다) — 사이에 «은/는 좀» 정도만 */
-const HARD = /(참가|참여|출전|출품)[^.,\n]{0,8}?(어렵|어려울|어려워|힘들)/;
+/* «어렵다·힘들다»는 참가·참여·출전·출품 곁에서만(«지금 통화 어려울 것 같다»는 참가 어려움이 아니다) — 사이에 «가·는 좀» 정도만.
+   낱말은 어렵·어려(움·워·울)·힘들·힘듦 */
+const HARD = /(참가|참여|출전|출품)[^.,\n]{0,8}?(어렵|어려|힘들|힘듦)/;
 const SETEC = /세[텍택]|setec/i;
-/* «안 온다·안 가·못 와·안 나간다»(+«오지 않는다») 꼴만 — «않»만 보면 «예산이 확정되지 않았다»까지 걸렸다 */
-const NOT_COME = /(?<![가-힣])(안|못)\s*(오|온|올|와|가|간|갈|나가|나간|나갈|나와|나오|나올)|(오|가|나가|나오)지\s*(않|못)/;
+/* «안 온다·못 와요·안 나간다·가지 않는다» 꼴만. 동사 뒤를 끝말(온다·와요·갈 거…)이나 낱말 끝으로 막는다 —
+   «안 와서»(문자가 안 와서)·«안 가본»·«안 가능»·«안 오프라인»·«안 올해»는 세텍에 안 온다는 말이 아니다.
+   «않»만 보면 «예산이 확정되지 않았다»까지 걸렸다(12-13 리뷰) */
+const END = '(?=$|[\\s.,!?~)])';
+const PLAN = '\\s*(?:거|것|예정|계획)';
+const COME_VERB = `(?:온다|온대|오겠|옵니다|와요|와${END}|올${PLAN}|간다|간대|가겠|갑니다|가요|가${END}|갈${PLAN}`
+  + `|나간다|나간대|나가겠|나갑니다|나가요|나갈${PLAN}|나온다|나오겠|나와요|나올${PLAN})`;
+const NOT_COME = new RegExp(`(?<![가-힣])(?:안|못)\\s*${COME_VERB}|(?<![가-힣])(?:오|가|나가|나오)지\\s*(?:않|못)`);
 
 /* result '' = 판단 안 됨(결과 비움 + why). memo = 결과와 같이 남길 메모 */
 export const TM_RULES = [
@@ -73,3 +80,21 @@ export const EXCEL_RESULT_COLS = [
   ['negative', /부정/,     'negative'],
   ['noanswer', /부재|오류/, 'noanswer'],
 ];
+
+/* ── 같은 기록 판정(엑셀 가져오기) ── 규칙표가 바뀐 뒤 같은 파일을 다시 가져와도 기록이 한 번 더 들어가지 않게.
+   - 원래 메모가 있으면: 시각·채널·원래 메모로 견준다 — 결과와 규칙 메모(«· 번호 확인 필요»)는 뺀다
+     (규칙표 전에 «없는 번호 → 번호 오류»로 넣은 기록을 «부재중 + 번호 확인 필요»로 다시 가져와도 같은 기록)
+   - 메모가 비었으면: 결과까지 넣어 견준다 — 같은 날 TM 칸 두 개(부재중 → 관심 중)의 마지막 결과가 버려지지 않고,
+     시트가 고쳐져 같은 날 결과가 바뀌면 새 결과가 들어간다
+   이미 넣은 기록은 고치지 않는다. modules/contact-import.js가 부른다 */
+const RULE_MEMO_TAIL = new RegExp(`(\\s*·\\s*(${TM_RULES.filter(r => r.memo).map(r => r.memo).join('|')}))+$`);
+export function sameAttemptKey(x){
+  const note = String(x.note || '').replace(RULE_MEMO_TAIL, '').trim();
+  const head = `${x.at}|${x.channel || 'TM'}`;
+  return note ? `${head}|${note}` : `${head}||${x.reaction || ''}`;
+}
+/* 이미 있는 기록(existing)에 없는 것만 — 이번에 넣는 것끼리의 겹침도 뺀다 */
+export function freshAttempts(existing, incoming){
+  const seen = new Set((existing || []).map(sameAttemptKey));
+  return (incoming || []).filter(x => { const k = sameAttemptKey(x); if(seen.has(k)) return false; seen.add(k); return true; });
+}
