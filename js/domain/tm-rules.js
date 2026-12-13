@@ -53,14 +53,26 @@ function clauseBefore(s, i){
   for(const m of s.slice(0, i).matchAll(CLAUSE_CUT)) from = m.index + m[0].length;
   return s.slice(from, i);
 }
+/* 신청 말은 거절 말에 걸린 구간을 뺀 글에서 본다 — «상담회 참가 예정 없음»의 «참가 예정»은 신청이 아니다(12-13 B 재리뷰 🟡).
+   여기서는 «신청은·등록은 했음»처럼 조사가 붙은 말도 신청으로 본다(«상담회 참가 예정 없음, 신청은 했음») */
+const APPLIED_NEAR = /(신청|등록)\s*(은|는|도)\s*(했|함|완)/;
+const withoutRefusals = (s) => s.replace(new RegExp(REFUSE.source, 'gi'), ' ').replace(new RegExp(HARD.source, 'g'), ' ');
 /* 신청·참가 예정이 있고, 거절 말이 모두 부속 프로그램 마디에만 걸렸다 → 참가 거절이 아니다(applied 줄이 관심 상으로 받는다) */
 export function sideOnlyRefusal(s){
-  if(!APPLIED.test(s)) return false;
+  const rest = withoutRefusals(s);
+  if(!APPLIED.test(rest) && !APPLIED_NEAR.test(rest)) return false;
   const hits = refuseHits(s);
   return hits.length > 0 && hits.every(m => SIDE_PROGRAM.test(clauseBefore(s, m.index)));
 }
-/* 참가 거절 — 거절·불참·참가 어려움 말이 있고, «신청 + 부속 프로그램만 거절»이 아닌 것 */
-const refusesEvent = (s) => (REFUSE.test(s) || HARD.test(s)) && !sideOnlyRefusal(s);
+/* «참가·참여 예정 없음» 꼴(9210eb9에서 거절 말에 더함)이 부속 프로그램 마디에만 걸리고 다른 거절 말이 없다 —
+   «세미나 참가 예정 없음»은 부속 프로그램을 안 한다는 말일 뿐 참가 거절이 아니다. 신청 말도 없으면 판단 안 됨(비움) */
+const NO_PLAN = /(참여|참가)\s*(예정|계획)\s*(이\s*|은\s*|도\s*)?(없|x|아님|아니)/i;
+function sideNoPlanOnly(s){
+  const hits = refuseHits(s);
+  return hits.length > 0 && hits.every(m => NO_PLAN.test(m[0]) && SIDE_PROGRAM.test(clauseBefore(s, m.index)));
+}
+/* 참가 거절 — 거절·불참·참가 어려움 말이 있고, «신청 + 부속 프로그램만 거절»·«부속 프로그램 예정 없음»만이 아닌 것 */
+const refusesEvent = (s) => (REFUSE.test(s) || HARD.test(s)) && !sideOnlyRefusal(s) && !sideNoPlanOnly(s);
 /* «안 온다·못 와요·안 나간다·가지 않는다» 꼴만. 동사 뒤를 끝말(온다·와요·갈 거…)이나 낱말 끝으로 막는다 —
    «안 와서»(문자가 안 와서)·«안 가본»·«안 가능»·«안 오프라인»·«안 올해»는 세텍에 안 온다는 말이 아니다.
    «않»만 보면 «예산이 확정되지 않았다»까지 걸렸다(12-13 리뷰).
@@ -94,7 +106,7 @@ export const TM_RULES = [
     memo: (s) => (sideOnlyRefusal(s) ? recontactMemo(s) : ''),   // 메모 제안은 부속 프로그램 거절이 섞인 말에만(그냥 «신청했음»은 예전처럼 메모 없음)
     note: '부속 프로그램만 거절은 참가 거절이 아님 — 재연락 말은 메모로',
     test: (s) => APPLIED.test(s) && (!(REFUSE.test(s) || HARD.test(s)) || sideOnlyRefusal(s)) },
-  { key: 'refuse',  say: '거절·참가 의사 없음·불참',                 result: 'negative', test: (s) => REFUSE.test(s) },
+  { key: 'refuse',  say: '거절·참가 의사 없음·불참',                 result: 'negative', test: (s) => REFUSE.test(s) && !sideNoPlanOnly(s) },
   /* 메모 글 속 «긍정» — 엑셀 «긍정» 칸(EXCEL_RESULT_COLS)과 같이 관심 상(12-13 오너 답). 거절 줄 뒤라 거절이 섞이면 부정 */
   { key: 'yes',     say: '«긍정»(엑셀 «긍정» 칸과 같이 봄)',           result: 'positive', test: (s) => /긍정/.test(s) },
   /* high — 오너 표의 «엑셀 관심 상 → 관심 중»(12-12). 예전 가져오기 짐작이 «관심 상»(positive)으로 읽던 말까지 같이 본다
