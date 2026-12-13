@@ -1,5 +1,6 @@
 /* 컨택 «AI에게 묻기»·TM 결과 규칙표 — 리뷰에서 고친 것이 되돌아가지 않게(335, 2026-12-13). node --test backend-node/test/contact-ai-ask.test.js
    - 규칙표(js/domain/tm-rules.js judgeTm): 참가 어려움·세텍 안 옴 범위, 지난 예문표 전부
+   - 오너 규칙(12-13 «거절은 참여 안 하겠다는 거고»): 거절·불참 + 재연락 말 → 부정 + 메모 제안, 거절 말 없는 «다음 주에 다시»는 부정 아님
    - 엑셀 가져오기 짐작(js/modules/contact-import.js guessReaction — 브라우저 모듈이라 함수 본문만 떼어 돌린다)
    - 같은 기록 판정(tm-rules.js freshAttempts): 같은 날 TM 칸 두 개, 시트가 고쳐진 재가져오기, 규칙 메모만 달라진 재가져오기
    - 화면 가리기(js/domain/ai-mask.js): «님» 붙은 이름·직함은 남기기·지난 예문 10개
@@ -55,7 +56,7 @@ const RULE_CASES = [
   ['대표님께 확인하겠다', '', ''],
   ['거절', 'negative', 'refuse'],
   ['참가 의사 없음', 'negative', 'refuse'],
-  ['이번엔 불참, 내년에 다시 연락', '', 'mixed'],
+  ['이번엔 불참, 내년에 다시 연락', 'negative', 'mixed'],   // 예전 비움(판단 안 됨) → 12-13 오너 규칙으로 부정 + 메모
   ['운전 중', 'noanswer', 'driving'],
   ['회의 중', 'noanswer', 'meeting'],
   ['없는 번호', 'noanswer', 'nonum'],
@@ -78,7 +79,40 @@ test('규칙표 judgeTm — 예문마다 결과와 맞은 규칙', async () => {
     assert.strictEqual(j.rule, rule, `«${t}» 규칙 ${j.rule || '없음'} (기대 ${rule || '없음'})`);
   }
   assert.strictEqual(judgeTm('없는 번호').memo, '번호 확인 필요');
-  assert.ok(judgeTm('이번엔 불참, 내년에 다시 연락').why, '판단 안 됨에는 이유가 붙는다');
+  assert.ok(judgeTm('통화했음 좋았음').why, '판단 안 됨에는 이유가 붙는다');
+});
+
+/* ── 1-2) 오너 규칙 12-13 «거절은 참여 안 하겠다는 거고» — 거절·불참이 섞이면 재연락 말이 있어도 부정, 재연락 말은 메모로 ──
+   [말, 결과, 제안 메모] */
+const RECONTACT_CASES = [
+  ['이번엔 불참, 내년에 다시 연락', 'negative', '내년에 다시 연락'],
+  ['불참이지만 내년에 다시 연락', 'negative', '내년에 다시 연락'],
+  ['관심 없음. 다음에 연락 주세요', 'negative', '다음에 연락 주세요'],
+  ['거절 — 다음에 연락 주세요', 'negative', '다음에 연락 주세요'],
+  ['참가는 어렵고 내년에 다시 연락 달라고 함', 'negative', '내년에 다시 연락 달라고 함'],
+  ['참가 어려움, 하반기에 재요청', 'negative', '하반기에 재요청'],
+  ['불참. 관람은 함', 'negative', '관람은 함'],
+  // 거절·불참 말이 없으면 부정이 아니다(지금처럼 비움 — 엑셀은 예전 짐작)
+  ['지금 바빠서 다음 주에 다시', '', ''],
+  ['다음에 연락 주세요', '', ''],
+];
+test('오너 규칙 — 거절·불참 + 재연락은 부정 + 메모 제안, 거절 말 없는 «다음 주에 다시»는 부정 아님', async () => {
+  const { judgeTm, tmRulesForAi, sameAttemptKey } = await esm('js/domain/tm-rules.js');
+  for (const [t, want, memo] of RECONTACT_CASES) {
+    const j = judgeTm(t);
+    assert.strictEqual(j.reaction, want, `«${t}» → ${L[j.reaction]} (기대 ${L[want]}, 규칙 ${j.rule || '없음'})`);
+    assert.strictEqual(j.memo, memo, `«${t}» 메모 «${j.memo}» (기대 «${memo}»)`);
+    if (want) assert.strictEqual(j.why, '', `«${t}» 결과가 있으면 판단 안 됨 이유는 없다`);
+    assert.ok(!memo || t.includes(memo), '제안 메모는 원래 글의 한 토막 그대로');
+  }
+  // AI로 보내는 표 — 메모는 글자만(함수 아님), 재연락 줄은 부정 + 설명
+  const ai = tmRulesForAi();
+  assert.ok(ai.every((r) => typeof r.memo === 'string'), 'tmRulesForAi 메모는 글자');
+  const mixed = ai.find((r) => /재연락/.test(r.say));
+  assert.ok(mixed && mixed.result === 'negative' && /메모/.test(mixed.note), JSON.stringify(mixed));
+  assert.ok(!ai.some((r) => r.result === ''), '규칙표에 «판단 안 됨» 줄이 남지 않는다(맞는 줄이 없을 때만 비움)');
+  // 같은 기록 키 — 규칙 메모(번호 확인 필요) 떼기는 그대로
+  assert.strictEqual(sameAttemptKey({ at: 'd', note: '없는 번호 · 번호 확인 필요' }), 'd|TM|없는 번호');
 });
 
 /* ── 2) 엑셀 가져오기 짐작 — 규칙표 → 폴백(부재·반송·규칙표 REFUSE·기본 관심 중) ── */
@@ -89,7 +123,8 @@ const IMPORT_CASES = [
   ['대표님께 확인하겠다', 'hold'],
   ['세텍에서 하는 건 알겠고 예산이 확정되지 않았다', 'hold'],
   ['세텍 안내 문자가 안 와서', 'hold'],
-  ['이번엔 불참, 내년에 다시 연락', 'negative'],      // 섞임 — 오너 답 대기(contact-import.js의 REFUSE 한 줄)
+  ['이번엔 불참, 내년에 다시 연락', 'negative'],      // 규칙표가 바로 부정(12-13 오너 규칙) — 예전엔 폴백 REFUSE 한 줄이 부정
+  ['지금 바빠서 다음 주에 다시', 'hold'],              // 거절 말 없음 — 부정 아님(예전 짐작 그대로)
   ['참가 어려움', 'negative'],
   ['부재', 'noanswer'],
   ['반송됨', 'bounce'],
@@ -109,6 +144,19 @@ test('엑셀 가져오기 guessReaction — 따로 노는 긍정·거절 짐작 
   // 폴백에 규칙표와 따로 노는 거절·긍정 정규식이 다시 생기지 않게
   assert.ok(!/return 'positive'/.test(fn[0]), 'guessReaction 폴백이 관심 상(positive)을 내면 안 된다');
   assert.strictEqual((fn[0].match(/return 'negative'/g) || []).length, 1, '부정은 규칙표 REFUSE 한 줄에서만');
+});
+test('엑셀 가져오기 ruleMemo — 재연락 말은 원래 메모에 이미 있으니 메모를 그대로 둔다', async () => {
+  const { judgeTm } = await esm('js/domain/tm-rules.js');
+  const src = fs.readFileSync(path.join(ROOT, 'js/modules/contact-import.js'), 'utf8');
+  const fn = src.match(/const ruleMemo = [^\n]*/);
+  assert.ok(fn, 'contact-import.js에서 ruleMemo를 찾지 못함');
+  // eslint-disable-next-line no-new-func
+  const ruleMemo = new Function('judgeTm', `${fn[0]}\nreturn ruleMemo;`)(judgeTm);
+  for (const t of ['이번엔 불참, 내년에 다시 연락', '관심 없음. 다음에 연락 주세요', '불참. 관람은 함']) {
+    assert.strictEqual(ruleMemo(t, t), t, `«${t}» 메모가 바뀜`);
+    assert.strictEqual(ruleMemo(t, `부스> ${t}`), `부스> ${t}`);
+  }
+  assert.strictEqual(ruleMemo('없는 번호', '없는 번호'), '없는 번호 · 번호 확인 필요', '«번호 확인 필요»는 그대로 붙는다');
 });
 
 /* ── 3) 같은 기록 판정 ── */
@@ -234,6 +282,9 @@ test('서버 /contact-advice — 프롬프트에 «님»·직함 붙은 이름·
     const sent = prompts.at(-1).split('통화한 내용:\n')[1] || '';
     for (const v of ['김철수', '박민수', '이영희', '01012345678', 'fake@x.kr']) assert.ok(!sent.includes(v), `서버 프롬프트에 «${v}»: ${sent}`);
     for (const v of ['대표님께', '고객님', '과장님']) assert.ok(sent.includes(v), `직함·이름 아닌 말을 가림 «${v}»: ${sent}`);
+    // 오너 규칙(12-13) — 프롬프트가 «거절·불참 + 재연락 → 부정, 재연락 말은 메모»를 말한다
+    const head = prompts.at(-1).split('통화한 내용:')[0];
+    assert.ok(/재연락 말이 섞여도 negative/.test(head) && /memo 줄에 그대로/.test(head), '프롬프트에 오너 규칙 문구가 없음');
     // 메일 같은 글·너무 긴 글은 거절
     assert.strictEqual((await call('보낸 사람: a\n받는 사람: b\n제목: c')).code, 400);
     assert.strictEqual((await call('가'.repeat(900))).code, 400);

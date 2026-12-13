@@ -11,12 +11,27 @@
    이미 끝난 db/oneoff 일회성 스크립트(sh-tm-1211.js 등)는 그때 규칙 그대로 두고 고치지 않는다.
 
    순서가 판단이다 — 위에서부터 처음 맞는 줄 하나. 오너 스크립트(sh-tm-1211.js judgeOwner)와 같은 순서:
-   세텍 안 옴 → 섞임(판단 안 됨) → 참가 어려움 → 없는 번호 → 운전·회의 중 → 보류 → 메일 확인·검토 → 신청·등록 했음 → 거절 → 엑셀 «관심 상»
+   세텍 안 옴 → 거절 + 재연락(부정 + 메모) → 참가 어려움 → 없는 번호 → 운전·회의 중 → 보류 → 메일 확인·검토 → 신청·등록 했음 → 거절 → 엑셀 «관심 상»
    «없는 번호»는 12-13 오너 답으로 «번호 오류»가 아니라 «부재중 + 메모 번호 확인 필요»다(12-11 일회성 반영 때와 다름).
 ══════════════════════════════════════════════════════════════ */
 
-/* 거절과 재요청·관람이 같이 나오면 사람이 판단한다 */
-const MIXED = /(다시|재)\s*(한\s*번)?\s*(검토|요청|연락)|등록은\s*해|관람/;
+/* 거절과 같이 나오는 재연락·재요청·관람 말. 12-13 오너 답 «거절은 참여 안 하겠다는 거고» — 거절·불참이 섞이면 결과는 부정,
+   이 말은 메모로 남긴다(예전엔 «판단 안 됨»으로 결과를 비웠다). «다음에 연락 주세요»처럼 «다시» 없는 재연락도 본다 */
+const MIXED = /(다시|재)\s*(한\s*번)?\s*(검토|요청|연락)|(내년|다음|나중|추후)\s*(에는|에|엔)?\s*(꼭\s*|또\s*)?연락|등록은\s*해|관람/;
+/* 재연락 말이 «불참이지만 내년에 다시 연락»처럼 거절과 한 마디에 붙어 있으면 그 앞의 때 말부터 자른다 */
+const WHEN_BEFORE = /(내년|다음\s*(해|번|기회|행사|달|주)?|나중|추후|하반기|상반기|연말|연초|\d+\s*월)\s*(에는|에|엔)?\s*$/;
+/* 메모로 남길 재연락 말 — 쉼표·마침표로 나눈 마디 중 재연락 말이 든 마디(거절 말이 없는 마디 먼저). 원래 글의 한 토막 그대로 */
+function recontactMemo(s){
+  const segs = String(s || '').split(/[.,·/\n;]+/).map(x => x.trim()).filter(Boolean);
+  const hit = segs.filter(x => MIXED.test(x));
+  const clean = hit.find(x => !REFUSE.test(x) && !HARD.test(x));
+  if(clean) return clean.slice(0, 40);
+  const seg = hit[0];
+  if(!seg) return '';
+  const i = seg.search(MIXED);
+  const w = seg.slice(0, i).match(WHEN_BEFORE);
+  return seg.slice(w ? i - w[0].length : i).trim().slice(0, 40);
+}
 /* «참가 안»은 «참가 안내»와 갈라 «참가 안 함·안 해·안 할»만 본다(예전 짐작은 «참가 안내»도 거절로 읽었다) */
 export const REFUSE = /거절|불참|불가능|(참여|참가)\s*(불가|x|안\s*(함|해|하|할|한))|(참가|참여)?\s*의사\s*(가\s*)?(없|x)|관심\s*(x|없)|안\s*하겠|원치\s*않/i;
 /* «어렵다·힘들다»는 참가·참여·출전·출품 곁에서만(«지금 통화 어려울 것 같다»는 참가 어려움이 아니다) — 사이에 «가·는 좀» 정도만.
@@ -34,10 +49,11 @@ const COME_VERB = `(?:온다|온대|오겠|옵니다|와요|와${END}|올${PLAN}
   + `|나간다|나간대|나가겠|나갑니다|나가요|나갈${PLAN}|나감${END}|나온다|나오겠|나와요|나올${PLAN}|나옴${END})`;
 const NOT_COME = new RegExp(`(?<![가-힣])(?:안|못)\\s*${COME_VERB}|(?<![가-힣])(?:오|가|나가|나오)지\\s*(?:않|못)`);
 
-/* result '' = 판단 안 됨(결과 비움 + why). memo = 결과와 같이 남길 메모 */
+/* result '' = 판단 안 됨(결과 비움 + why). memo = 결과와 같이 남길 메모(글자 하나, 또는 말에서 뽑는 함수 — 재연락 말) */
 export const TM_RULES = [
   { key: 'setec',   say: '«세텍(행사장)에 안 온다»',               result: 'negative', test: (s) => SETEC.test(s) && NOT_COME.test(s) },
-  { key: 'mixed',   say: '거절과 재요청·관람이 섞임',               result: '', why: '판단 안 됨 — 거절과 재요청(또는 관람)이 섞였어요. 직접 골라 주세요',
+  { key: 'mixed',   say: '거절·불참 + 재연락(«내년에 다시 연락»·«다음에 연락 주세요»)·관람', result: 'negative', memo: recontactMemo,
+    note: '거절이 섞이면 부정 — 재연락·관람 말은 메모로(예: «내년에 다시 연락»)',
     test: (s) => (REFUSE.test(s) || HARD.test(s)) && MIXED.test(s) },
   { key: 'hard',    say: '참가 어려움',                            result: 'negative', test: (s) => HARD.test(s) },
   { key: 'nonum',   say: '«없는 번호»',                            result: 'noanswer', memo: '번호 확인 필요',
@@ -65,11 +81,12 @@ export function judgeTm(text){
   if(!s.trim()) return { reaction: '', memo: '', rule: '', say: '', why: '' };
   const r = TM_RULES.find(x => x.test(s));
   if(!r) return { reaction: '', memo: '', rule: '', say: '', why: NO_RULE_WHY };
-  return { reaction: r.result, memo: r.memo || '', rule: r.key, say: r.say, why: r.result ? '' : r.why };
+  const memo = typeof r.memo === 'function' ? r.memo(s) : (r.memo || '');
+  return { reaction: r.result, memo, rule: r.key, say: r.say, why: r.result ? '' : r.why };
 }
 
-/* AI 프롬프트에 보낼 표 — 정규식은 빼고 «말 → 결과 key(+메모)»만 */
-export const tmRulesForAi = () => TM_RULES.map(r => ({ say: r.say, result: r.result, memo: r.memo || '', note: r.note || r.why || '' }));
+/* AI 프롬프트에 보낼 표 — 정규식은 빼고 «말 → 결과 key(+메모)»만. 말에서 뽑는 메모(함수)는 note로 설명만 */
+export const tmRulesForAi = () => TM_RULES.map(r => ({ say: r.say, result: r.result, memo: typeof r.memo === 'string' ? r.memo : '', note: r.note || r.why || '' }));
 
 /* 엑셀 «결과» 칸 머리글 → 결과 key (차수 칸 모양, contact-import.js). 머리글은 띄어쓰기를 지운 글.
    «관심 상» 칸은 오너 규칙대로 관심 중. 나머지는 예전 가져오기 그대로(긍정 → 관심 상, 보류 → 관심 중 …) */
@@ -89,7 +106,7 @@ export const EXCEL_RESULT_COLS = [
    - 메모가 비었으면: 결과까지 넣어 견준다 — 같은 날 TM 칸 두 개(부재중 → 관심 중)의 마지막 결과가 버려지지 않고,
      시트가 고쳐져 같은 날 결과가 바뀌면 새 결과가 들어간다
    이미 넣은 기록은 고치지 않는다. modules/contact-import.js가 부른다 */
-const RULE_MEMO_TAIL = new RegExp(`(\\s*·\\s*(${TM_RULES.filter(r => r.memo).map(r => r.memo).join('|')}))+$`);
+const RULE_MEMO_TAIL = new RegExp(`(\\s*·\\s*(${TM_RULES.filter(r => typeof r.memo === 'string' && r.memo).map(r => r.memo).join('|')}))+$`);
 export function sameAttemptKey(x){
   const note = String(x.note || '').replace(RULE_MEMO_TAIL, '').trim();
   const head = `${x.at}|${x.channel || 'TM'}`;

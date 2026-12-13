@@ -809,7 +809,7 @@ router.post('/contact-pitch', async (req, res) => {
    - 서버도 한 번 더 가린다(scrubAsk — 구분자 없는 번호·+82·직함이나 «님» 붙은 이름). 메일 본문처럼 보이거나 너무 긴 글은 거절한다.
    - 글·답 내용은 남기지 않는다(로그·console에도 찍지 않는다). 지난 메모·기록·연락처 행은 받지 않는다 — 맥락은 코드·목록뿐.
    결과 고르는 기준은 TM 결과 규칙표(정본 js/domain/tm-rules.js) — 화면이 «말 → 결과» 표를 보내고 여기서 허용 결과만 남겨 넣는다
-   (backend-node는 따로 배포돼 js/를 읽지 못한다). 규칙으로 판단이 안 되면 결과를 비우고 이유를 말하게 한다.
+   (backend-node는 따로 배포돼 js/를 읽지 못한다). 거절·불참이 섞인 말은 재연락 말이 같이 있어도 부정(재연락 말은 메모 — 12-13 오너), 규칙표에 맞는 줄이 없을 때만 결과를 비우고 이유를 말하게 한다.
    body: { text, today, channel, reactions:[{key,label}], rules:[{say,result,memo,note}], state, interest, next_at, goal:'exh'|'goal'|'',
            goal_done, exh_registered, deal, dnc, closed, people:[{ref,title,picked}], masks:[가림표] }
    답: { ok, summary, caution, proposals:[{ kind, value, ref, reason, person:{name,title,dept,phone,email} }] } */
@@ -901,6 +901,8 @@ router.post('/contact-advice', async (req, res) => {
     '',
     '칸(kind)과 value:',
     `- reaction: 이번 연락 결과. value는 아래 결과 key 중 하나(${rKeys.join(', ')}). 결과는 아래 «결과 규칙표»로만 고릅니다.`,
+    '  거절·불참·참가 의사 없음이 들어간 말은 «내년에 다시 연락»·«다음에 연락 주세요» 같은 재연락 말이 섞여도 negative입니다(거절은 참여 안 하겠다는 뜻). 재연락 말은 memo 줄에 그대로 넣습니다.',
+    '  거절·불참 말이 없는 «지금 바빠서 다음 주에 다시» 같은 말은 negative가 아닙니다.',
     '  규칙표에 맞는 말이 없거나 «판단 안 됨» 줄에 걸리면 value=""로 두고 reason에 이유를 적습니다(결과 칸은 비움). 이 경우에도 reaction 줄은 꼭 하나 넣습니다.',
     '  규칙표 줄에 메모가 있으면(예: «번호 확인 필요») memo 줄에 그 말을 넣습니다.',
     '- next_at: 다음 연락일 YYYY-MM-DD(오늘 이후). «다음 주 수요일»처럼 말한 날만 오늘 기준으로 계산. 말이 없으면 빼세요.',
