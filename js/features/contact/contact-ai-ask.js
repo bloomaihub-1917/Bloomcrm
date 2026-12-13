@@ -15,7 +15,7 @@
 ══════════════════════════════════════════════════════════════ */
 import { escapeHtml, escAttr } from '../../utils.js';
 import { trackAction } from '../../core/audit-log.js';
-import { aiContactAdvice } from '../../api/ai.js';
+import { aiContactAdvice, aiStatus } from '../../api/ai.js';
 import { judgeTm, tmRulesForAi } from '../../domain/tm-rules.js';
 import { maskForAi, leftovers, unmask } from '../../domain/ai-mask.js';
 import { today, memberName, fullContacts, DEAL_FIELDS } from '../../domain/rounds.js';
@@ -28,6 +28,21 @@ let ctxOf = () => null;
    exh, goalExh, goalDone, deal, dnc, editOpen, personForm, memo } */
 export function setAiAskContext(fn){ ctxOf = fn; }
 const rerender = () => window.renderToday?.();
+
+/* AI 설정(설정 › AI 설정)에서 «컨택 통화 내용 → 반영 제안»이 꺼져 있거나 서버에 키가 없으면 «AI에게 묻기» 단추를 숨긴다.
+   /api/ai/status를 5분에 한 번만 묻는다. 묻는 중이거나 못 물었으면(오프라인) 단추는 보인다 — 보내면 서버가 같은 설정으로 막는다 */
+const status = { on: true, at: 0, asking: false };
+function checkAiOn(){
+  if(status.asking || Date.now() - status.at < 5 * 60 * 1000) return;
+  status.asking = true;
+  aiStatus().then(r => {
+    status.asking = false;
+    if(!r || r.offline || r.ok === false) return;
+    status.at = Date.now();
+    const on = r.enabled !== false && r.features?.['contact-advice'] !== false;
+    if(on !== status.on){ status.on = on; rerender(); }
+  });
+}
 
 /* ── 폼 채우기 — 탭의 editForm·personFormHtml이 읽는다. 저장·닫기에서 지운다 ── */
 export const aiFillOf = (mid, kind) => fill[mid]?.[kind] || null;
@@ -124,7 +139,7 @@ export function aiAskBack(mid){ const a = ask[mid]; if(a){ a.step = 'write'; a.e
 export async function aiAskSend(mid){
   const a = ask[mid], ctx = ctxOf(mid);
   if(!a || !ctx || a.step !== 'preview') return;   // 미리보기를 거친 글만 보낸다
-  if(a.left?.length){ a.error = '아직 번호·메일처럼 보이는 글이 남아 있어요 — «고치기»로 지우고 다시 보세요'; rerender(); return; }
+  if(a.left?.length){ a.error = '아직 번호·메일·«…님» 이름처럼 보이는 글이 남아 있어요 — «고치기»로 지우고 다시 보세요'; rerender(); return; }
   a.step = 'loading'; a.error = '';
   rerender();
   const m = ctx.m;
@@ -141,8 +156,11 @@ export async function aiAskSend(mid){
   if(!ask[mid]) return;   // 기다리는 사이 닫았다
   if(!j.ok){ a.step = 'preview'; a.error = j.error || 'AI 제안을 받지 못했어요'; rerender(); return; }
   a.res = j;
-  // 처음 체크 — 값이 있는 줄. 다음 단계 중 등록·목표·연락 안 함은 무거운 일이라 사람이 직접 체크한다
+  /* 처음 체크 — 값이 있는 줄. 꺼진 줄(rowOff)은 체크하지 않고 숫자에서도 뺀다.
+     다음 단계 중 등록·목표·연락 안 함은 무거운 일이라, 결과가 규칙표와 다르면(⚠) 사람이 보고 직접 체크한다 */
+  const local = ctx.ch === 'TM' ? judgeTm(a.raw) : null;
   a.on = new Set(j.proposals.map((p, i) => [p, i]).filter(([p]) => (p.value || p.ref || p.person?.name)
+    && !rowOff(p, j.proposals, ctx) && !ruleDiffers(p, local)
     && !(p.kind === 'next_step' && p.value !== 'deal')).map(([, i]) => i));
   a.step = 'card';
   rerender();
@@ -154,6 +172,14 @@ export function aiAskCheck(mid, i, on){
   const b = document.getElementById('ct-ai-go-' + mid);
   if(b){ b.textContent = `선택한 ${a.on.size}개 반영`; b.disabled = !a.on.size; }
 }
+
+/* 꺼진 줄 — 결과를 비운 줄, «상담 중»이 아닌데 상담 메모 칸(같은 제안에 «상담 중으로»가 있으면 켠다) */
+function rowOff(p, ps, ctx){
+  if(p.kind === 'reaction' && !p.value) return true;
+  return DEAL_KINDS.includes(p.kind) && !ctx.deal && !ps.some(q => q.kind === 'next_step' && q.value === 'deal');
+}
+/* AI 결과가 규칙표 판단과 다르다(⚠) — 규칙표에 맞는 줄이 있을 때만 견준다 */
+const ruleDiffers = (p, local) => p.kind === 'reaction' && !!local?.rule && local.reaction !== p.value;
 
 /* 지금 값 / 바꿀 값 — 화면에서는 가림표를 원래 값으로 되돌려 보인다(내 화면이라). 서버가 더 가린 [이름]·[번호]는 되돌릴 수 없다 */
 const dash = (v) => (String(v ?? '').trim() ? String(v) : '—');
@@ -176,6 +202,8 @@ const masked = (v) => escapeHtml(v).replace(/\[(담당자|새 이름|번호|메�
 export function aiAskHtml(mid){
   const a = ask[mid];
   const id = escAttr(mid);
+  checkAiOn();
+  if(!a && !status.on) return '';
   if(!a) return `<div class="ct-ai-open"><a href="javascript:void(0)" onclick="aiAskOpen('${id}')" title="통화한 내용을 적으면 결과·다음 연락·담당자 칸을 어떻게 바꿀지 제안해요 — 보내기 전에 이름·번호·메일을 가려 보여 줘요">✨ AI에게 묻기</a></div>`;
   const ctx = ctxOf(mid);
   if(!ctx) return '';
@@ -194,7 +222,7 @@ export function aiAskHtml(mid){
     return `<div class="ct-ai">${head('AI에 보낼 글', '보내기 전에 가렸어요 — 이 글만 보내요')}
       <div class="ct-ai-pv">${masked(a.masked)}</div>
       <div class="ct-ai-sub">${hit ? `가린 것: ${escapeHtml(hit)}` : '가린 것 없음'} · 가림표의 원래 값은 이 화면에만 있어요</div>
-      ${a.left?.length ? `<div class="ct-ai-err">⚠ 번호·메일처럼 보이는 글이 남았어요: ${a.left.map(escapeHtml).join(', ')} — «고치기»로 지워 주세요</div>` : ''}
+      ${a.left?.length ? `<div class="ct-ai-err">⚠ 번호·메일·«…님» 이름처럼 보이는 글이 남았어요: ${a.left.map(escapeHtml).join(', ')} — «고치기»로 지워 주세요</div>` : ''}
       <div class="ct-ai-warn">기업DB에 없는 이름이 직함 없이 나오면 가리지 못해요. 남은 이름이 있으면 «고치기»에서 지워 주세요.</div>
       ${err}
       <div class="ct-ai-f">${a.step === 'loading'
@@ -203,19 +231,20 @@ export function aiAskHtml(mid){
            <button type="button" class="btn bs" onclick="aiAskBack('${id}')">고치기</button>`}</div>
     </div>`;
   }
-  if(a.step === 'card'){
+  if(a.step === 'card' || a.step === 'applying'){
+    const busy = a.step === 'applying';
     const ps = a.res.proposals;
     const local = ctx.ch === 'TM' ? judgeTm(a.raw) : null;
     const rows = ps.map((p, i) => {
       const v = rowView(p, ctx, a);
       const empty = p.kind === 'reaction' && !p.value;
-      const off = empty || (DEAL_KINDS.includes(p.kind) && !ctx.deal && !ps.some(q => q.kind === 'next_step' && q.value === 'deal'));
+      const off = rowOff(p, ps, ctx);
       const ruleNote = p.kind === 'reaction' && local?.rule
-        ? (local.reaction === p.value ? `규칙표(${local.say})와 같아요${local.memo ? ` — 메모 «${local.memo}»도 붙여요` : ''}` : `⚠ 규칙표(${local.say})로는 «${local.reaction ? ctx.REACTIONS[local.reaction]?.label : '판단 안 됨'}»`)
+        ? (!ruleDiffers(p, local) ? `규칙표(${local.say})와 같아요${local.memo ? ` — 메모 «${local.memo}»도 붙여요` : ''}` : `⚠ 규칙표(${local.say})로는 «${local.reaction ? ctx.REACTIONS[local.reaction]?.label : '판단 안 됨'}»`)
         : '';
       const lbl = p.kind === 'reaction' ? `${ctx.ch} 결과` : KIND_LABEL[p.kind] || p.kind;
       return `<label class="ct-ai-row${off ? ' ct-ai-off' : ''}">
-        <input type="checkbox" ${a.on.has(i) && !off ? 'checked' : ''}${off ? ' disabled' : ''} onchange="aiAskCheck('${id}',${i},this.checked)">
+        <input type="checkbox" ${a.on.has(i) && !off ? 'checked' : ''}${off || busy ? ' disabled' : ''} onchange="aiAskCheck('${id}',${i},this.checked)">
         <b>${escapeHtml(lbl)}</b>
         <span class="ct-ai-v"><span class="ct-ai-cn">${empty ? '' : `<s>${escapeHtml(v.cur)}</s> → `}<span class="ct-ai-new${empty ? ' ct-ai-none' : ''}">${escapeHtml(v.next)}</span></span>
           ${p.reason ? `<span class="ct-ai-why">${escapeHtml(p.reason)}</span>` : ''}
@@ -229,8 +258,8 @@ export function aiAskHtml(mid){
       <div class="ct-ai-rows">${rows}</div>
       ${a.res.caution ? `<div class="ct-ai-warn">⚠ ${escapeHtml(unmask(a.res.caution, a.map))}</div>` : ''}
       ${err}
-      <div class="ct-ai-f"><button type="button" class="btn bs bp" id="ct-ai-go-${id}" onclick="aiAskApply('${id}')"${a.on.size ? '' : ' disabled'}>선택한 ${a.on.size}개 반영</button>
-        <button type="button" class="btn bs" onclick="aiAskClose('${id}')">닫기</button>
+      <div class="ct-ai-f"><button type="button" class="btn bs bp" id="ct-ai-go-${id}" onclick="aiAskApply('${id}')"${a.on.size && !busy ? '' : ' disabled'}>${busy ? '반영하는 중…' : `선택한 ${a.on.size}개 반영`}</button>
+        <button type="button" class="btn bs" onclick="aiAskClose('${id}')"${busy ? ' disabled' : ''}>닫기</button>
         <span class="ct-ai-sub">체크를 끄면 그 칸은 안 바뀌어요</span></div>
     </div>`;
   }
@@ -248,6 +277,10 @@ export function aiAskHtml(mid){
 export async function aiAskApply(mid){
   const a = ask[mid], ctx = ctxOf(mid);
   if(!a || a.step !== 'card' || !ctx) return;
+  /* 두 번 누르기 막기 — 반영하는 동안 단추·체크를 끈다(저장 함수가 카드를 다시 그려도 «반영하는 중…»으로 남는다) */
+  a.step = 'applying';
+  const go = document.getElementById('ct-ai-go-' + mid);
+  if(go){ go.disabled = true; go.textContent = '반영하는 중…'; }
   const un = (v) => unmask(v, a.map);
   const pick = (kind) => a.res.proposals.find((p, i) => p.kind === kind && a.on.has(i));
   const saved = [], filled = [], skipped = [];

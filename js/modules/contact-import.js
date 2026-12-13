@@ -25,7 +25,7 @@ import { trackAction } from '../core/audit-log.js';
 import { normalizeCompanyKey } from '../domain/org-names.js';
 import { REACTIONS, renderRoundNav } from './contact-tab.js';
 import { roundById, membersOf, coList, coOf, fullContacts } from '../domain/rounds.js';
-import { judgeTm, EXCEL_RESULT_COLS } from '../domain/tm-rules.js';   // TM 결과 규칙표(정본) — 화면·AI 제안과 같은 판단
+import { judgeTm, EXCEL_RESULT_COLS, REFUSE, TM_RULES } from '../domain/tm-rules.js';   // TM 결과 규칙표(정본) — 화면·AI 제안과 같은 판단
 
 /* ── 머리글 알아보기 ── 띄어쓰기·줄바꿈을 지우고 견준다 */
 const norm = (v) => String(v ?? '').replace(/\s+/g, '').trim();
@@ -54,21 +54,26 @@ const findCol = (H, key, after = -1) => {
 /* ── 반응 짐작 ── 먼저 TM 결과 규칙표(domain/tm-rules.js, 오너 규칙)를 본다 — 맞는 줄이 있으면 그 결과.
    규칙표가 «판단 안 됨»(거절과 재요청이 섞임)이거나 맞는 줄이 없으면 아래 예전 짐작으로 넣는다(기록에는 결과가 있어야 해서) —
    가져오기 전 미리보기에서 사람이 본다. «없는 번호»는 규칙표가 부재중 + 메모 «번호 확인 필요»로 잡는다(ruleMemo).
-   예전 짐작은 순서가 중요하다(«부재»가 «부정»보다 먼저) */
+   예전 짐작에는 규칙표에 없는 것만 남긴다(부재·반송, 거절은 규칙표의 같은 REFUSE) — 따로 노는 «긍정·거절» 짐작은 없다.
+   순서가 중요하다(«부재»가 «부정»보다 먼저) */
 function guessReaction(t){
   const s = String(t || '');
   const j = judgeTm(s);
   if(j.reaction) return j.reaction;
-  if(/부재|안\s*받|받지\s*않|수신음|통화\s*중|연결\s*(이\s*)?(안|x|불가|어려)|전화\s*x/i.test(s)) return 'noanswer';
+  if(/부재|안\s*받|받지\s*않|수신음|통화\s*중|(연결|통화)\s*(이\s*|가\s*)?(안|x|불가|어려|곤란)|전화\s*x/i.test(s)) return 'noanswer';
   if(/반송|틀린\s*(메일|이메일)|서버.*(거부|불가)|없는\s*(메일|이메일)/.test(s)) return 'bounce';
-  // 신청·등록을 했다는 말이 있으면 뒤에 «거절»이 섞여도 긍정이다(«주선신청 했음. 바이어 신청건 거절»)
-  if(/신청\s*(했|함|완)|등록\s*(했|함|완)|참여\s*예정|참가\s*예정/.test(s)) return 'positive';
-  if(/거절|불참|불가능|참여\s*(불가|x|안)|참가\s*(불가|안)|관심\s*(x|없)|안\s*하겠|원치\s*않/i.test(s)) return 'negative';
-  if(/완료|하겠다|긍정|진행\s*예정/.test(s)) return 'positive';
+  // 규칙표가 «판단 안 됨»(거절과 재요청이 섞임)인 글 — 기록엔 결과가 있어야 해서 지금은 부정(오너 답 대기, 바꿀 곳은 이 한 줄)
+  if(REFUSE.test(s)) return 'negative';
   return 'hold';
 }
 /* 규칙표가 결과와 같이 남기라는 메모(«없는 번호» → «번호 확인 필요»)를 기록 메모 끝에 붙인다 */
 const ruleMemo = (text, note) => { const m = judgeTm(text).memo; return m && !String(note || '').includes(m) ? [note, m].filter(Boolean).join(' · ') : note; };
+
+/* 같은 기록 판정 키 — 시각·채널·원래 메모. 결과와 규칙 메모(«· 번호 확인 필요»)는 빼고 본다:
+   규칙표가 생기기 전(04cac57 전)에 넣은 파일을 다시 가져와 결과·메모가 달라져도 기록이 한 번 더 들어가지 않게.
+   이미 넣은 기록은 바꾸지 않는다(예전 결과 그대로 남는다) */
+const RULE_MEMO_TAIL = new RegExp(`(\\s*·\\s*(${TM_RULES.filter(r => r.memo).map(r => r.memo).join('|')}))+$`);
+const sameAttemptKey = (x) => `${x.at}|${x.channel || 'TM'}|${String(x.note || '').replace(RULE_MEMO_TAIL, '').trim()}`;
 
 /* ── 날짜 읽기 ── Date · 엑셀 일련번호 · «2025-09-25» · «9/25» · «1015»(10월 15일) */
 const pad = (n) => String(n).padStart(2, '0');
@@ -364,11 +369,11 @@ export async function commitRoundImport(){
       if(goalHit && !m.goal_at) p.goal_at = lastDay;
       if(Object.keys(p).length) patches.push([m, p]);
     }
-    // 같은 기록은 한 번만 — 이미 있는 것과 이번 파일 안의 겹침 둘 다
-    const seen = new Set(CONTACT_ATTEMPTS.filter(x => x.member_id === m.id).map(x => `${x.at}|${x.reaction}|${x.note}`));
+    // 같은 기록은 한 번만 — 이미 있는 것과 이번 파일 안의 겹침 둘 다(sameAttemptKey: 결과·규칙 메모는 빼고 본다)
+    const seen = new Set(CONTACT_ATTEMPTS.filter(x => x.member_id === m.id).map(sameAttemptKey));
     const people = fullContacts(coOf(g.orgId));
     g.attempts.forEach(x => {
-      const k = `${x.at}|${x.reaction}|${x.note}`;
+      const k = sameAttemptKey(x);
       if(seen.has(k)) return;
       seen.add(k);
       const pn = x.person.replace(/\s+/g, '');
