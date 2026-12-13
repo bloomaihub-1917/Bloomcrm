@@ -123,6 +123,7 @@ let notTodayFil = false;           // 오늘 아직 아무도 연락 안 한 곳
 let missFil = false;               // 미연결이 정한 횟수 넘게 이어진 곳만
 let dealFil = false;               // «상담 중»인 곳만(상태와 상관없이)
 const dealDraft = {};              // 줄마다 치던 상담 메모 — { mid: { 칸: 값 } }. 저장하면 지운다(남아 있으면 팀원 기록 받기를 건너뛴다)
+const dealEdit = new Set();        // [고치기]로 상담 칸 4개를 연 줄 — 저장하거나 닫으면 뺀다
 const memoDraft = {};              // 줄마다 치던 메모 — 화면을 다시 그려도 남게
 let busy = 0;                      // 저장 중인 일 — 이 동안 받아 온 것은 덮어쓰지 않는다
 let lastSync = '';
@@ -177,7 +178,7 @@ export function setContactOwner(v){
 
 /* 15개 함수를 ../domain/rounds.js로 옮겼다 — 이 파일에서도 쓰고, 옛 경로로 가져가는 곳도 있어 다시 내보낸다 */
 import { roundById, membersOf, attemptsOf, newestFirst, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf, eventsOfPerson, repOf, mailListAoa, MAIL_LIST_COLS,
-  roundCategory, replaceSector, reclassifyChoices, isBuyerRound, DEAL, isDeal, DEAL_FIELDS } from '../domain/rounds.js';
+  roundCategory, replaceSector, reclassifyChoices, isBuyerRound, DEAL, isDeal, DEAL_FIELDS, hasDealNote } from '../domain/rounds.js';
 export { roundById, membersOf, attemptsOf, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf } from '../domain/rounds.js';
 
 /* ── 목표 = 전시 참가기업 등록 (contact_rounds.goal_exh) ──
@@ -1092,42 +1093,47 @@ function editForm(m){
   </div>`;
 }
 
-/* «💬 상담 메모» — «상담 중»인 줄에만 펼친다. 이 차수·이 기업 한 줄(round_members)이 참가 확정 전까지의 정본이다.
-   기존 칸(관심 분야·관심도·다음 연락일·담당)은 그 칸을 그대로 쓰고, 새 칸은 글 4개(DEAL_FIELDS).
+/* «💬 상담 메모» — «상담 중»인 줄에만 카드 아래에 붙는다. 이 차수·이 기업 한 줄(round_members)이 참가 확정 전까지의 정본이다.
+   카드에 이미 있는 것(분류·관심도·다음 연락일·담당)은 다시 보이지 않는다 — 상담 칸은 새 글 4개(DEAL_FIELDS)뿐(12-13 오너 «한 기업이 너무 길다»).
+   적힌 값이 있으면 한 줄 요약(값은 다 보이고 길면 줄을 바꾼다), [고치기]를 누를 때만 4칸 입력이 열린다.
+   아직 아무 값도 없으면(처음 «상담 중으로») 바로 입력이 열린다. 저장 안 한 글(dealDraft)이 있어도 입력은 열린 채로 둔다.
    저장은 patchMember(saveRoundMember) 한 길 — 바뀐 칸만 보낸다(팀원이 같은 줄을 고쳐도 안 덮게).
    참가 확정은 기존 «✓ 전시 참가기업으로 등록»(toggleContactGoal) 그대로 — 진행 탭은 이 값을 복사하지 않고 읽기만 한다 */
-const INT_FROM_ATT = { positive: '상', hold: '중', low: '하' };
+const DEAL_SHORT = { want_booth: '희망', budget: '예산', decider: '결정', next_todo: '다음' };
+const dealEditing = (m) => dealEdit.has(m.id) || Object.keys(dealDraft[m.id] || {}).length > 0 || !hasDealNote(m);
 function dealForm(r, m, atts, exh){
   const id = escAttr(m.id);
   const d = dealDraft[m.id] || {};
   const val = (k) => (d[k] !== undefined ? d[k] : (m[k] || ''));
-  const inp = (k, ph, extra = '') => `<input id="dl-${k}-${id}" value="${escapeHtml(val(k))}" placeholder="${escapeHtml(ph)}" oninput="contactDealInput('${id}','${k}',this.value)"${extra}>`;
-  const row = (label, ctl) => `<label class="ct-deal-r"><b>${label}</b>${ctl}</label>`;
-  const cat = roundCategory(r);
-  const eco = tagsOf(m).includes('특별관 후보');
-  const fromAtt = INT_FROM_ATT[interestOf(atts)] || '';
-  const iv = val('interest');
-  const f = Object.fromEntries(DEAL_FIELDS.map(([k, label, ph]) => [k, { label, ph }]));
   const canRegister = goalIsExh(r) && !exh && !m.goal_at;
+  const acts = `${canRegister ? `<button type="button" class="btn bs ct-deal-go" onclick="toggleContactGoal('${id}')" title="전시 진행관리에 «준비중»으로 들어가요">✓ 전시 참가기업으로 등록</button>` : ''}
+      ${exh ? '<span class="ct-ok" title="진행 탭 위에 이 상담 내용이 읽기로 보여요">✓ 참가기업 등록됨</span>' : ''}
+      <a href="javascript:void(0)" onclick="toggleContactDeal('${id}')" title="«상담 중» 표시만 빼요 — 적은 값은 남아 다시 켜면 보여요">상담 중 끄기</a>`;
+  if(!dealEditing(m)){
+    const vals = DEAL_FIELDS.map(([k]) => [k, String(m[k] || '').trim()]).filter(([, v]) => v);
+    return `<div class="ct-deal ct-deal-sum">
+      <span class="ct-deal-t">💬 ${DEAL}</span>
+      ${vals.map(([k, v]) => `<span class="ct-deal-i"><b>${DEAL_SHORT[k]}</b> ${escapeHtml(v)}</span>`).join('')}
+      <a href="javascript:void(0)" class="ct-deal-edit" onclick="editContactDeal('${id}')">고치기</a>
+      <span class="ct-deal-acts">${acts}</span>
+    </div>`;
+  }
+  const f = Object.fromEntries(DEAL_FIELDS.map(([k, label, ph]) => [k, { label, ph }]));
+  const inp = (k, extra = '') => `<input id="dl-${k}-${id}" value="${escapeHtml(val(k))}" placeholder="${escapeHtml(f[k].ph)}" oninput="contactDealInput('${id}','${k}',this.value)"${extra}>`;
+  const row = (k, extra) => `<label class="ct-deal-r"><b>${f[k].label}</b>${inp(k, extra)}</label>`;
   return `<div class="ct-deal">
-    <div class="ct-deal-h">💬 상담 메모
-      ${Object.keys(d).length ? '<span class="ct-deal-dirty">저장 안 한 글 있음</span>' : ''}</div>
+    <div class="ct-deal-h">💬 ${DEAL}
+      ${Object.keys(d).length ? '<span class="ct-deal-dirty">저장 안 한 글 있음</span>' : ''}
+      <span class="ct-deal-acts">
+        <button type="button" class="btn bs bp" onclick="saveContactDeal('${id}')">저장</button>
+        ${hasDealNote(m) ? `<a href="javascript:void(0)" class="ct-deal-close" onclick="closeContactDeal('${id}')">닫기</a>` : ''}
+        ${acts}
+      </span></div>
     <div class="ct-deal-g">
-      <div class="ct-deal-r"><b>관심 분야</b><span class="ct-deal-v" title="분류 칩(🏷)·«⋯ › 담당·표시·주의사항 고치기»에서 바꿔요">🏷 ${escapeHtml(cat || '분류 없음')}${eco ? ' · 🌱 특별관 후보' : ''}</span></div>
-      ${row('관심도', `<select id="dl-interest-${id}" onchange="contactDealInput('${id}','interest',this.value)">
-          <option value=""${iv ? '' : ' selected'}>기록 따라${fromAtt ? ` (${fromAtt})` : ''}</option>
-          ${['상', '중', '하'].map(g => `<option value="${g}"${iv === g ? ' selected' : ''}>${g}</option>`).join('')}</select>`)}
-      ${row(f.want_booth.label, inp('want_booth', f.want_booth.ph, ' title="희망만 적어요 — 확정 부스 타입·수량은 참가 확정 뒤 전시 진행 탭에서 정해요"'))}
-      ${row(f.budget.label, inp('budget', f.budget.ph))}
-      ${row(f.decider.label, inp('decider', f.decider.ph))}
-      ${row(f.next_todo.label, `<span class="ct-deal-two">${inp('next_todo', f.next_todo.ph)}<input type="date" id="dl-next_at-${id}" value="${escapeHtml(val('next_at'))}" onchange="contactDealInput('${id}','next_at',this.value)" title="다음 연락일 — 카드 아래 «다음 연락»과 같아요"></span>`)}
-      ${row('담당', inp('assignee', '이름', ' list="ct-owners"'))}
-    </div>
-    <div class="ct-deal-f">
-      <button type="button" class="btn bs bp" onclick="saveContactDeal('${id}')">저장</button>
-      ${canRegister ? `<button type="button" class="btn bs ct-deal-go" onclick="toggleContactGoal('${id}')" title="전시 진행관리에 «준비중»으로 들어가요">✓ 전시 참가기업으로 등록</button>` : ''}
-      ${exh ? '<span class="ct-ok">전시 참가기업으로 등록됨 — 진행 탭 위에 이 상담 내용이 읽기로 보여요</span>' : ''}
-      <a href="javascript:void(0)" onclick="toggleContactDeal('${id}')" title="«상담 중» 표시만 빼요 — 적은 값은 남아 다시 켜면 보여요">상담 중 끄기</a>
+      ${row('want_booth', ' title="희망만 적어요 — 확정 부스 타입·수량은 참가 확정 뒤 전시 진행 탭에서 정해요"')}
+      ${row('budget')}
+      ${row('decider')}
+      ${row('next_todo')}
     </div>
   </div>`;
 }
@@ -1333,6 +1339,18 @@ export async function toggleContactDeal(mid){
 export function contactDealInput(mid, k, v){
   (dealDraft[mid] = dealDraft[mid] || {})[k] = v;
 }
+/* 요약 줄 [고치기] — 상담 칸 4개를 연다. [닫기] — 저장 안 한 글이 있으면 묻고 버린 뒤 요약으로 */
+export function editContactDeal(mid){
+  dealEdit.add(mid);
+  renderToday();
+  document.getElementById(`dl-want_booth-${mid}`)?.focus();
+}
+export function closeContactDeal(mid){
+  if(dealDraft[mid] && Object.keys(dealDraft[mid]).length && !confirm('저장하지 않은 상담 메모가 있어요. 저장하지 않고 닫을까요?')) return;
+  delete dealDraft[mid];
+  dealEdit.delete(mid);
+  renderToday();
+}
 /* 저장 안 한 상담 메모 정리 — 남아 있으면 typing()이 참으로 남아 팀원 기록 받기(syncContactNow)가 멈춘다(12-13 리뷰).
    · 화면에서 상담 메모 칸이 사라진 줄(다른 차수·행사 전체로 감, 거르기로 빠짐, 옮김·뺌·연락 안 함)은 그릴 때마다 지운다(pruneDealDrafts)
    · 끝내기·연락 안 함으로 옮기기는 그 자리에서 지운다
@@ -1340,6 +1358,7 @@ export function contactDealInput(mid, k, v){
 let droppedDeal = null;
 function pruneDealDrafts(){
   Object.keys(dealDraft).forEach(mid => { if(!document.getElementById(`dl-want_booth-${mid}`)) delete dealDraft[mid]; });
+  [...dealEdit].forEach(mid => { if(!document.getElementById(`dl-want_booth-${mid}`)) dealEdit.delete(mid); });
 }
 function dropOtherDealDrafts(keepMid){
   const gone = Object.keys(dealDraft).filter(mid => mid !== keepMid && Object.keys(dealDraft[mid]).length);
@@ -1377,8 +1396,10 @@ export async function saveContactDeal(mid){
     return;
   }
   delete dealDraft[mid];
-  if(!Object.keys(patch).length){ renderToday(); contactToast(`<b>${escapeHtml(memberName(m))}</b> — 바뀐 상담 메모가 없어요`); return; }
+  if(!Object.keys(patch).length){ dealEdit.delete(mid); renderToday(); contactToast(`<b>${escapeHtml(memberName(m))}</b> — 바뀐 상담 메모가 없어요`); return; }
+  dealEdit.delete(mid);   // 저장되면 요약 줄로 — patchMember가 다시 그릴 때 닫혀 있게 먼저 뺀다
   if(!(await patchMember(m, patch))){
+    dealEdit.add(mid);
     dealDraft[mid] = vals;   // 저장 못 하면 치던 값을 카드에 남긴다
     renderToday();
     return;
@@ -2447,7 +2468,7 @@ Object.assign(window, {
   openContactCat, filterContactCat, reclassifyContactCommit, undoContactReclassify,
   fillMode, fillPickSec, openSendToRound, openAssign, assignCommit, setContactOwner, sendRoundInfo, sendCommit, setContactNotToday, openMoveMember, moveMemberCommit,
   moveToDnc, restoreFromDnc, setContactInt,
-  toggleContactDeal, contactDealInput, saveContactDeal, setContactDealFil, restoreDealDraft,
+  toggleContactDeal, contactDealInput, saveContactDeal, setContactDealFil, restoreDealDraft, editContactDeal, closeContactDeal,
   pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setEvAllView, toggleNavClosed, exportRoundList, exportEvAllCoXlsx, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactEdit, askContactPitch, closeContactPitch,
   pickContactPerson, pickContactChannel, recordContact, undoContactAttempt, setContactNext,
   toggleContactGoal, closeContactMember, reopenContactMember, saveContactMemberEdit, removeContactMember,
