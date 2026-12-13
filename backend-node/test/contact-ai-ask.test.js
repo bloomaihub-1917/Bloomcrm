@@ -38,6 +38,19 @@ const RULE_CASES = [
   ['세텍까지는 못 와요', 'negative', 'setec'],
   ['세텍 행사엔 안 나간다', 'negative', 'setec'],
   ['세텍엔 가지 않는다', 'negative', 'setec'],
+  // 재리뷰2 — 명사형 끝(옴·감·나옴·나감)과 «오네요·오고·갈래요»는 다시 부정
+  ['세텍 안 옴', 'negative', 'setec'],
+  ['세텍 안옴', 'negative', 'setec'],
+  ['세텍 안 감', 'negative', 'setec'],
+  ['세텍 안 나옴', 'negative', 'setec'],
+  ['세텍 안 나감', 'negative', 'setec'],
+  ['세텍 안 오네요', 'negative', 'setec'],
+  ['세텍엔 안 오고', 'negative', 'setec'],
+  ['세텍엔 안 오고 온라인으로만 본다고 함', 'negative', 'setec'],
+  ['세텍엔 안 갈래요', 'negative', 'setec'],
+  // 명사형·«오고»를 더해도 계속 비움 — 뒤가 낱말로 이어지면 «세텍 안(안쪽)»이다
+  ['세텍 안 오고가는 동선 확인', '', ''],
+  ['세텍 안 감독실 위치 문의', '', ''],
   // 지난 예문표(report-build2.md)
   ['대표님께 확인하겠다', '', ''],
   ['거절', 'negative', 'refuse'],
