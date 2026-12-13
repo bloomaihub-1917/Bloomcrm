@@ -73,6 +73,17 @@ const RULE_CASES = [
   ['내년에도 참여 예정', 'positive', 'applied'],
   // 12-13 오너 «거절은 참여 안 하겠다는 것» — 신청 + 부속 프로그램(바이어·상담회·부스 추가 …)만 거절은 관심 상(지난 예문표 report-build6의 신청+거절 줄 전부)
   ['신청 했음 + 바이어 건 거절', 'positive', 'applied'],
+  // 12-13 B 리뷰 🔴 — 참가 자체를 거절·불참하면 신청·예정 낱말이 있어도 부정(«참가 예정 없음»은 예전 관심 상)
+  ['참가 예정 없음', 'negative', 'refuse'],
+  ['참가 예정이 없음', 'negative', 'refuse'],
+  ['참여 예정 x', 'negative', 'refuse'],
+  ['신청했으나 불참', 'negative', 'refuse'],
+  ['참가 예정이었는데 불참하기로 함', 'negative', 'refuse'],
+  ['참여 예정 의사 없음', 'negative', 'refuse'],
+  ['참가 신청 완료 불참', 'negative', 'refuse'],
+  ['등록 완료, 근데 세텍 안 옴', 'negative', 'setec'],
+  // 부속 프로그램만 거절은 그대로 관심 상
+  ['상담회 참가 예정 없음, 신청은 했음', 'positive', 'applied'],
   ['참가 신청했는데 바이어 상담은 거절', 'positive', 'applied'],
   ['참가 예정인데 상담회는 불참', 'positive', 'applied'],
   ['참가 신청 완료했으나 부스 추가는 어렵다', 'positive', 'applied'],
@@ -122,6 +133,16 @@ const RECONTACT_CASES = [
   ['참가 예정. 상담회는 불참, 다음에 연락 주세요', 'positive', '다음에 연락 주세요'],
   // 참가 자체의 거절은 신청이 있어도 부정 + 메모
   ['신청했지만 불참, 내년에 다시 연락', 'negative', '내년에 다시 연락'],
+  // 12-13 B 리뷰 — 참가 거절 예문 + 재연락 → 부정 + 메모
+  ['참가 예정 없음, 내년에 다시 연락', 'negative', '내년에 다시 연락'],
+  ['신청했으나 불참. 내년에 다시 연락', 'negative', '내년에 다시 연락'],
+  ['참가 예정이었는데 불참하기로 함, 다음에 연락 주세요', 'negative', '다음에 연락 주세요'],
+  ['참여 예정 의사 없음 — 내년에 다시 연락', 'negative', '내년에 다시 연락'],
+  ['참가 신청 완료 불참, 하반기에 재요청', 'negative', '하반기에 재요청'],
+  ['등록 완료, 근데 세텍 안 옴. 내년에 다시 연락', 'negative', '내년에 다시 연락'],
+  ['세텍 안 옴', 'negative', ''],                                     // 재연락 말 없으면 메모 없음(예전 그대로)
+  // 부속 프로그램만 거절 + 재연락 → 관심 상 + 메모(spec-build7 그대로)
+  ['참가 예정인데 상담회는 불참, 내년에 다시 연락', 'positive', '내년에 다시 연락'],
 ];
 test('오너 규칙 — 거절·불참 + 재연락은 부정 + 메모 제안, 거절 말 없는 «다음 주에 다시»는 부정 아님', async () => {
   const { judgeTm, tmRulesForAi, sameAttemptKey } = await esm('js/domain/tm-rules.js');
@@ -328,6 +349,46 @@ test('서버 /contact-advice — 프롬프트에 «님»·직함 붙은 이름·
     // 메일 같은 글·너무 긴 글은 거절
     assert.strictEqual((await call('보낸 사람: a\n받는 사람: b\n제목: c')).code, 400);
     assert.strictEqual((await call('가'.repeat(900))).code, 400);
+  } finally {
+    Module._load = orig;
+    if (key === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = key;
+  }
+});
+
+/* ── 6) 서버 날짜 거르기 — AI가 낸 next_at·hold_until은 오늘~1년 안만 남긴다(12-13 B 리뷰) ── */
+test('서버 /contact-advice — 지난 날·1년 넘는 날·날짜 아닌 값의 next_at·hold_until은 버린다', async () => {
+  let answer = null;
+  class APIError extends Error {}
+  class FakeAnthropic { constructor() { this.beta = { messages: { create: async () => ({ model: 'mock', usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: 'end_turn',
+    content: [{ type: 'text', text: JSON.stringify(answer) }] }) } }; } }
+  Object.assign(FakeAnthropic, { APIError, APIConnectionTimeoutError: class extends APIError {}, RateLimitError: class extends APIError {}, AuthenticationError: class extends APIError {} });
+  const routes = {};
+  const fakeExpress = { Router: () => { const r = {}; ['get', 'post', 'put', 'delete', 'use'].forEach((m) => { r[m] = (p, ...h) => { routes[`${m} ${p}`] = h[h.length - 1]; }; }); return r; } };
+  const fakePool = { query: async (sql) => (/COUNT\(\*\)/.test(sql) ? { rows: [{ n: 0 }] } : { rows: [] }) };
+  const orig = Module._load;
+  Module._load = function (req, parent) {
+    if (req === 'express') return fakeExpress;
+    if (req === '@anthropic-ai/sdk') return FakeAnthropic;
+    if (req === '../db/pool' && parent && /routes[\\/]ai\.js$/.test(parent.filename)) return fakePool;
+    return orig.apply(this, arguments);
+  };
+  const key = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = 'test-key';
+  try {
+    delete require.cache[require.resolve('../routes/ai.js')];
+    require('../routes/ai.js');
+    const handler = routes['post /contact-advice'];
+    const none = { name: '', title: '', dept: '', phone: '', email: '' };
+    const ask = (kind, value) => new Promise((resolve) => {
+      answer = { summary: '', caution: '', proposals: [{ kind: 'reaction', value: 'hold', ref: '', reason: '', person: none }, { kind, value, ref: '', reason: '', person: none }] };
+      const res = { statusCode: 200, status(c) { this.statusCode = c; return this; }, json(b) { resolve(b); } };
+      handler({ body: { text: '다음 주에 다시', today: '2026-12-13', channel: 'TM', reactions: [{ key: 'hold', label: '관심 중' }], rules: [], state: 'todo', people: [], masks: [] }, user: {} }, res);
+    });
+    const kept = async (kind, value) => (await ask(kind, value)).proposals.some((p) => p.kind === kind);
+    for (const kind of ['next_at', 'hold_until']) {
+      for (const v of ['2026-12-12', '2025-12-13', '2027-12-14', '2030-01-01', '12/20', '다음 주', '']) assert.strictEqual(await kept(kind, v), false, `${kind} «${v}»를 남김`);
+      for (const v of ['2026-12-13', '2026-12-20', '2027-12-13']) assert.strictEqual(await kept(kind, v), true, `${kind} «${v}»를 버림`);
+    }
   } finally {
     Module._load = orig;
     if (key === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = key;

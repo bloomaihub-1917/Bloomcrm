@@ -33,8 +33,9 @@ function recontactMemo(s){
   const w = seg.slice(0, i).match(WHEN_BEFORE);
   return seg.slice(w ? i - w[0].length : i).trim().slice(0, 40);
 }
-/* «참가 안»은 «참가 안내»와 갈라 «참가 안 함·안 해·안 할»만 본다(예전 짐작은 «참가 안내»도 거절로 읽었다) */
-export const REFUSE = /거절|불참|불가능|(참여|참가)\s*(불가|x|안\s*(함|해|하|할|한))|(참가|참여)?\s*의사\s*(가\s*)?(없|x)|관심\s*(x|없)|안\s*하겠|원치\s*않/i;
+/* «참가 안»은 «참가 안내»와 갈라 «참가 안 함·안 해·안 할»만 본다(예전 짐작은 «참가 안내»도 거절로 읽었다).
+   «참가·참여 예정(계획) 없음·x·아님»도 거절 — «참가 예정» 낱말이 있어도 applied(관심 상)로 가지 않게(12-13 B 리뷰 🔴) */
+export const REFUSE = /거절|불참|불가능|(참여|참가)\s*(불가|x|안\s*(함|해|하|할|한))|(참여|참가)\s*(예정|계획)\s*(이\s*|은\s*|도\s*)?(없|x|아님|아니)|(참가|참여)?\s*의사\s*(가\s*)?(없|x)|관심\s*(x|없)|안\s*하겠|원치\s*않/i;
 /* «어렵다·힘들다»는 참가·참여·출전·출품 곁에서만(«지금 통화 어려울 것 같다»는 참가 어려움이 아니다) — 사이에 «가·는 좀» 정도만.
    낱말은 어렵·어려(움·워·울)·힘들·힘듦 */
 const HARD = /(참가|참여|출전|출품)[^.,\n]{0,8}?(어렵|어려|힘들|힘듦)/;
@@ -73,7 +74,8 @@ const NOT_COME = new RegExp(`(?<![가-힣])(?:안|못)\\s*${COME_VERB}|(?<![가-
 
 /* result '' = 판단 안 됨(결과 비움 + why). memo = 결과와 같이 남길 메모(글자 하나, 또는 말에서 뽑는 함수 — 재연락 말) */
 export const TM_RULES = [
-  { key: 'setec',   say: '«세텍(행사장)에 안 온다»',               result: 'negative', test: (s) => SETEC.test(s) && NOT_COME.test(s) },
+  /* 세텍 안 옴에 재연락 말이 붙으면 메모 제안(«등록 완료, 근데 세텍 안 옴. 내년에 다시 연락» — 12-13 B 리뷰). 재연락 말이 없으면 메모 없음(예전 그대로) */
+  { key: 'setec',   say: '«세텍(행사장)에 안 온다»',               result: 'negative', memo: recontactMemo, test: (s) => SETEC.test(s) && NOT_COME.test(s) },
   { key: 'mixed',   say: '거절·불참 + 재연락(«내년에 다시 연락»·«다음에 연락 주세요»)·관람', result: 'negative', memo: recontactMemo,
     note: '거절이 섞이면 부정 — 재연락·관람 말은 메모로(예: «내년에 다시 연락»)',
     test: (s) => refusesEvent(s) && MIXED.test(s) },

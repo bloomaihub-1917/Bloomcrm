@@ -309,7 +309,14 @@ export async function aiAskApply(mid){
       mark(pick('memo'));
     }
     // 결과 + 다음 연락
-    const pn = pick('next_at');
+    let pn = pick('next_at');
+    /* 지난 날·틀린 형식은 넣지 않는다 — 넘기면 카드 검사(rejectNextAt)가 막는데, 그때 결과 기록까지 같이 멈추고 반영 결과엔 «저장»으로 남았다(12-13 B 리뷰).
+       날짜만 빼고 결과는 날짜 없이 기록(다음 연락일을 고르는 결과면 날짜 칩부터) */
+    if(pn && !(/^\d{4}-\d{2}-\d{2}$/.test(pn.value) && pn.value >= today())){
+      skipped.push(`${L('next_at')} ${pn.value} — 오늘(${today()}) 이전이거나 날짜가 아니에요`);
+      mark(pn);
+      pn = null;
+    }
     if(pr && pr.value){
       const R = ctx.REACTIONS[pr.value];
       await window.recordContact?.(mid, pr.value, pn ? pn.value : undefined);
