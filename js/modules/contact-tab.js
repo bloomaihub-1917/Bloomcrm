@@ -707,7 +707,7 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
           </span>
         </div>`}
         <div class="ct-foot">
-          ${m.closed_at || goal ? '' : `<span>다음 연락 <input type="date" value="${escapeHtml(m.next_at || '')}" onchange="setContactNext('${escAttr(m.id)}',this.value)"></span>`}
+          ${m.closed_at || goal ? '' : `<span>다음 연락 <input type="date" min="${today()}" value="${escapeHtml(m.next_at || '')}" onchange="setContactNext('${escAttr(m.id)}',this.value)"></span>`}
           ${exh ? `<span class="ct-ok" title="취소하려면 전시 화면에서 참가기업을 지우거나 취소로 바꿔요">전시 참가기업으로 등록돼 있어요</span>` : ''}
           ${m.goal_at ? `<span class="ct-ok">목표 달성함</span>` : m.closed_at ? `<span>끝냄 — 다시 열려면 «⋯»</span>` : ''}
           ${moreMenu(r, m, { ch, goal, exh, dnc, neg, atts, people, co })}
@@ -1167,11 +1167,7 @@ export async function recordContact(mid, reaction, nextAt){
     return;
   }
   /* «날짜…» 칸은 손으로 지난 날을 칠 수 있다(min은 고르기만 막는다) — 오늘 이전은 받지 않는다(12-02 리뷰) */
-  if(nextAt && (!/^\d{4}-\d{2}-\d{2}$/.test(nextAt) || nextAt < today())){
-    renderToday();
-    contactToast(`다음 연락일은 오늘(${escapeHtml(today())})부터 고를 수 있어요 — ${escapeHtml(nextAt)}은(는) 저장하지 않았어요`);
-    return;
-  }
+  if(nextAt && rejectNextAt(nextAt)) return;
   delete pendingReact[mid];
   const ch = pickedChannel[mid] || r.channel || 'TM';
   const people = peopleOf(m);
@@ -1238,9 +1234,18 @@ export async function undoContactAttempt(aid, quiet){
   if(m && m.closed_at && REACTIONS[a.reaction]?.close) await patchMember(m, { closed_at: '', closed_reason: '' });
 }
 
+/* 다음 연락일 검사 — 형식이 틀리거나 오늘 이전이면 거절하고 알린다(참이면 막은 것). recordContact «날짜…»와 카드 «다음 연락» 칸이 같이 쓴다 */
+function rejectNextAt(v){
+  if(/^\d{4}-\d{2}-\d{2}$/.test(v) && v >= today()) return false;
+  renderToday();
+  contactToast(`다음 연락일은 오늘(${escapeHtml(today())})부터 고를 수 있어요 — ${escapeHtml(v)}은(는) 저장하지 않았어요`);
+  return true;
+}
+/* 카드 «다음 연락» 칸 — 비우면 지우고, 지난 날·틀린 형식은 받지 않는다(12-13 리뷰, min은 고르기만 막는다) */
 export function setContactNext(mid, v){
   const m = ROUND_MEMBERS.find(x => x.id === mid);
-  if(m) patchMember(m, { next_at: v || '' });
+  if(!m || (v && rejectNextAt(v))) return;
+  patchMember(m, { next_at: v || '' });
 }
 export async function toggleContactGoal(mid){
   const m = ROUND_MEMBERS.find(x => x.id === mid);
@@ -1375,26 +1380,15 @@ export function restoreDealDraft(){
   droppedDeal = null;
   renderToday();
 }
-const DEAL_SAVE_KEYS = ['interest', ...DEAL_FIELDS.map(([k]) => k), 'next_at', 'assignee'];
-const DEAL_LABEL = Object.fromEntries([['interest', '관심도'], ['next_at', '다음 연락'], ['assignee', '담당'], ...DEAL_FIELDS.map(([k, l]) => [k, l])]);
+const DEAL_SAVE_KEYS = DEAL_FIELDS.map(([k]) => k);
+const DEAL_LABEL = Object.fromEntries(DEAL_FIELDS.map(([k, l]) => [k, l]));
 export async function saveContactDeal(mid){
   const m = ROUND_MEMBERS.find(x => x.id === mid);
   if(!m) return;
   const vals = {};
   DEAL_SAVE_KEYS.forEach(k => { const el = document.getElementById(`dl-${k}-${mid}`); if(el) vals[k] = String(el.value || '').trim(); });
-  if(vals.interest && !['상', '중', '하'].includes(vals.interest)) vals.interest = '';
   const patch = {};
   Object.entries(vals).forEach(([k, v]) => { if(v !== String(m[k] ?? '').trim()) patch[k] = v; });
-  /* 다음 연락일 — recordContact의 «날짜…» 칸과 같은 검사·문구. 고친 때만 본다(전에 정해 둔 지난 날은 다른 칸 저장을 막지 않는다).
-     막으면 날짜만 원래 값으로 두고 나머지 치던 글은 카드에 남긴다 */
-  if(patch.next_at && (!/^\d{4}-\d{2}-\d{2}$/.test(patch.next_at) || patch.next_at < today())){
-    const bad = patch.next_at;
-    delete vals.next_at;
-    dealDraft[mid] = vals;
-    renderToday();
-    contactToast(`다음 연락일은 오늘(${escapeHtml(today())})부터 고를 수 있어요 — ${escapeHtml(bad)}은(는) 저장하지 않았어요`);
-    return;
-  }
   delete dealDraft[mid];
   if(!Object.keys(patch).length){ dealEdit.delete(mid); renderToday(); contactToast(`<b>${escapeHtml(memberName(m))}</b> — 바뀐 상담 메모가 없어요`); return; }
   dealEdit.delete(mid);   // 저장되면 요약 줄로 — patchMember가 다시 그릴 때 닫혀 있게 먼저 뺀다
