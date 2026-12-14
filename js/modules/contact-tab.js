@@ -447,6 +447,8 @@ export function renderToday(){
           ${/^https?:\/\//.test(r.script_url || '') ? `<a class="btn bs" href="${escapeHtml(r.script_url)}" target="_blank" rel="noopener" title="통화 스크립트를 새 창으로 열어요 — 링크는 «차수 고치기»에서 바꿔요">📄 스크립트</a>` : ''}
           <button class="btn bs" onclick="openRoundMail('${rid}')" title="명단에 기업마다 한 통씩 — 보낸 것은 DM 기록으로 남아요">✉ 메일 보내기</button>
           <button class="btn bs bp" onclick="openFillRound()">명단 채우기</button>
+          <details class="ct-more ct-rmore"><summary class="btn bs" style="padding:5px 10px;line-height:normal;font-size:var(--fs-11);font-weight:500" title="이 차수에서 오늘 남긴 TM(전화) 결과만 엑셀로 — 담당자별 요약 + 통화 기록">⬇ 오늘 TM 결과 내려받기</summary><div class="ct-more-menu">
+            ${mi(`exportTodayTm('${rid}','all')`, '전체 담당자')}${mi(`exportTodayTm('${rid}','mine')`, '내 기록만', '화면 «내 기록 N건»과 같은 기준 — 내가 남긴 기록만')}</div></details>
           ${roundMore}
         </span>
       </div>
