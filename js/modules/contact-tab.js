@@ -207,7 +207,7 @@ export function setContactOwner(v){
 
 /* 15개 함수를 ../domain/rounds.js로 옮겼다 — 이 파일에서도 쓰고, 옛 경로로 가져가는 곳도 있어 다시 내보낸다 */
 import { roundById, membersOf, orgCountOf, attemptsOf, newestFirst, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf, eventsOfPerson, repOf, mailListAoa, MAIL_LIST_COLS,
-  isTm2, phaseAttempts, roundCategory, replaceSector, reclassifyChoices, isBuyerRound, DEAL, isDeal, DEAL_FIELDS, hasDealNote } from '../domain/rounds.js';
+  isTm2, phaseAttempts, ownerOf, callerOf, isTmAtt, roundCategory, replaceSector, reclassifyChoices, isBuyerRound, DEAL, isDeal, DEAL_FIELDS, hasDealNote } from '../domain/rounds.js';
 export { roundById, membersOf, attemptsOf, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf } from '../domain/rounds.js';
 
 /* ── 목표 = 전시 참가기업 등록 (contact_rounds.goal_exh) ──
@@ -400,7 +400,7 @@ export function renderToday(){
   const callGrp = (x) => {
     if(!isTm2(x.m) || (x.st !== 'todo' && x.st !== 'again')) return 0;
     const base = x.atts.length ? x.atts : x.prev;
-    return interestOf(base) === 'negative' ? 2 : base.some(a => (a.channel || r.channel || 'TM') === 'TM') ? 1 : 0;
+    return interestOf(base) === 'negative' ? 2 : base.some(a => isTmAtt(a, r)) ? 1 : 0;   // 전화 기록 판정 정본(문자·메일 결과는 아님)
   };
   const late = (x) => (isTm2(x.m) && (x.st === 'wait' || x.st === 'done') ? 1 : 0);
   all.forEach(x => { x.grp = callGrp(x); });
@@ -447,8 +447,9 @@ export function renderToday(){
           ${/^https?:\/\//.test(r.script_url || '') ? `<a class="btn bs" href="${escapeHtml(r.script_url)}" target="_blank" rel="noopener" title="통화 스크립트를 새 창으로 열어요 — 링크는 «차수 고치기»에서 바꿔요">📄 스크립트</a>` : ''}
           <button class="btn bs" onclick="openRoundMail('${rid}')" title="명단에 기업마다 한 통씩 — 보낸 것은 DM 기록으로 남아요">✉ 메일 보내기</button>
           <button class="btn bs bp" onclick="openFillRound()">명단 채우기</button>
-          <details class="ct-more ct-rmore"><summary class="btn bs" style="padding:5px 10px;line-height:normal;font-size:var(--fs-11);font-weight:500" title="이 차수에서 오늘 남긴 TM(전화) 결과만 엑셀로 — 담당자별 요약 + 통화 기록">⬇ 오늘 TM 결과 내려받기</summary><div class="ct-more-menu">
-            ${mi(`exportTodayTm('${rid}','all')`, '전체 담당자')}${mi(`exportTodayTm('${rid}','mine')`, '내 기록만', '화면 «내 기록 N건»과 같은 기준 — 내가 남긴 기록만')}</div></details>
+          <details class="ct-more ct-rmore"><summary class="btn bs" style="padding:5px 10px;line-height:normal;font-size:var(--fs-11);font-weight:500" title="오늘 TM 결과 엑셀 · TM 작업 엑셀 받기 · 엑셀 올리기">⬇ 오늘 TM 결과 내려받기</summary><div class="ct-more-menu">
+            ${mi(`exportTodayTm('${rid}','all')`, '전체 담당자')}${mi(`exportTodayTm('${rid}','mine')`, '내 기록만', '화면 «내 기록 N건»과 같은 기준 — 내가 남긴 기록만')}
+            <div class="ct-more-h">엑셀로 TM 하기</div>${mi(`exportTmSheet('${rid}')`, 'TM 작업 엑셀 받기', '끝내지 않은 명단을 엑셀로 — 결과·통화한 사람·통화일시·메모·다음 연락일만 채우면 «요약» 시트가 저절로 세요')}${mi(`openTmUpload('${rid}')`, '엑셀 올리기', '채운 TM 작업 엑셀(여러 개)을 한 번에 기록으로 올려요 — 올린 기록은 «내 기록만»에는 안 잡혀요')}</div></details>
           ${roundMore}
         </span>
       </div>
@@ -559,8 +560,9 @@ function renderEventAll(el){
   const rids = new Set(rounds.map(r => r.id));
   const q = ((document.getElementById('crm-q') || {}).value || '').toLowerCase().split(/\s+/).filter(Boolean);
   const rows = rounds.map(r => {
-    const all = membersOf(r.id).map(m => { const atts = attemptsOf(m.id); return { m, atts, st: memberState(m, atts) }; });
-    return { r, n: all.length, contacted: all.filter(x => x.atts.length).length,
+    const all = membersOf(r.id).map(m => { const atts = attemptsOf(m.id); return { m, atts, cur: phaseAttempts(m, atts).cur, st: memberState(m, atts) }; });
+    /* 연락함 = 이번 차수 기록이 있는 곳(«2차 TM» 줄은 2차) — 차수 머리 «연락함» 칩·담당자 비교 요약과 같은 기준(12-14) */
+    return { r, n: all.length, contacted: all.filter(x => x.cur.length).length,
       now: all.filter(x => x.st === 'todo' || x.st === 'again').length,
       goal: all.filter(x => isGoal(x.m)).length, atts: all.reduce((s, x) => s + x.atts.length, 0) };
   });
@@ -572,7 +574,7 @@ function renderEventAll(el){
   const atts = evAtts
     .filter(a => !evAllRound || a.round_id === evAllRound)
     .filter(a => !evAllReact || a.reaction === evAllReact)
-    .filter(a => !evAllBy || (a.by_name || a.by_email || '(이름 없음)') === evAllBy)
+    .filter(a => !evAllBy || callerOf(a) === evAllBy)   // 건 사람 정본 — 보고 «담당자별»과 같은 이름
     .filter(a => !evAllCh || (a.channel || '') === evAllCh)
     .filter(a => {
       if(!q.length) return true;
@@ -582,7 +584,7 @@ function renderEventAll(el){
     })
     .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
   const reacts = [...new Set(evAtts.map(a => a.reaction).filter(Boolean))];
-  const bys = [...new Set(evAtts.map(a => a.by_name || a.by_email || '(이름 없음)'))].sort();
+  const bys = [...new Set(evAtts.map(callerOf))].sort();
   const chs = [...new Set(evAtts.map(a => a.channel).filter(Boolean))].sort();
   /* 기업별 — 거른 기록을 곳(명단 줄)마다 묶는다, 최근 연락한 곳 먼저 */
   const byCo = new Map();
@@ -2292,7 +2294,7 @@ export function exportRoundList(id){
     const atts = attemptsOf(m.id), a = atts[0], p = peopleOf(m)[0] || {};
     const it = interestOf(atts), rep = repOf(m.org_id);
     rows.push([i + 1, m.source || '', memberName(m), p.nameKo || p.nameEn || '', [p.deptKo, p.titleKo].filter(Boolean).join(' '),
-      p.phone1 || '', p.phone2 || '', p.email1 || '', rep.phone, rep.email, repLabel(m.assignee || r.owner),
+      p.phone1 || '', p.phone2 || '', p.email1 || '', rep.phone, rep.email, ownerOf(m),
       isDnc(m) ? DNC : m.closed_at ? `끝냄${m.closed_reason ? `(${m.closed_reason})` : ''}` : atts.length ? '연락함' : '연락 전',
       it ? INTEREST[it] : '', a ? (REACTIONS[a.reaction]?.label || a.reaction || '') : '', a ? String(a.at || '').slice(0, 16) : '',
       atts.length || '', m.goal_at || '', m.caution || '', tagsOf(m).filter(t => t !== DNC).join(', '),
@@ -2305,7 +2307,7 @@ export function exportRoundList(id){
   XLSX.utils.book_append_sheet(wb, ws, '명단');
   /* 메일 명단 — 담당자 메일 줄 + 겹치지 않는 대표 메일 줄(담당자 칸 «대표 메일»), 둘 다 없으면 «메일 없음» 한 줄 (domain/rounds.js mailListRows) */
   const mws = XLSX.utils.aoa_to_sheet(mailListAoa(membersOf(id).slice().sort((a, b) => memberName(a).localeCompare(memberName(b), 'ko'))
-    .map(m => ({ m, source: m.source || '', owner: repLabel(m.assignee || r.owner) }))));
+    .map(m => ({ m, source: m.source || '', owner: ownerOf(m) }))));
   mws['!cols'] = MAIL_LIST_COLS.map(([, w]) => ({ wch: w }));
   XLSX.utils.book_append_sheet(wb, mws, '메일 명단');
   XLSX.writeFile(wb, `${evLabel(r.event_id)}_${r.channel || 'TM'}_${r.name}_명단_${today()}.xlsx`.replace(/[\/:*?"<>|]/g, ''));

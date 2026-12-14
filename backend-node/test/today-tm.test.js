@@ -66,7 +66,7 @@ test('요약 숫자 = 통화 기록 줄 수', async () => {
   const list = todayTmAttempts(ATTS, { roundId: 'R1', day: DAY, roundChannel: 'TM' });
   const { summary, detail, count, callers } = todayTmAoa(list, { title: 't', label: (k) => LABEL[k], info: (a) => ({ org: '기업' + a.org_id }) });
   assert.deepStrictEqual(summary[2], ['담당자', '건수', '곳 수', '부재중', '관심 상', '관심 중', '관심 하', '부정', '번호 오류']);
-  assert.deepStrictEqual(detail[0], ['담당자(통화)', '기업명', '결과', '통화 시각', '메모', '대표 전화', '대표 메일', '기업 담당자', '담당자 전화', '담당자 메일']);
+  assert.deepStrictEqual(detail[0], ['담당자(통화)', '줄 담당', '기업명', '결과', '통화 시각', '메모', '대표 전화', '대표 메일', '기업 담당자', '담당자 전화', '담당자 메일', '1차 요약']);
   assert.strictEqual(count, 6); assert.strictEqual(callers, 2);
   assert.strictEqual(detail.length - 1, 6);
   const rows = summary.slice(3, -1), tot = summary[summary.length - 1];
@@ -78,7 +78,7 @@ test('요약 숫자 = 통화 기록 줄 수', async () => {
   assert.deepStrictEqual(da, ['다라', 3, 2, 0, 0, 1, 1, 1, 0]);   // 같은 곳 두 번 = 2곳
   assert.strictEqual(tot[2], 5);
   /* 담당자별로 묶이고 그 안은 시각 순 */
-  assert.deepStrictEqual(detail.slice(1).map(r => [r[0], r[3]]), [['가나', `${DAY} 09:10`], ['가나', `${DAY} 10:00`], ['가나', `${DAY} 15:00`],
+  assert.deepStrictEqual(detail.slice(1).map(r => [r[0], r[4]]), [['가나', `${DAY} 09:10`], ['가나', `${DAY} 10:00`], ['가나', `${DAY} 15:00`],
     ['다라', `${DAY} 11:30`], ['다라', `${DAY} 13:05`], ['다라', `${DAY} 14:40`]]);
   assert.ok(!detail.flat().some(v => v === '보냄' || v === '회신'));
 });

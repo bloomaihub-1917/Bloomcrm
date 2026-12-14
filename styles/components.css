@@ -321,6 +321,7 @@ tr.row-sel{background:var(--ad)}
 /* 차수 «⋯»: 카드 «⋯»(위로 펼침)와 달리 머리에 있으니 아래로 펼친다 */
 .ct-rmore{margin-left:0}
 .ct-rmore>summary{padding:3px 10px;line-height:1.3}
+.ct-more-h{margin-top:4px;border-top:1px solid var(--i6);padding:6px 9px 2px;font-size:var(--fs-11);color:var(--i4);font-weight:600}   /* 메뉴 소제목·구분선 (오늘 TM 결과 › 엑셀로 TM 하기) */
 .ct-rmore>.ct-more-menu{top:calc(100% + 4px);bottom:auto;min-width:180px}
 /* 숫자 칩 한 줄 — 넘치면 옆으로 민다(줄을 바꾸지 않는다) */
 .ct-chips{display:flex;align-items:center;gap:5px;margin-top:8px;overflow-x:auto;scrollbar-width:none}
@@ -1199,6 +1200,7 @@ tr.row-sel{background:var(--ad)}
 .gs-t td.g-sp{background:var(--i9)}
 .gs-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-bottom:6px;font-size:var(--fs-12_5)}
 .gs-sub{font-size:var(--fs-10_5);color:var(--i4);font-weight:400}
+.gs-prev{color:var(--i3);font-size:var(--fs-10);font-weight:500}   /* 비교 요약 «1차 n곳» — 진행률에 안 드는 참고 숫자(12-14) */
 .gs-btns{margin-left:auto;display:inline-flex;gap:4px}
 .gs-own{cursor:pointer}
 .gs-own.sel td.g-name{outline:2px solid var(--a);outline-offset:-2px}

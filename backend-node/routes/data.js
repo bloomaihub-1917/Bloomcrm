@@ -253,7 +253,8 @@ const TABLES = {
   contact_attempts: {
     table: 'contact_attempts', pk: 'id', idPrefix: 'CA-',
     columns: ['id', 'round_id', 'member_id', 'org_id', 'contact_id', 'contact_name', 'phone',
-      'channel', 'at', 'by_email', 'by_name', 'reaction', 'note'],
+      'channel', 'at', 'by_email', 'by_name', 'reaction', 'note',
+      'source'],   // 출처 — TM 작업 엑셀 올리기 묶음 «xlsx:…» (db/migrations/add-contact-attempts-source.js를 먼저 운영에)
   },
   speaker_logs: {
     table: 'speaker_logs', pk: 'id', idPrefix: 'SL-',

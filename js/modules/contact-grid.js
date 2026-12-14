@@ -16,13 +16,13 @@
 import { CONTACT_ROUNDS, CONTACT_ATTEMPTS, ROUND_MEMBERS } from '../state.js';
 import { saveRoundMember } from '../api/exh-save.js';
 import { REACTIONS, memberState, currentRoundId, isGoal, interestOf, INTEREST } from './contact-tab.js';
-import { roundById, membersOf, attemptsOf, memberName, peopleOf, coOf, fullContacts, evLabel, repOf, mailListAoa, MAIL_LIST_COLS, DEAL, isDeal } from '../domain/rounds.js';
+import { roundById, membersOf, attemptsOf, memberName, peopleOf, coOf, fullContacts, evLabel, repOf, mailListAoa, MAIL_LIST_COLS, DEAL, isDeal, ownerOf, callerOf, isDmAtt, isDmAtt as isMailLine, isTmAtt, statCell, orgStats, callerCounts, NO_OWNER } from '../domain/rounds.js';   // 담당·건 사람·채널·숫자 정본(domain/contact-stats.js)
 import { loadExcelJs } from './exh-export.js';
 import { showSaveErrorToast } from '../api.js';
 import { escapeHtml, escAttr } from '../utils.js';
 import { repLabel } from '../domain/sales-reps.js';   // 담당은 보이는 이름으로 묶는다 — 설정에서 이름을 바꿔도 한 사람이 한 줄
 import { trackAction } from '../core/audit-log.js';
-import { MAIL_REACTIONS, hasTmRecord } from '../domain/tm-lines.js';   // TM 기록 판정 — «오늘 TM 결과 내려받기»와 같은 것
+import { hasTmRecord } from '../domain/contact-stats.js';   // TM 기록 판정 정본 — «오늘 TM 결과 내려받기»·비교 요약과 같은 것
 
 /* 반응을 보고서 칸으로 묶는다 — TM 관심 상·중·하에 맞춰 관심 상 / 관심 중·하 / 부정 / 미연결 (DM 회신은 관심 상) */
 export const BUCKET = {
@@ -51,7 +51,7 @@ export function gridData(evKey){
     const row = byOrg.get(m.org_id);
     if(m.source) row.sources.add(m.source);
     const atts = attemptsOf(m.id);
-    row.cells[r.id] = { m, atts, st: memberState(m, atts) };
+    row.cells[r.id] = { m, atts, st: memberState(m, atts), sc: statCell(m, atts) };   // sc = 숫자 세기 꼴(이번 차수 기록 cur · 1차 prev)
   }));
   const rows = [...byOrg.values()].sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   rows.forEach(row => {
@@ -62,42 +62,24 @@ export function gridData(evKey){
   return { rounds, rows };
 }
 
-/* ── 진행률은 TM·DM 따로 (12-06 오너 «진행율에 TM이랑 DM은 별도로»,
-   기준은 «TM 차수나 DM 차수나 컨택하는 건 차이 없다, DM 보내고 TM 하는 건 당연») ──
-   차수 채널로 나누지 않고 기록 채널로 센다. 분모는 둘 다 전체 명단 줄(round_members).
-     TM 진행률 = 전체 줄 중 TM 기록(전화)이 하나라도 있는 줄 / 전체 줄
-     DM 진행률 = 전체 줄 중 DM 기록(메일)이 하나라도 있는 줄 / 전체 줄
-   한 줄이 둘 다 잡힐 수 있다(메일 보내고 전화한 곳). TM 차수에서 보낸 메일도 DM에 든다.
-   기록 채널 = contact_attempts.channel(비면 차수 channel). 'DM'이 아니면 TM으로 본다(문자 포함 — 이 파일의 주간·오늘 TM·DM 나눔과 같다).
-   tmN·dmN은 늘 같은 값(전체 줄)이지만 칸마다 짝을 맞추려고 둘 다 둔다.
-   «연락한 곳(touched)»·«전체 수»·반응별·목표 달성 숫자는 그대로 둔다(진행률만 나눔) */
-const isDmCh = (ch) => String(ch || 'TM').toUpperCase() === 'DM';
-const attIsDm = (a, r) => isDmCh(a.channel || r?.channel);
-function addProg(p, c, r){
-  p.tmN++; p.dmN++;
-  if(c.atts.some(a => !attIsDm(a, r))) p.tmT++;
-  if(c.atts.some(a => attIsDm(a, r))) p.dmT++;
-}
-const PROG_KEYS = ['tmT', 'tmN', 'dmT', 'dmN'];
-/* 진행률 숫자 — 대상이 없으면 null(화면 «-», 엑셀 빈칸) */
-const progOf = (t, n) => n ? t / n : null;
+/* ── 진행률은 TM·DM 따로 (12-06 오너 «진행율에 TM이랑 DM은 별도로») — 세는 것은 domain/contact-stats.js orgStats 하나 ──
+   12-14 오너 «진행해»(담당자 비교 기준 통일):
+     · 지금 차수 기록만 센다 — «2차 TM» 줄은 2차 기록(카드·칩 phaseAttempts와 같다). 1차는 prevTm(«1차 참고»)으로 따로
+     · 단위는 기업 수 — 한 기업이 여러 차수에 있어도 1곳(사이드바 orgCountOf와 같다)
+     · 분모(tmN·dmN = base) = 기업 수에서 «이번 차수 기록 없이 끝냄·부정인 곳»을 뺀 수
+     · TM = 전화 기록, DM = 메일 기록. 문자는 둘 다 아니다(연락함에만 든다)
+   차수 하나 안에서는 기업이 겹치지 않으니 기업 수 = 명단 줄 수 */
+const progOf = (t, n) => n ? t / n : null;   // 진행률 숫자 — 대상이 없으면 null(화면 «-», 엑셀 빈칸)
 const pctOf = (t, n) => n ? Math.round(t / n * 100) : 0;
+const negOf = (a) => BUCKET[a.reaction] === '부정';
+const STAT_OPTS = { bucketOf: (k) => BUCKET[k], negOf, isGoal: (m) => isGoal(m), isDeal: (m) => isDeal(m), buckets: BUCKETS };
+const statOf = (cells) => orgStats(cells.map(c => c.sc), STAT_OPTS);
 
-/* 차수 하나의 숫자 — 명단·연락한 곳·최근 반응별·목표 (+ 진행 tmT/tmN · dmT/dmN) */
+/* 차수 하나의 숫자 — 명단(members = 기업 수)·연락한 곳·최근 반응별·목표·진행(tmT/tmN · dmT/dmN) · attempts(모든 기록 수) */
 export function roundStats(r, rows){
-  const st = { members: 0, touched: 0, goal: 0, deal: 0, attempts: 0, tmT: 0, tmN: 0, dmT: 0, dmN: 0 };
-  BUCKETS.forEach(b => { st[b] = 0; });
-  rows.forEach(row => {
-    const c = row.cells[r.id];
-    if(!c) return;
-    st.members++;
-    st.attempts += c.atts.length;
-    if(c.atts.length){ st.touched++; const b = BUCKET[c.atts[0].reaction]; if(b) st[b]++; }
-    if(isGoal(c.m)) st.goal++;
-    if(isDeal(c.m)) st.deal++;
-    addProg(st, c, r);
-  });
-  return st;
+  const cells = rows.map(row => row.cells[r.id]).filter(Boolean);
+  const s = statOf(cells);
+  return { ...s, members: s.total, attempts: cells.reduce((n, c) => n + c.atts.length, 0) };
 }
 
 /* ══════════════════════════════════════════
@@ -124,9 +106,9 @@ export function renderGrid(){
   const q = ((document.getElementById('crm-q') || {}).value || '').trim().toLowerCase();
   const list = rows.filter(row => {
     const c = row.cells[cur.id];
-    if(gFil === 'todo' && !(c && !c.atts.length && !c.m.closed_at && !isGoal(c.m))) return false;
+    if(gFil === 'todo' && !(c && !c.sc.cur.length && !c.m.closed_at && !isGoal(c.m))) return false;
     if(gFil === 'goal' && !(c && isGoal(c.m))) return false;
-    if(part && gB && !(c && c.atts[0] && BUCKET[c.atts[0].reaction] === gB)) return false;
+    if(part && gB && !(c && c.sc.cur[0] && BUCKET[c.sc.cur[0].reaction] === gB)) return false;   // 숫자(roundStats)와 같은 이번 차수 마지막 반응
     if(gFil === 'open' && !(c && c.st !== 'done')) return false;
     if(gFil === 'deal' && !(c && isDeal(c.m))) return false;
     if(!q) return true;
@@ -148,7 +130,7 @@ export function renderGrid(){
       <span class="tct">${list.length}곳</span>
       ${part && gB ? `<span class="pill p-blue" style="cursor:pointer" onclick="setGridB('')" title="거르기 풀기">${escapeHtml(gB)}만 ✕</span>` : ''}
     </div>
-    ${progLine(allStats)}
+    ${progLine(data.rows)}
     ${part ? partStrip(allStats, cur.id) : ''}
     <div class="tw"><table style="width:100%;border-collapse:collapse;min-width:${part ? 1500 : 360 + rounds.length * 150}px">
       <thead><tr>
@@ -180,14 +162,13 @@ export function renderGrid(){
     </table></div>`;
 }
 
-/* 행사 전체 진행률 한 줄 — 전체 명단 줄 중 전화한 줄 · 메일 보낸 줄 (파트별·행사 전체 보기 위) */
-function progLine(allStats){
-  const p = { tmT: 0, tmN: 0, dmT: 0, dmN: 0 };
-  allStats.forEach(({ s }) => PROG_KEYS.forEach(k => { p[k] += s[k]; }));
+/* 행사 전체 진행률 한 줄 — 기업 수 기준(여러 차수에 든 기업은 1곳), 대상 = 끝냄·부정 뺀 곳 (파트별·행사 전체 보기 위) */
+function progLine(rows){
+  const p = statOf(rows.flatMap(row => Object.values(row.cells)));
   const one = (label, verb, t, n) => n
-    ? `<span class="gp-it"><b>${label} 진행률</b><span class="gs-bar"><i style="width:${pctOf(t, n)}%"></i></span><b>${pctOf(t, n)}%</b><span class="gs-sub">전체 ${n}곳 중 ${t}곳 ${verb}</span></span>`
+    ? `<span class="gp-it"><b>${label} 진행률</b><span class="gs-bar"><i style="width:${pctOf(t, n)}%"></i></span><b>${pctOf(t, n)}%</b><span class="gs-sub">대상 ${n}곳 중 ${t}곳 ${verb}</span></span>`
     : `<span class="gp-it"><b>${label} 진행률</b><span class="gs-sub">명단 없음</span></span>`;
-  return `<div class="sec gp-sum"><span class="gs-sub">행사 전체</span>${one('TM', '전화함', p.tmT, p.tmN)}${one('DM', '메일 보냄', p.dmT, p.dmN)}</div>`;
+  return `<div class="sec gp-sum"><span class="gs-sub" title="끝냄·부정으로 이번 차수에 연락하지 않은 ${p.total - p.base}곳은 진행률 대상에서 뺐어요">행사 전체 기업 ${p.total}곳</span>${one('TM', '전화함', p.tmT, p.tmN)}${one('DM', '메일 보냄', p.dmT, p.dmN)}</div>`;
 }
 
 /* 파트별 한눈에 — 차수마다 명단·연락·진행률·목표, 누르면 그 파트로. 진행률은 TM(전화한 줄)·DM(메일 보낸 줄) 두 칸, 분모는 그 차수 명단 */
@@ -197,7 +178,7 @@ function partStrip(allStats, curId){
     <thead><tr style="background:var(--i8);color:var(--i3)">${['파트(차수)', '명단', '연락함', 'TM 진행률', 'DM 진행률', '관심 상', '관심 중·하', '부정', '미연결', DEAL, '목표 달성']
       .map((h, i) => `<th style="${cell};text-align:${i ? 'right' : 'left'};font-weight:600">${h}</th>`).join('')}</tr></thead>
     <tbody>${allStats.map(({ r, s }) => {
-      const bar = (t, ch, verb) => `<td style="${cell};text-align:right" title="${ch} 진행률 — 명단 ${s.members}곳 중 ${t}곳 ${verb}"><span style="display:inline-block;width:50px;height:6px;background:var(--i7);border-radius:3px;vertical-align:middle;margin-right:4px"><span style="display:block;height:6px;width:${pctOf(t, s.members)}%;background:var(--a);border-radius:3px"></span></span>${pctOf(t, s.members)}%</td>`;
+      const bar = (t, ch, verb) => `<td style="${cell};text-align:right" title="${ch} 진행률 — 대상 ${s.tmN}곳(명단 ${s.members}곳에서 끝냄·부정 뺌) 중 ${t}곳 ${verb}"><span style="display:inline-block;width:50px;height:6px;background:var(--i7);border-radius:3px;vertical-align:middle;margin-right:4px"><span style="display:block;height:6px;width:${pctOf(t, s.tmN)}%;background:var(--a);border-radius:3px"></span></span>${pctOf(t, s.tmN)}%</td>`;
       const on = r.id === curId;
       return `<tr onclick="pickRound('${escAttr(r.id)}')" style="cursor:pointer;${on ? 'background:var(--ad);font-weight:700;color:var(--a)' : ''}">
         <td style="${cell}">${escapeHtml(r.channel || 'TM')} · ${escapeHtml(r.name)}</td>
@@ -218,7 +199,7 @@ export const INT3 = ['상', '중', '하'];
 const INT_FROM = { positive: '상', hold: '중', low: '하' };
 export const interest3 = (m, atts) => INT3.includes(m.interest) ? m.interest : (INT_FROM[interestOf(atts)] || '');
 export const PART_HEAD = ['관심도', '최근 반응', '횟수', '최근 연락', '1회차 날짜', '1회차 내용', '2회차 날짜', '2회차 내용', '3회차 날짜', '3회차 내용'];
-const tmOf = (atts, r) => atts.filter(a => String(a.channel || r?.channel || 'TM').toUpperCase() !== 'DM');
+const tmOf = (atts, r) => atts.filter(a => !isDmAtt(a, r));
 function partCells(c, r, td){
   if(!c) return `<td colspan="${PART_HEAD.length}" style="${td};color:var(--i5)">—</td>`;
   const a = c.atts[0];
@@ -306,58 +287,79 @@ export function toggleGridSpecial(owner){
 const SUM_B = ['관심 상', '관심 중·하', '부정', '미연결'];
 const dOf = (a) => String(a.at || '').slice(0, 10);
 const md = (a) => a ? dOf(a).slice(5).replace('-', '/') : '';
+/* 담당 몫 숫자(기업 수, 이번 차수 기록) + 건 사람 숫자(주간·오늘 TM·DM 건수, 오늘 TM 반응별).
+   cells = 이 줄(담당 또는 담당 › 파트)에 든 명단 칸들, c = callerCounts 결과에서 이 사람 몫 */
+const ZERO_CALL = { tm: 0, dm: 0 };
+function staffStat(cells, week = ZERO_CALL, day = ZERO_CALL){
+  const s = statOf(cells);
+  s.week = week.tm; s.weekDm = week.dm; s.day = day.tm; s.dayDm = day.dm;
+  SUM_B.forEach(b => { s['d' + b] = day[b] || 0; });
+  return s;
+}
+/* 담당자별 — 담당(ownerOf) › 파트. 기업 수·진행률·관심·목표는 맡은 줄로, 주간·오늘 건수는 건 사람(callerOf)으로 센다(12-14 오너).
+   그래서 맡은 줄이 없는데 전화를 건 사람도 한 줄로 나온다(건수만). 명단이 onlyOwner로 걸러졌으면(엑셀 «그 담당자 몫만») 그 사람만.
+   주간·오늘 건수는 이 행사 모든 차수의 기록에서 센다 — 남의 줄에 건 것도 건 사람 몫. */
 function staffData(data, day = ''){
   const t = day ? new Date(`${day}T00:00:00`) : new Date(); const p = (v) => String(v).padStart(2, '0');
   const ymd = (x) => `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}`;
   const today = ymd(t);
   const w = new Date(t); w.setDate(t.getDate() - ((t.getDay() + 6) % 7));
   const mon = ymd(w);
+  const only = data.rows.owner || '';   // onlyOwner로 거른 명단이면 그 담당 한 사람
   const groups = new Map();   // 담당 → Map(차수 id → { r, items })
   data.rows.forEach(row => Object.entries(row.cells).forEach(([rid, c]) => {
     const r = roundById(rid);
-    const owner = repLabel(c.m.assignee || r?.owner) || '(담당 없음)';
+    const owner = ownerOf(c.m);
+    if(only && owner !== only) return;
     if(!groups.has(owner)) groups.set(owner, new Map());
     const g = groups.get(owner);
     if(!g.has(rid)) g.set(rid, { r, items: [] });
     g.get(rid).items.push({ row, c });
   }));
-  const stat = (items) => {
-    /* 오늘·주간은 TM·DM을 나눈다 — DM은 보내기만 하니 보낸 수, 관심도는 TM 반응으로 센다 */
-    const s = { total: items.length, touched: 0, week: 0, weekDm: 0, day: 0, dayDm: 0, goal: 0, deal: 0, tmT: 0, tmN: 0, dmT: 0, dmN: 0 };
-    SUM_B.forEach(b => { s[b] = 0; s['d' + b] = 0; });
-    items.forEach(({ c }) => {
-      addProg(s, c, roundById(c.m.round_id));
-      const isDm = (a) => String(a.channel || roundById(c.m.round_id)?.channel || 'TM').toUpperCase() === 'DM';
-      if(c.atts.length){ s.touched++; const b = BUCKET[c.atts[0].reaction]; if(s[b] !== undefined) s[b]++; }
-      c.atts.filter(a => dOf(a) >= mon).forEach(a => { if(isDm(a)) s.weekDm++; else s.week++; });
-      c.atts.filter(a => dOf(a) === today).forEach(a => {
-        if(isDm(a)){ s.dayDm++; return; }
-        s.day++; const b = BUCKET[a.reaction]; if(s['d' + b] !== undefined) s['d' + b]++;
-      });
-      if(isGoal(c.m)) s.goal++;
-      if(isDeal(c.m)) s.deal++;
-    });
-    return s;
+  /* 건 사람 숫자 — 차수마다(파트 줄)와 행사 전체(담당 줄) */
+  const ev = data.rounds[0]?.event_id;
+  const evRounds = ev ? CONTACT_ROUNDS.filter(r => r.event_id === ev) : data.rounds;
+  const chOf = new Map(evRounds.map(r => [r.id, r.channel || '']));
+  const evAtts = CONTACT_ATTEMPTS.filter(a => chOf.has(a.round_id)).map(a => ({ a, ch: chOf.get(a.round_id) }));
+  const cnt = (atts, from, to) => callerCounts(atts, { from, to, caller: callerOf, bucketOf: (k) => BUCKET[k], buckets: SUM_B });
+  const weekAll = cnt(evAtts, mon, '9999'), dayAll = cnt(evAtts, today, today);
+  const byRid = new Map();
+  const ridCalls = (rid) => {
+    if(!byRid.has(rid)){ const xs = evAtts.filter(x => x.a.round_id === rid); byRid.set(rid, { week: cnt(xs, mon, '9999'), day: cnt(xs, today, today) }); }
+    return byRid.get(rid);
   };
+  if(!only) [...weekAll.keys(), ...dayAll.keys()].forEach(k => { if(!groups.has(k)) groups.set(k, new Map()); });
+  else if(!groups.has(only) && (weekAll.has(only) || dayAll.has(only))) groups.set(only, new Map());
   const list = [...groups.entries()]
-    .sort((a, b) => (a[0] === '(담당 없음)') - (b[0] === '(담당 없음)') || a[0].localeCompare(b[0], 'ko'))
+    .sort((a, b) => (a[0] === NO_OWNER) - (b[0] === NO_OWNER) || a[0].localeCompare(b[0], 'ko'))
     .map(([owner, g]) => {
       const parts = [...g.values()].sort((a, b) => String(a.r?.name || '').localeCompare(String(b.r?.name || ''), 'ko'))
-        .map(x => ({ ...x, items: x.items.sort((a, b) => a.row.name.localeCompare(b.row.name, 'ko')), s: stat(x.items) }));
-      return { owner, parts, s: stat(parts.flatMap(x => x.items)) };
+        .map(x => {
+          const rc = ridCalls(x.r?.id);
+          return { ...x, items: x.items.sort((a, b) => a.row.name.localeCompare(b.row.name, 'ko')),
+            s: staffStat(x.items.map(i => i.c), rc.week.get(owner), rc.day.get(owner)) };
+        });
+      return { owner, parts, s: staffStat(parts.flatMap(x => x.items.map(i => i.c)), weekAll.get(owner), dayAll.get(owner)) };
     });
   return { list, today, mon };
 }
-/* 한 곳의 엑셀식 칸 — DM·TM 일자는 오래된 것부터 1차·2차… */
-function excelCells(c, r){
-  const asc = c.atts.slice().reverse();
-  const ch = (a) => String(a.channel || r?.channel || 'TM').toUpperCase();
-  const dm = asc.filter(a => ch(a) === 'DM'), tm = asc.filter(a => ch(a) !== 'DM');
-  const a0 = c.atts[0];
-  return { dm1: md(dm[0]), dm2: md(dm[1]), tm1: md(tm[0]), tm2: md(tm[1]), tm3: md(tm[2]), tmN: tm.length,
-    b: a0 ? BUCKET[a0.reaction] : '', goal: c.m.goal_at || '', note: (c.atts.find(a => a.note && !isMailLine(a, r)) || {}).note || '' };
+/* 보이는 담당들의 합계 줄 — 기업은 겹치지 않게 다시 세고(여러 담당에 든 기업도 1곳), 건수는 더한다 */
+function staffTotal(shown){
+  const s = statOf(shown.flatMap(g => g.parts.flatMap(x => x.items.map(i => i.c))));
+  ['week', 'weekDm', 'day', 'dayDm', ...SUM_B.map(b => 'd' + b)].forEach(k => { s[k] = shown.reduce((n, g) => n + (g.s[k] || 0), 0); });
+  return s;
 }
-/* «연락 x/y곳» 옆에 붙이는 TM·DM 진행 — « (TM 전화 a/b · DM 메일 c/b)», b는 둘 다 전체 줄 */
+/* 한 곳의 엑셀식 칸 — DM·TM 일자는 오래된 것부터 1차·2차… 이번 차수 기록(sc.cur)만 — 위 숫자(staffStat)와 같은 기록.
+   TM 칸은 전화 기록만(문자 빼기), DM 칸은 메일 기록(isDmAtt) */
+function excelCells(c, r){
+  const cur = c.sc ? c.sc.cur : c.atts;
+  const asc = cur.slice().reverse();
+  const dm = asc.filter(a => isDmAtt(a, r)), tm = asc.filter(a => isTmAtt(a, r));
+  const a0 = cur[0];
+  return { dm1: md(dm[0]), dm2: md(dm[1]), tm1: md(tm[0]), tm2: md(tm[1]), tm3: md(tm[2]), tmN: tm.length,
+    b: a0 ? BUCKET[a0.reaction] : '', goal: c.m.goal_at || '', note: (cur.find(a => a.note && !isMailLine(a, r)) || {}).note || '' };
+}
+/* «연락 x/y곳» 옆에 붙이는 TM·DM 진행 — « (TM 전화 a/b · DM 메일 c/b)», b는 대상(끝냄·부정 뺀 기업) */
 const progText = (s) => {
   const t = [s.tmN ? `TM 전화 ${s.tmT}/${s.tmN}` : '', s.dmN ? `DM 메일 ${s.dmT}/${s.dmN}` : ''].filter(Boolean);
   return t.length ? ` (${t.join(' · ')})` : '';
@@ -371,8 +373,8 @@ function renderStaffGrid(el, cur, data){
   const n = (v) => v ? v : '<span style="color:var(--i5)">-</span>';
   const pct = pctOf;
   const sl = (d) => d.slice(5).replace('-', '/');
-  /* 진행률 칸 — TM·DM 따로, 분모는 전체 명단 줄. 명단이 없으면 «-» */
-  const pt = (a, b, ch, verb) => `<td class="g-prog" style="${td};text-align:right" title="${b ? `전체 ${b}곳 중 ${a}곳 ${verb} 곳` : '명단 없음'}">${b ? pct(a, b) + '%' : n(0)}</td>`;
+  /* 진행률 칸 — TM·DM 따로, 분모는 대상 기업(끝냄·부정 뺌). 대상이 없으면 «-» */
+  const pt = (a, b, ch, verb) => `<td class="g-prog" style="${td};text-align:right" title="${b ? `대상 ${b}곳 중 ${a}곳 ${verb} 곳` : '대상 없음'}">${b ? pct(a, b) + '%' : n(0)}</td>`;
   /* 요약 — 엑셀 «요약» 위쪽 표와 같은 열·숫자·열 묶음 색(g-week 주간누적 파랑 · g-dtm 오늘 TM 초록 · g-ddm 오늘 DM 청록 · g-tot 총계 노랑 · g-prog 진행 주황, tokens.css --sc-*) */
   const thS = th.replace('position:sticky;top:0;background:var(--i8);z-index:1;', '');
   const gth = (g, attrs, html) => `<th class="g-${g}" style="${thS}" ${attrs}>${html}</th>`;
@@ -390,14 +392,12 @@ function renderStaffGrid(el, cur, data){
     ${SUM_B.map(b => bCell(b, s[b], owner, rid)).join('')}
     ${t('tot', s.touched)}${t('prog', s.total)}${pt(s.tmT, s.tmN, 'TM', '전화한')}${pt(s.dmT, s.dmN, 'DM', '메일 보낸')}${t('prog', n(s.goal))}</tr>`;
   };
-  const tot = { week: 0, weekDm: 0, day: 0, dayDm: 0, touched: 0, total: 0, goal: 0, tmT: 0, tmN: 0, dmT: 0, dmN: 0 };
-  SUM_B.forEach(b => { tot[b] = 0; tot['d' + b] = 0; });
-  shown.forEach(g => Object.keys(tot).forEach(k => { tot[k] += g.s[k]; }));
+  const tot = staffTotal(shown);
   const summary = `<div class="sec" style="overflow-x:auto"><table class="gs-t" style="border-collapse:collapse;width:100%;min-width:900px">
     <thead><tr>${gth('name', 'rowspan="2"', '구분 (담당 › 파트)')}${gth('week', 'colspan="2"', `주간누적 <span style="font-weight:400">${sl(mon)}~</span>`)}
-      ${gth('dtm', 'colspan="5"', `오늘 ${sl(today)} TM`)}${gth('ddm', '', '오늘 DM')}${gth('tot', 'colspan="5"', '총계 (곳마다 마지막 반응)')}
+      ${gth('dtm', 'colspan="5" title="건 사람 기준 — 그 사람이 건 전화 건수(누구 줄이든)"', `오늘 ${sl(today)} TM (건 사람)`)}${gth('ddm', '', '오늘 DM')}${gth('tot', 'colspan="5"', '총계 (기업마다 이번 차수 마지막 반응)')}
       ${gth('prog', 'colspan="4"', '진행')}</tr>
-    <tr>${gth('week', '', 'TM')}${gth('week', '', 'DM')}${gth('dtm', '', '진행')}${SUM_B.map(b => gth('dtm', '', b)).join('')}${gth('ddm', '', '보낸 수')}${SUM_B.map(b => gth('tot', '', b)).join('')}${gth('tot', '', '계')}${gth('prog', '', '전체 수')}${gth('prog', '', 'TM 진행률')}${gth('prog', '', 'DM 진행률')}${gth('prog', '', '목표 달성')}</tr></thead>
+    <tr>${gth('week', '', 'TM')}${gth('week', '', 'DM')}${gth('dtm', '', '진행')}${SUM_B.map(b => gth('dtm', '', b)).join('')}${gth('ddm', '', '보낸 수')}${SUM_B.map(b => gth('tot', '', b)).join('')}${gth('tot', '', '계')}${gth('prog', '', '기업 수')}${gth('prog', '', 'TM 진행률')}${gth('prog', '', 'DM 진행률')}${gth('prog', '', '목표 달성')}</tr></thead>
     <tbody>${shown.map(g => sumRow(`<span style="cursor:pointer" onclick="toggleGridFold('${escAttr(g.owner)}')">${gFold.has(g.owner) ? '▸' : '▾'} <b>${escapeHtml(g.owner)}</b></span>`, g.s, 'own', g.owner) +
       (gFold.has(g.owner) ? [] : g.parts).map(x => sumRow(`<span style="padding-left:14px;cursor:pointer;color:var(--a)" onclick="pickRound('${escAttr(x.r?.id || '')}')">${escapeHtml(x.r?.channel || 'TM')} · ${escapeHtml(x.r?.name || '')}</span>`, x.s, 'part', g.owner, x.r?.id)).join('')).join('')}
       ${shown.length > 1 ? sumRow('<b>합계</b>', tot, 'own') : ''}</tbody></table></div>`;
@@ -406,10 +406,10 @@ function renderStaffGrid(el, cur, data){
   const spBy = new Map();
   specialList(data.rows).sort((x, y) => String(x.r?.name || '').localeCompare(String(y.r?.name || ''), 'ko') || x.name.localeCompare(y.name, 'ko'))
     .forEach(x => { if(!spBy.has(x.owner)) spBy.set(x.owner, []); spBy.get(x.owner).push(x); });
-  /* 비교 요약 진행률 칸 — 막대 + % + 한 곳 수/대상 수, TM·DM 따로 */
-  const cp = (a, b, ch, verb) => b
-    ? `<td class="g-prog" style="${td};text-align:center" title="${ch} — 전체 ${b}곳 중 ${a}곳 ${verb} 곳"><span class="gs-bar"><i style="width:${pct(a, b)}%"></i></span>${pct(a, b)}% <span class="gs-sub">${a}/${b}</span></td>`
-    : `<td class="g-prog" style="${td};text-align:center" title="명단 없음">${n(0)}</td>`;
+  /* 비교 요약 진행률 칸 — 막대 + % + 한 곳 수/대상 수, TM·DM 따로. prev(1차에 전화한 기업)는 작게 «1차 n» — 숫자에는 안 든다 */
+  const cp = (a, b, ch, verb, prev = 0) => b
+    ? `<td class="g-prog" style="${td};text-align:center" title="${ch} — 대상 ${b}곳(끝냄·부정 뺌) 중 이번 차수에 ${a}곳 ${verb} 곳${prev ? ` · 1차에 전화한 곳 ${prev}곳은 참고만(진행률에 안 듦)` : ''}"><span class="gs-bar"><i style="width:${pct(a, b)}%"></i></span>${pct(a, b)}% <span class="gs-sub">${a}/${b}</span>${prev ? `<div class="gs-sub gs-prev">1차 ${prev}곳</div>` : ''}</td>`
+    : `<td class="g-prog" style="${td};text-align:center" title="대상 없음">${n(0)}</td>`;
   const cmpRow = (g) => {
     const sp = spBy.get(g.owner) || [], open = gSp.has(g.owner), s = g.s;
     const t = (gr, html, x = '') => `<td class="g-${gr}" style="${td};text-align:center;${x}">${html}</td>`;
@@ -417,7 +417,7 @@ function renderStaffGrid(el, cur, data){
       <td class="g-name" style="${td};text-align:left"><span class="gs-car">${open ? '▾' : '▸'}</span><b>${escapeHtml(g.owner)}</b></td>
       ${t('week', n(s.week))}${t('week', n(s.weekDm))}${t('dtm', n(s.day))}${t('ddm', n(s.dayDm))}
       ${t('tot', n(s['관심 상']))}${t('tot', n(s['관심 중·하']))}${t('tot', s.deal ? `<span class="gs-deal">${s.deal}</span>` : n(0))}
-      ${cp(s.tmT, s.tmN, 'TM', '전화한')}${cp(s.dmT, s.dmN, 'DM', '메일 보낸')}
+      ${cp(s.tmT, s.tmN, 'TM', '전화한', s.prevTm)}${cp(s.dmT, s.dmN, 'DM', '메일 보낸')}
       ${t('prog', n(s.goal))}
       <td class="g-sp" style="${td};text-align:center">${sp.length ? `<span class="gs-spn">${sp.length}건</span>` : '<span style="color:var(--i5)">-</span>'}</td></tr>`;
     if(!open) return head;
@@ -428,7 +428,7 @@ function renderStaffGrid(el, cur, data){
     return head + `<tr class="gs-spr"><td colspan="12"><div class="gs-splist">${items}</div></td></tr>`;
   };
   const cmp = `<div class="sec gs-cmpbox">
-    <div class="gs-hd"><b>담당자 비교 요약</b><span class="gs-sub">${list.length}명 · 특이사항 = 메모가 있거나 · 관심 상 반응이 있거나 · 주의 표시가 있는 기업 (부정 반응·부정 메모, new DB 같은 출처 메모, DM·메일 줄 제외)</span>
+    <div class="gs-hd"><b>담당자 비교 요약</b><span class="gs-sub">${list.length}명 · 기업 수 · 이번 차수 기록만(«2차 TM» 줄은 2차, 1차는 «1차 n곳»으로 참고) · 오늘·주간 건수는 건 사람 기준 · 진행률 대상은 끝냄·부정 뺌 · 특이사항 = 메모가 있거나 · 관심 상 반응이 있거나 · 주의 표시가 있는 기업 (부정 반응·부정 메모, new DB 같은 출처 메모, DM·메일 줄 제외)</span>
       <span class="gs-btns"><button class="btn bs" onclick="toggleGridSpecial('*all')">특이사항 모두 펼치기</button><button class="btn bs" onclick="toggleGridSpecial('*none')">모두 접기</button></span></div>
     <table class="gs-t gs-cmp" style="border-collapse:collapse;width:100%;min-width:760px">
     <thead><tr>${gth('name', 'rowspan="2"', '담당자')}${gth('week', 'colspan="2"', `주간누적 <span style="font-weight:400">${sl(mon)}~</span>`)}${gth('dtm', 'rowspan="2"', `오늘 ${sl(today)}<br>TM`)}${gth('ddm', 'rowspan="2"', `오늘 ${sl(today)}<br>DM`)}
@@ -442,7 +442,7 @@ function renderStaffGrid(el, cur, data){
     .filter(Boolean).join(' ').toLowerCase().includes(q);
   const partBody = (g, x) => {
       if(gPart && x.r?.id !== gPart) return '';
-      const items = x.items.filter(({ row, c }) => hit(row) && (!gB || (c.atts[0] && BUCKET[c.atts[0].reaction] === gB)));
+      const items = x.items.filter(({ row, c }) => hit(row) && (!gB || (c.sc.cur[0] && BUCKET[c.sc.cur[0].reaction] === gB)));   // 숫자와 같은 이번 차수 마지막 반응
       if(!items.length) return '';
       const pk = `${g.owner}|${x.r?.id || ''}`, pf = gPFold.has(pk);
       return `<tr><td colspan="17" style="${td};background:var(--i9);font-weight:600;padding-left:18px;cursor:pointer" onclick="toggleGridPartFold('${escAttr(pk)}')" title="${pf ? '펼치기' : '접기'}"><span style="display:inline-block;width:14px">${pf ? '▸' : '▾'}</span>${escapeHtml(x.r?.channel || 'TM')} · ${escapeHtml(x.r?.name || '')}
@@ -570,7 +570,7 @@ const headCell = (cell, argb, v) => {
   cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
   cell.border = { top: BORDER, left: BORDER, bottom: BORDER, right: BORDER };
 };
-const attLine = (a) => [String(a.at || '').slice(5).replace('-', '/'), a.by_name, a.channel,
+const attLine = (a) => [String(a.at || '').slice(5).replace('-', '/'), callerOf(a), a.channel,   // 건 사람 정본 — 이름 빈 기록도 메일로 이름(12-14 점검 4)
   REACTIONS[a.reaction]?.label || a.reaction, a.contact_name, a.note].filter(Boolean).join(' ');
 
 const BASE_COLS = [
@@ -658,7 +658,7 @@ function addReportSheet(wb, name, rows, rounds){
 /* ── TM 보고용 «요약»·«담당자별 현황»·«기록» (12-04) ──
    팔로업 한 줄 = 상태(걸 차례·다시 걸 차례·기다림·끝남·목표 달성) + 다음 연락일 + 마지막 반응 + 끝냄 사유.
    저장되는 값이 아니라 round_members·contact_attempts에서 그때그때 만든다(새 칸 없음). */
-const ownerOfCell = (c) => repLabel(c.m.assignee || roundById(c.m.round_id)?.owner) || '(담당 없음)';
+const ownerOfCell = (c) => ownerOf(c.m);   // 담당 정본(domain/rounds.js ownerOf) — 비교 요약·보고·엑셀이 같은 이름으로 묶는다
 const SIMPLE_REACTIONS = new Set(['noanswer', 'wrongnum']);   // «기록» 시트에서만 더 뺀다(단순 반응)
 const mdOf = (s) => String(s || '').slice(5, 10).replace('-', '/');
 
@@ -669,16 +669,13 @@ const mdOf = (s) => String(s || '').slice(5, 10).replace('-', '/');
         (TM 차수에 잘못 남은 것도 같이 뺀다)
    남기는 줄 = TM 통화 기록(관심 상·중·하, 부정, 부재중, 번호 오류 …)과 그 메모.
    «기록» 시트는 거기에 더해 단순 반응(SIMPLE_REACTIONS: 부재중·번호 오류)도 뺀다.
-   ⚠ 엑셀에 쓰는 줄만 거른다. 저장된 기록·화면·숫자 칸(차수별 합계·DM 1·2차 일자·수신 수·요약 숫자)은 그대로. */
-function isMailLine(a, r){
-  const ch = String(a.channel || r?.channel || roundById(a.round_id)?.channel || 'TM').toUpperCase();
-  return ch === 'DM' || MAIL_REACTIONS.has(a.reaction);
-}
+   ⚠ 엑셀에 쓰는 줄만 거른다. 저장된 기록·화면·숫자 칸(차수별 합계·DM 1·2차 일자·수신 수·요약 숫자)은 그대로.
+   판정 함수는 따로 두지 않는다 — isMailLine = 정본 isDmAtt(domain/contact-stats.js, 차수 채널은 rounds.js가 이어 붙임)를 import한 이름. */
 
 /* 엑셀에 줄로 적는 기업 — TM 기록이 하나라도 있는 곳만(12-14 오너 «현황 엑셀은 TM 진행을 완료한 기업만, 지금은 너무 길어»).
    TM을 안 한 곳·DM·문자만 한 곳은 기업 줄에서 빠진다. 숫자(요약 표·담당자/파트 소계·차수별 합계의 전체 수·진행률)는
    명단 전체로 센다 — 거른 줄로 세면 «전체 수»가 줄고 TM 진행률이 늘 100%가 된다. 화면 현황표는 그대로(엑셀만).
-   판정은 «오늘 TM 결과 내려받기»와 같은 domain/tm-lines.js hasTmRecord */
+   판정은 «오늘 TM 결과 내려받기»·비교 요약과 같은 정본 domain/contact-stats.js hasTmRecord */
 const rowHasTm = (row) => Object.entries(row.cells).some(([rid, c]) => hasTmRecord(c.atts, roundById(rid)?.channel));
 
 /* 기업 담당자 — 성명·연락처(전화·휴대폰)·이메일. 모든 시트에 둔다 */
@@ -723,7 +720,7 @@ export function cautionNote(caution){
 }
 export function specialNotes(c){
   const out = [];
-  const tm = c.atts.filter(a => !isMailLine(a) && !isNegLine(a));
+  const tm = (c.sc ? c.sc.cur : c.atts).filter(a => !isMailLine(a) && !isNegLine(a));   // 이번 차수 기록만 — 1차 담당의 메모가 새 담당 몫으로 들지 않게(12-14)
   const cau = cautionNote(c.m.caution);
   if(cau) out.push(`주의: ${cau}`);
   if(tm.some(a => BUCKET[a.reaction] === '관심 상')) out.push('관심 상 반응');
@@ -737,7 +734,7 @@ export function specialList(rows){
   rows.forEach(row => Object.entries(row.cells).forEach(([rid, c]) => {
     const notes = specialNotes(c);
     if(!notes.length) return;
-    const r = roundById(rid), a = c.atts.find(x => !isMailLine(x, r));
+    const r = roundById(rid), a = (c.sc ? c.sc.cur : c.atts).find(x => !isMailLine(x, r));
     out.push({ owner: ownerOfCell(c), r, name: row.name, c, notes, last: a ? (REACTIONS[a.reaction]?.label || a.reaction) : '' });
   }));
   return out;
@@ -753,6 +750,7 @@ function onlyOwner(data, owner){
     rows.push({ ...row, cells, total: all.length, last: all[0] || null });
   });
   const rids = new Set(rows.flatMap(r => Object.keys(r.cells)));
+  rows.owner = owner;   // staffData가 그 사람 몫만 센다(건 사람 건수 포함) — 부르는 쪽이 { rounds, rows }로 풀어 넘겨도 남게 배열에 단다
   return { rounds: data.rounds.filter(r => rids.has(r.id)), rows };
 }
 /* 기준일 하루치만 — 그날 기록이 없는 줄은 뺀다 */
@@ -762,7 +760,7 @@ function onlyDay(rows, day){
     const cells = {};
     Object.entries(row.cells).forEach(([rid, c]) => {
       const atts = c.atts.filter(a => dOf(a) === day);
-      if(atts.length) cells[rid] = { ...c, atts };
+      if(atts.length) cells[rid] = { ...c, atts, sc: c.sc && { ...c.sc, cur: c.sc.cur.filter(a => dOf(a) === day), prev: c.sc.prev.filter(a => dOf(a) === day), all: atts } };
     });
     if(Object.keys(cells).length) out.push({ ...row, cells });
   });
@@ -791,9 +789,9 @@ const sumHead = (cell, grp, v) => {
 function writeStaffSummary(ws, y0, { shown, today, mon, dayLabel }){
   const sl = (d) => d.slice(5).replace('-', '/');
   const COLS = [['name', '구분'], ['week', 'TM'], ['week', 'DM'], ['dtm', '진행'], ...SUM_B.map(b => ['dtm', b]), ['ddm', '보낸 수'],
-    ...SUM_B.map(b => ['tot', b]), ['tot', '계'], ['prog', '전체 수'], ['prog', 'TM 진행률'], ['prog', 'DM 진행률'], ['prog', '목표 달성']];
-  [[1, 1, 'name', '구분 (담당 › 파트)'], [2, 3, 'week', `주간누적 ${sl(mon)}~`], [4, 8, 'dtm', `${dayLabel} ${sl(today)} TM`], [9, 9, 'ddm', `${dayLabel} DM`],
-    [10, 14, 'tot', '총계 (곳마다 마지막 반응)'], [15, 18, 'prog', '진행']].forEach(([a, b, g, l]) => {
+    ...SUM_B.map(b => ['tot', b]), ['tot', '계'], ['prog', '기업 수'], ['prog', 'TM 진행률'], ['prog', 'DM 진행률'], ['prog', '목표 달성']];
+  [[1, 1, 'name', '구분 (담당 › 파트)'], [2, 3, 'week', `주간누적 ${sl(mon)}~`], [4, 8, 'dtm', `${dayLabel} ${sl(today)} TM (건 사람)`], [9, 9, 'ddm', `${dayLabel} DM`],
+    [10, 14, 'tot', '총계 (기업마다 이번 차수 마지막 반응)'], [15, 18, 'prog', '진행']].forEach(([a, b, g, l]) => {
     if(b > a) ws.mergeCells(y0, a, y0, b);
     if(g === 'name') ws.mergeCells(y0, 1, y0 + 1, 1);
     sumHead(ws.getCell(y0, a), g, l);
@@ -817,14 +815,11 @@ function writeStaffSummary(ws, y0, { shown, today, mon, dayLabel }){
     });
     xr.getCell(16).numFmt = '0%'; xr.getCell(17).numFmt = '0%';
   };
-  const tot = { week: 0, weekDm: 0, day: 0, dayDm: 0, touched: 0, total: 0, goal: 0, tmT: 0, tmN: 0, dmT: 0, dmN: 0 };
-  SUM_B.forEach(b => { tot[b] = 0; tot['d' + b] = 0; });
   shown.forEach(g => {
     put(g.owner, g.s, 'own');
     g.parts.forEach(x => put(`${x.r?.channel || 'TM'} · ${x.r?.name || ''}`, x.s, 'part'));
-    Object.keys(tot).forEach(k => { tot[k] += g.s[k]; });
   });
-  if(shown.length > 1) put('합계', tot, 'own');
+  if(shown.length > 1) put('합계', staffTotal(shown), 'own');   // 화면 합계 줄과 같은 함수 — 기업은 겹치지 않게
   [30, ...Array(17).fill(9)].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
   return y;
 }
@@ -868,7 +863,7 @@ function addStaffSheet(wb, name, { shown, title, keep = rowHasTm }){
       x.items.forEach(({ row: o, c }) => {
         if(!keep(o)) return;   // 기업 줄은 TM 한 곳만 — 위 소계 숫자는 그대로 명단 전체
         const e = excelCells(c, x.r);
-        const tmAtts = c.atts.filter(a => !isMailLine(a, x.r));
+        const tmAtts = (c.sc ? c.sc.cur : c.atts).filter(a => !isMailLine(a, x.r));   // 이번 차수 기록만(«2차 TM» 줄은 2차) — 위 숫자와 같은 기록
         const lines = tmAtts.filter(a => a.note).map(a => `${mdOf(a.at)} ${a.note}`);
         if(tmAtts.length) lines.push(`▶ ${followUpLine(c, x.r)}`);
         const xr = ws.getRow(y++);
@@ -967,13 +962,15 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
     rounds.forEach(r => {
       const c = row.cells[r.id];
       if(!c){ vals.push('', '', '', '', ''); return; }
-      const a = c.atts[0];
+      /* 이번 차수 기록만(«2차 TM» 줄은 2차 — phaseAttempts, 12-14 점검 2) — 담당자별 현황 TM 횟수와 같은 기록 */
+      const cur = c.sc ? c.sc.cur : c.atts;
+      const a = cur[0];
       vals.push(a ? String(a.at).slice(0, 10) : '',
         c.m.closed_at && !c.m.goal_at ? `끝냄${c.m.closed_reason ? `(${c.m.closed_reason})` : ''}` : a ? (REACTIONS[a.reaction]?.label || a.reaction) : '',
-        c.atts.length || '',
+        (String(r.channel || 'TM').toUpperCase() === 'TM' ? excelCells(c, r).tmN : cur.length) || '',
         c.m.goal_at ? `달성 ${c.m.goal_at}` : '',
         // 엑셀에 손으로 적던 순서대로 — 오래된 것이 위
-        c.atts.slice().reverse().filter(a => !isMailLine(a, r)).map(attLine).join('\n'));
+        cur.slice().reverse().filter(a => !isMailLine(a, r)).map(attLine).join('\n'));
     });
     const xr = ws.getRow(5 + i);
     xr.values = vals;
@@ -1002,7 +999,7 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
   /* ── 기록 ── TM 통화 중 관심·부정 같은 의미 있는 기록 한 줄씩. 뺄 줄: DM·메일 줄(isMailLine) + 부재중·번호 오류(SIMPLE_REACTIONS).
      기업 담당자 성명·연락처·이메일은 둔다(그 줄을 건 번호·통화자 칸만 없앴다). 마지막 칸 «팔로업»은 그 기업·차수의 지금 상태 한 줄 — 마지막 기록 줄에만 */
   const ls = wb.addWorksheet('기록', { views: [{ state: 'frozen', ySplit: 1 }] });
-  const LH = [['차수', 22], ['기업명', 24], ['담당자', 10], ['연락처', 20], ['이메일', 26], ['대표 전화', 14], ['대표 메일', 24], ['일시', 15], ['담당(우리)', 9], ['채널', 6], ['반응', 8], ['메모', 50], ['팔로업', 44]];
+  const LH = [['차수', 22], ['기업명', 24], ['담당자', 10], ['연락처', 20], ['이메일', 26], ['대표 전화', 14], ['대표 메일', 24], ['일시', 15], ['통화한 사람', 10], ['줄 담당', 10], ['채널', 6], ['반응', 8], ['메모', 50], ['팔로업', 44]];
   LH.forEach(([h, w], i) => { headCell(ls.getCell(1, i + 1), C_HEAD, h); ls.getColumn(i + 1).width = w; });
   const rIds = new Set(rounds.map(r => r.id));
   const nameOf = new Map(rows.map(r => [r.org_id, r.name]));
@@ -1017,7 +1014,7 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
   kept.forEach((a, i) => {
     const xr = ls.getRow(2 + i);
     const c = cellOf.get(a.member_id);
-    xr.values = [roundById(a.round_id)?.name || '', nameOf.get(a.org_id) || '', ...(c ? personCells(c) : ['', '', '']), repOf(a.org_id).phone, repOf(a.org_id).email, a.at || '', a.by_name || '', a.channel || '',
+    xr.values = [roundById(a.round_id)?.name || '', nameOf.get(a.org_id) || '', ...(c ? personCells(c) : ['', '', '']), repOf(a.org_id).phone, repOf(a.org_id).email, a.at || '', callerOf(a), c ? ownerOf(c.m) : '', a.channel || '',   // 통화한 사람 = 건 사람 정본, 줄 담당 = 담당 정본(12-14 점검 3·4)
       REACTIONS[a.reaction]?.label || a.reaction || '', a.note || '', c && lastOf.get(a.member_id) === a ? followUpLine(c, roundById(a.round_id)) : ''];
     xr.eachCell({ includeEmpty: true }, (cell) => { cell.font = FONT; cell.border = { top: BORDER, left: BORDER, bottom: BORDER, right: BORDER }; });
   });

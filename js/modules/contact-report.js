@@ -14,10 +14,10 @@
 import { CONTACT_ROUNDS, CONTACT_ATTEMPTS } from '../state.js';
 import { REACTIONS, currentRoundId, tagsOf } from './contact-tab.js';
 import { peopleOf } from '../domain/rounds.js';
-import { roundById, membersOf, attemptsOf, memberName, evLabel, repOf } from '../domain/rounds.js';
+import { roundById, membersOf, attemptsOf, memberName, evLabel, repOf, ownerOf, callerOf, statCell, chKey, CHANNEL_KEYS } from '../domain/rounds.js';   // 담당·건 사람 정본
+import { orgStats } from '../domain/contact-stats.js';   // 기업 수·대상(분모 규칙 BASE_RULE) 정본
 import { BUCKET } from './contact-grid.js';
 import { escapeHtml, escAttr, td } from '../utils.js';
-import { repLabel } from '../domain/sales-reps.js';
 import { trackAction } from '../core/audit-log.js';
 
 const BUCKETS = ['관심 상', '관심 중·하', '부정', '미연결'];
@@ -62,28 +62,31 @@ export function roundReport(r, d){
   const atts = CONTACT_ATTEMPTS.filter(a => a.round_id === r.id && dayOf(a) <= d);
   const byStaff = new Map();
   atts.forEach(a => {
-    const k = a.by_name || a.by_email || '(이름 없음)';
+    const k = callerOf(a);   // 건 사람 — 이름이 빈 메일 DM은 같은 메일의 이름으로(12-14)
     if(!byStaff.has(k)) byStaff.set(k, { day: 0, week: 0, total: 0, ...Object.fromEntries(BUCKETS.map(b => [b, 0])) });
     const s = byStaff.get(k);
     s.total++;
     if(dayOf(a) >= mon) s.week++;
     if(dayOf(a) === d){ s.day++; const b = BUCKET[a.reaction]; if(s[b] !== undefined) s[b]++; }
   });
-  /* 담당 배정별 — 맡은 곳 기준(누가 걸었든). 주간 회의에서 보는 숫자: 연락한 곳·메일 확보·관심 상 */
-  const byOwner = new Map();
+  /* 담당 배정별 — 맡은 곳 기준(누가 걸었든). 주간 회의에서 보는 숫자: 연락한 곳·메일 확보·관심 상.
+     담당 = ownerOf(줄 담당, 없으면 차수 담당), 기록은 이번 차수 것만(«2차 TM» 줄은 2차) — 담당자 비교 요약과 같은 기준(12-14).
+     단위는 기업 수(org_id, orgStats). 진행률 분모(base)는 분모 규칙(contact-stats.js BASE_RULE)을 따른다 */
+  const own = new Map();   // 담당 → [statCell]
   membersOf(r.id).forEach(m => {
-    const k = repLabel(m.assignee) || '(담당 없음)';
-    if(!byOwner.has(k)) byOwner.set(k, { total: 0, touched: 0, mail: 0, eco: 0, week: 0, ...Object.fromEntries(BUCKETS.map(b => [b, 0])) });
-    const s = byOwner.get(k);
-    const ma = attemptsOf(m.id).filter(a => dayOf(a) <= d);
-    s.total++;
-    if(ma.length) s.touched++;
-    const b = ma.length && BUCKET[ma[0].reaction];
-    if(b && s[b] !== undefined) s[b]++;
-    if(peopleOf(m).some(p => /@/.test(String(p.email1 || '') + String(p.email2 || '')))) s.mail++;
-    if(tagsOf(m).includes('특별관 후보')) s.eco++;
-    s.week += ma.filter(a => dayOf(a) >= mon).length;
+    const k = ownerOf(m);
+    if(!own.has(k)) own.set(k, []);
+    own.get(k).push(statCell(m, attemptsOf(m.id).filter(a => dayOf(a) <= d)));
   });
+  const OPTS = { bucketOf: (k) => BUCKET[k], negOf: (a) => BUCKET[a.reaction] === '부정', buckets: BUCKETS };
+  const byOwner = new Map([...own.entries()].map(([k, cells]) => {
+    const s = orgStats(cells, OPTS);   // 맡은 곳·연락한 곳·반응별·대상(base) = 기업 수(org_id) — 비교 요약과 같은 함수
+    const orgsWith = (f) => new Set(cells.filter(f).map(c => c.org)).size;
+    s.mail = orgsWith(c => peopleOf(c.m).some(p => /@/.test(String(p.email1 || '') + String(p.email2 || ''))));
+    s.eco = orgsWith(c => tagsOf(c.m).includes('특별관 후보'));
+    s.week = cells.reduce((n, c) => n + c.cur.filter(a => dayOf(a) >= mon).length, 0);   // 이번 주 건 — 건수
+    return [k, s];
+  }));
   const trend = Array.from({ length: 14 }, (_, i) => shift(d, i - 13)).map(day => {
     const xs = atts.filter(a => dayOf(a) === day);
     return { day, n: xs.length, orgs: new Set(xs.map(a => a.member_id)).size, pos: xs.filter(a => BUCKET[a.reaction] === '관심 상').length };
@@ -210,7 +213,7 @@ function roundWeekText(r, d){
   L.push(`· 요일별: ${days.map(x => `${WD[new Date(x + 'T00:00').getDay()]} ${wk.filter(a => dayOf(a) === x).length}`).join(' · ')}`);
   /* 담당자별 */
   const st = new Map();
-  wk.forEach(a => { const k = a.by_name || a.by_email || '(이름 없음)'; if(!st.has(k)) st.set(k, []); st.get(k).push(a); });
+  wk.forEach(a => { const k = callerOf(a); if(!st.has(k)) st.set(k, []); st.get(k).push(a); });
   if(st.size){
     L.push('· 담당자별');
     [...st.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([k, xs]) => {
@@ -241,11 +244,12 @@ function roundWeekText(r, d){
 /* ── 기업별 — 그 행사의 모든 차수 명단을 합쳐, 담당자마다 곳별 컨택(최근 먼저) ──
    담당 = 명단 줄의 담당 배정, 없으면 차수 담당. */
 let coStaff = '';   // 기업별 — 담당자 하나만 보기(비면 전체)
-let coCh = '';      // 기업별 — 채널(TM·DM…) 하나만 보기(비면 전체)
-const coOwner = (m) => repLabel(m.assignee || roundById(m.round_id)?.owner) || '(담당 없음)';
+let coCh = '';      // 기업별 — 채널(TM·DM·문자) 하나만 보기(비면 전체)
+/* 기록 채널 — 정본 chKey(기록 칸 → 차수 채널 → TM, 메일 결과는 DM). 채널이 빈 기록은 차수 채널을 따라 TM 쪽에 든다(12-14 점검 5) — TM + DM + 문자 = 전체 */
+const coOwner = (m) => ownerOf(m);   // 담당 정본 — 비교 요약과 같은 이름
 function companyRows(r, d){
   return CONTACT_ROUNDS.filter(x => x.event_id === r.event_id).flatMap(x => membersOf(x.id))
-    .map(m => ({ m, rn: roundById(m.round_id)?.name || '', owner: coOwner(m), atts: attemptsOf(m.id).filter(a => dayOf(a) <= d && (!coCh || (a.channel || '') === coCh)) }))
+    .map(m => ({ m, rn: roundById(m.round_id)?.name || '', owner: coOwner(m), atts: attemptsOf(m.id).filter(a => dayOf(a) <= d && (!coCh || chKey(a) === coCh)) }))
     .sort((a, b) => String(b.atts[0]?.at || '').localeCompare(String(a.atts[0]?.at || '')) || memberName(a.m).localeCompare(memberName(b.m)));
 }
 function companyGroups(r, d){
@@ -253,7 +257,7 @@ function companyGroups(r, d){
   companyRows(r, d).forEach(x => { if(!g.has(x.owner)) g.set(x.owner, []); g.get(x.owner).push(x); });
   return [...g.entries()].sort((a, b) => (a[0] === '(담당 없음)') - (b[0] === '(담당 없음)') || a[0].localeCompare(b[0]));
 }
-const attLine = (a) => `${dayOf(a)} ${a.channel || ''} ${REACTIONS[a.reaction]?.label || ''}${a.by_name ? ` (${a.by_name})` : ''}${a.note ? ` — ${a.note}` : ''}`;
+const attLine = (a) => `${dayOf(a)} ${chKey(a)} ${REACTIONS[a.reaction]?.label || ''} (${callerOf(a)})${a.note ? ` — ${a.note}` : ''}`;
 function companyText(r, d){
   const L = [`[${evLabel(r.event_id)}] 전체 차수${coCh ? ` ${coCh}` : ''} — ${fmtDay(d)} 기준 담당자별 기업 컨택`];
   companyGroups(r, d).filter(([k]) => !coStaff || k === coStaff).forEach(([k, xs]) => {
@@ -371,7 +375,7 @@ export function renderReport(){
       </select>` : repKind === 'company' ? `<select onchange="setCoStaff(this.value)" style="font-size:11.5px;border:1px solid var(--i6);border-radius:5px;padding:3px 5px">
         <option value="">담당자 전체</option>${companyGroups(r, d).map(([k]) => `<option value="${escAttr(k)}"${coStaff === k ? ' selected' : ''}>${escapeHtml(k)}</option>`).join('')}
       </select><select onchange="setCoCh(this.value)" style="font-size:11.5px;border:1px solid var(--i6);border-radius:5px;padding:3px 5px">
-        <option value="">TM·DM 전체</option>${[...new Set(CONTACT_ATTEMPTS.filter(a => roundById(a.round_id)?.event_id === r.event_id).map(a => a.channel).filter(Boolean))].sort().map(x => `<option value="${escAttr(x)}"${coCh === x ? ' selected' : ''}>${escapeHtml(x)}</option>`).join('')}
+        <option value="">TM·DM 전체</option>${CHANNEL_KEYS.filter(x => CONTACT_ATTEMPTS.some(a => roundById(a.round_id)?.event_id === r.event_id && chKey(a) === x)).map(x => `<option value="${escAttr(x)}"${coCh === x ? ' selected' : ''}>${escapeHtml(x)}</option>`).join('')}
       </select><span style="font-size:10.5px;color:var(--i4)">${escapeHtml(evLabel(r.event_id))} 모든 차수 합침</span>` : ''}`,
       repKind === 'company' ? companyTableHtml(r, d)
       : repKind === 'weekly'
@@ -389,9 +393,9 @@ export function renderReport(){
     ${byOwner.length > 1 || byOwner[0]?.[0] !== '(담당 없음)' ? box('담당 배정별', `<table style="width:100%;border-collapse:collapse"><thead><tr><th style="${thl}">담당</th>
         <th style="${th}">맡은 곳</th><th style="${th}">연락한 곳</th><th style="${th}">진행률</th><th style="${th}">메일 확보</th>${BUCKETS.map(b => `<th style="${th}">${b}</th>`).join('')}<th style="${th}">특별관 후보</th><th style="${th}">이번 주 건</th></tr></thead><tbody>
       ${byOwner.map(([k, s]) => `<tr><td style="${tdl}">${escapeHtml(k)}</td><td style="${tdc}">${s.total}</td><td style="${tdc}">${s.touched}</td>
-        <td style="${tdc};color:var(--a);font-weight:600">${pct(s.touched, s.total)}%</td><td style="${tdc}">${s.mail || ''}</td>
+        <td style="${tdc};color:var(--a);font-weight:600" title="대상 ${s.base}곳(끝냄·부정 뺌) 중 ${s.touched}곳">${pct(s.touched, s.base)}%</td><td style="${tdc}">${s.mail || ''}</td>
         ${BUCKETS.map(b => `<td style="${tdc}">${s[b] || ''}</td>`).join('')}<td style="${tdc}">${s.eco || ''}</td><td style="${tdc}">${s.week || ''}</td></tr>`).join('')}
-      </tbody></table>`, '<span style="font-size:10.5px;color:var(--i4)">맡은 곳 기준 — 메일 확보는 담당자 메일이 있는 곳</span>') : ''}
+      </tbody></table>`, '<span style="font-size:10.5px;color:var(--i4)">맡은 곳 기준 · 이번 차수 기록만 — 진행률 대상은 끝냄·부정 뺌, 메일 확보는 담당자 메일이 있는 곳</span>') : ''}
 
     ${box('담당자별', byStaff.length ? `<table style="width:100%;border-collapse:collapse"><thead><tr><th style="${thl}">담당</th>
         <th style="${th}">${fmtDay(d)}</th>${BUCKETS.map(b => `<th style="${th}">${b}</th>`).join('')}<th style="${th}">이번 주</th><th style="${th}">누계</th></tr></thead><tbody>

@@ -3,8 +3,10 @@
    (modules/contact-tab.js에서 옮겼다 — 탭 화면 파일에 기대지 않게)
 ═══════════════════════════════════════════════════════════════ */
 
-import { CONTACT_ROUNDS, ROUND_MEMBERS, CONTACT_ATTEMPTS, EVENT_LIST, CO_DB, COMPANY_SECTORS, contacts, participations, hasLeft, isWalkInOnly } from '../state.js';
+import { CONTACT_ROUNDS, ROUND_MEMBERS, CONTACT_ATTEMPTS, EVENT_LIST, CO_DB, COMPANY_SECTORS, contacts, participations, hasLeft, isWalkInOnly, STAFF_EXT } from '../state.js';
 import { td } from '../utils.js';
+import { repLabel } from './sales-reps.js';
+import * as CS from './contact-stats.js';
 
 /* ══════════════════════════════════════════
    조회
@@ -32,7 +34,8 @@ export const attemptsOf = (mid) => newestFirst(CONTACT_ATTEMPTS.filter(a => a.me
    새 담당이 처음 거는 것처럼 묻게(오너 12-14 «1차 TM 때 한 내용을 안 보이게»).
    2차 시작 = 그 줄에 «2차 TM»이 붙은 시각인데 줄마다 남아 있지 않다(tags에는 시각이 없다) → 붙인 날 2026-12-14.
    그날 붙이기 전 통화 기록은 0건이었다(운영 적용 보고 12-14). 1차 기록은 지우지 않는다 —
-   카드에서 «1차 기록 N건»으로 접어 두고, 현황표·진행률·담당자별·엑셀은 모든 기록을 그대로 센다. ── */
+   카드에서 «1차 기록 N건»으로 접어 두고, 담당 몫 숫자(담당자 비교 요약·현황표·보고·엑셀)도 2차 기록만 센다
+   (12-14 오너 «진행해» — 정본 domain/contact-stats.js, 1차는 «1차 참고»로 따로). ── */
 export const TM2 = '2차 TM';
 export const TM2_START = '2026-12-14';   // 다른 차수에 2차 TM을 붙일 때는 줄마다 붙인 시각이 필요
 export const isTm2 = (m) => String(m?.tags || '').split(',').map(s => s.trim()).includes(TM2);
@@ -42,6 +45,29 @@ export function phaseAttempts(m, atts = attemptsOf(m.id)){
   const cur = [], prev = [];
   atts.forEach(a => (String(a.at || '') >= TM2_START ? cur : prev).push(a));
   return { cur, prev };
+}
+
+/* ── 담당·건 사람·채널 정본 (domain/contact-stats.js를 화면 데이터에 잇는다) ──
+   ownerOf(m)    담당 = 줄 담당 배정, 없으면 차수 담당 — 보이는 이름(repLabel), 둘 다 없으면 «(담당 없음)»
+   callerOf(a)   건 사람 = by_name, 비면 by_email로 이름을 찾는다(같은 메일의 다른 기록 · 직원 자리 번호 표)
+   isDmAtt(a, r) DM 기록인가(채널 DM 또는 메일 발송 결과) / isTmAtt(a, r) TM(전화) 기록인가 — 문자는 둘 다 아니다 */
+export { orgStats, callerCounts, NO_OWNER } from './contact-stats.js';
+export const ownerOf = (m) => CS.ownerOf(m, roundById(m?.round_id), repLabel);
+let nameIdx = null, nameSig = '';
+export function callerOf(a){
+  const sig = `${CONTACT_ATTEMPTS.length}|${Object.keys(STAFF_EXT).length}`;
+  if(!nameIdx || sig !== nameSig){ nameIdx = CS.callerNameIndex(CONTACT_ATTEMPTS, STAFF_EXT); nameSig = sig; }
+  return CS.callerOf(a, nameIdx, repLabel);
+}
+const chOfRound = (a, r) => r?.channel || roundById(a?.round_id)?.channel || '';
+export const isDmAtt = (a, r) => CS.isDmAtt(a, chOfRound(a, r));
+export const isTmAtt = (a, r) => CS.isTmAtt(a, chOfRound(a, r));
+export const chKey = (a, r) => CS.chKeyOf(a, chOfRound(a, r));   // TM·DM·문자 중 하나 — 보고 탭 채널 거르기
+export { CHANNEL_KEYS } from './contact-stats.js';
+/* 명단 줄 하나를 숫자 세기 꼴로 — cur(이번 차수 기록)·prev(1차)·all, 모두 최근 것부터 */
+export function statCell(m, atts = attemptsOf(m.id)){
+  const { cur, prev } = phaseAttempts(m, atts);
+  return { org: m.org_id, m, ch: roundById(m.round_id)?.channel || '', cur, prev, all: atts };
 }
 export const evOf = (key) => EVENT_LIST.find(e => e.key === key) || null;
 export const evLabel = (key) => { const e = evOf(key); return e ? (e.short || e.name || e.key) : (key || '행사 없음'); };

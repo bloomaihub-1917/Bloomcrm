@@ -4,7 +4,8 @@
    지금 보고 있는 차수에서 오늘(서울 날짜) 남긴 TM 기록만 엑셀(.xlsx)로 받는다.
      1장 «담당자별 요약» · 2장 «통화 기록» — 줄은 domain/today-tm.js가 만든다.
    «전체 담당자» / «내 기록만» — 내 기록은 화면 «내 기록 N건»과 같은 기준(by_email = 로그인한 사람).
-   TM 기록만 — 현황표 엑셀과 같은 판정(domain/tm-lines.js isTmLine)으로 DM·문자·메일 반응 줄을 뺀다.
+   TM 기록만 — 현황표 엑셀과 같은 판정(정본 domain/contact-stats.js isTmLine)으로 DM·문자·메일 반응 줄을 뺀다.
+   담당자 = 건 사람(domain/rounds.js callerOf) — 담당자 비교 요약 «오늘 TM(건 사람)»과 같은 이름·같은 건수.
    기업 담당자 칸은 현황표 엑셀과 같은 personCells를 쓴다.
    DM 보낸 내용·메일 본문은 넣지 않는다. 오늘 기록이 없으면 파일을 만들지 않고 알린다.
 
@@ -14,7 +15,8 @@
 import { CONTACT_ATTEMPTS, ROUND_MEMBERS, currentUser } from '../../state.js';
 import { REACTIONS } from '../../modules/contact-tab.js';
 import { personCells } from '../../modules/contact-grid.js';
-import { roundById, evLabel, coOf, coName, repOf } from '../../domain/rounds.js';
+import { roundById, evLabel, coOf, coName, repOf, callerOf, ownerOf } from '../../domain/rounds.js';   // 건 사람·줄 담당 정본 — 비교 요약과 같은 이름
+import { prevSummary } from './tm-sheet-io.js';   // 1차 요약 — TM 작업 엑셀과 같은 글
 import { seoulDay, todayTmAttempts, todayTmAoa } from '../../domain/today-tm.js';
 import { showSaveErrorToast } from '../../api.js';
 import { escapeHtml } from '../../utils.js';
@@ -36,16 +38,16 @@ export function exportTodayTm(rid, who = 'all'){
     const m = memberOf.get(a.member_id);
     const [person, personTel, personMail] = m ? personCells({ m }) : ['', '', ''];
     const rep = repOf(a.org_id || m?.org_id);
-    return { org: coName(coOf(a.org_id || m?.org_id)) || m?.org_name || '(이름 없음)', repPhone: rep.phone, repMail: rep.email, person, personTel, personMail };
+    return { org: coName(coOf(a.org_id || m?.org_id)) || m?.org_name || '(이름 없음)', owner: m ? ownerOf(m) : '', prev: m ? prevSummary(m) : '', repPhone: rep.phone, repMail: rep.email, person, personTel, personMail };
   };
   const scope = mine ? '내 기록' : '전체 담당자';
   const title = `[${evLabel(r.event_id)}] ${r.channel || 'TM'} · ${r.name} — ${day} TM 결과 (${scope})`;
-  const { summary, detail, count } = todayTmAoa(list, { title, label: (k) => REACTIONS[k]?.label || k, info });
+  const { summary, detail, count } = todayTmAoa(list, { title, label: (k) => REACTIONS[k]?.label || k, info, caller: callerOf });
 
   const ss = XLSX.utils.aoa_to_sheet(summary);
   ss['!cols'] = [{ wch: 14 }, ...Array(summary[2].length - 1).fill({ wch: 8 })];
   const ds = XLSX.utils.aoa_to_sheet(detail);
-  ds['!cols'] = [{ wch: 12 }, { wch: 26 }, { wch: 9 }, { wch: 16 }, { wch: 50 }, { wch: 14 }, { wch: 24 }, { wch: 12 }, { wch: 18 }, { wch: 24 }];
+  ds['!cols'] = [{ wch: 12 }, { wch: 10 }, { wch: 26 }, { wch: 9 }, { wch: 16 }, { wch: 50 }, { wch: 14 }, { wch: 24 }, { wch: 12 }, { wch: 18 }, { wch: 24 }, { wch: 40 }];
   ds['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: 0, c: detail[0].length - 1 } }) };
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ss, '담당자별 요약');
