@@ -145,7 +145,8 @@ test('양식 — 드롭다운·숨김 열쇠·보호·요약 수식', needLibs, 
   assert.strictEqual(ws.getCell(5, C.next).dataValidation.type, 'date');
   assert.strictEqual(ws.getCell(2, C.rc[0]).protection.locked, false);
   assert.notStrictEqual(ws.getCell(2, 6).protection?.locked, false, '기업명은 잠금');
-  assert.ok(ws.sheetProtection && ws.sheetProtection.sheet, '시트 보호');
+  assert.ok(!ws.sheetProtection?.sheet, '«입력»은 보호 안 함(웹 필터·행 삭제)');
+  assert.ok(wb.worksheets.every(w => !w.sheetProtection?.sheet), '어느 시트도 보호 안 함');
   const ls = wb.getWorksheet('목록');
   assert.deepStrictEqual([2, 3, 4, 5].map(y => ls.getCell(y, 1).value), ['긍정', '보류', '부정', '부재중']);
   /* 요약 — 숫자 칸은 모두 수식(값 하드코딩 없음) */
@@ -427,7 +428,7 @@ test('필터 — 머리글~마지막 줄 전체 열(A부터), 할당·업종·�
   const buf = await wb.xlsx.writeBuffer();
   const sheet = L.XLSX.read(buf, { type: 'buffer' }).Sheets['입력'];
   assert.strictEqual(sheet['!autofilter']?.ref, 'A1:V203', '머리글~마지막 줄, 숨김 A~C부터 마지막 열까지');
-  assert.strictEqual(ws.sheetProtection.autoFilter, true, '보호 아래 거르기 허용');
+  assert.ok(!ws.sheetProtection?.sheet, '«입력» 보호 없음 — 웹 Excel 거르기');
   assert.strictEqual(ws.getCell(2, col('할당')).value, '오늘');
   assert.strictEqual(ws.getCell(172, col('할당')).value, '구분');
   assert.strictEqual(ws.getCell(173, col('할당')).value, '구분');
@@ -498,4 +499,54 @@ test('callerDefault — 통화한 사람 미리 채움·요약 안내, 빼면 �
   const p = planUpload([{ name: 'r.xlsx', rows: aoa }], ctx);
   assert.deepStrictEqual(p.errors.map(e => [e.row, e.why]), [[2, '통화한 사람이 영업담당 목록에 없음']]);
   assert.deepStrictEqual(p.ok.map(o => [o.row, o.by_name]), [[3, '가담당']]);
+});
+
+/* ── 12-16 오너 «OneDrive 웹에서 필터·행 삭제가 안 됨» — «입력» 보호를 뺀다(data/tm-excel/report-onedrive.md) ── */
+const fill = (ws, C, y, k, who, h) => { ws.getCell(y, C.rc[k]).value = 1; ws.getCell(y, C.who).value = who; ws.getCell(y, C.at).value = new Date(Date.UTC(2026, 11, 16, h, 0)); };
+const readBack = async (wb) => L.XLSX.utils.sheet_to_json(L.XLSX.read(await wb.xlsx.writeBuffer(), { type: 'buffer' }).Sheets['입력'], { header: 1, raw: true, defval: '' });
+const ctxMany = (rows) => ({ roundId: 'CR-1', members: new Map(rows.map(r => [r.mid, { id: r.mid, org_id: r.org, round_id: 'CR-1' }])), results: new Map(), reps: new Set(REPS), existing: [] });
+
+test('보호 — «입력» xml에 sheetProtection 없음, 필터 A1:V·숨김 A~C 그대로, «요약»·«목록»도 보호 없음', needLibs, async () => {
+  const { buildTmWorkbook } = await load();
+  const { wb, protect } = buildTmWorkbook(L.ExcelJS, { rows: many(5, '가담당'), results: RESULTS, reps: REPS });
+  await protect();
+  const book = L.XLSX.read(await wb.xlsx.writeBuffer(), { type: 'buffer', cellStyles: true });
+  assert.ok(!book.Sheets['입력']['!protect'], '«입력» 보호 없음');
+  assert.ok(!book.Sheets['요약']['!protect'] && !book.Sheets['목록']['!protect'], '«요약»·«목록»도 보호 없음');
+  assert.match(book.Sheets['입력']['!autofilter'].ref, /^A1:V\d+$/);
+  assert.deepStrictEqual(book.Sheets['입력']['!cols'].slice(0, 3).map(c => !!c.hidden), [true, true, true], '숨김 A~C 그대로');
+});
+
+test('행 삭제 — 기업 줄 몇 개·구분 줄 하나를 지운 파일도 미리보기 정상', needLibs, async () => {
+  const { buildTmWorkbook, planUpload, C } = await load();
+  const rows = many(175, '가담당');
+  const { wb, protect } = buildTmWorkbook(L.ExcelJS, { rows, results: RESULTS, reps: REPS });
+  await protect();
+  const ws = wb.getWorksheet('입력');
+  fill(ws, C, 2, 0, '가담당', 9); fill(ws, C, 10, 3, '가담당', 10); fill(ws, C, 175, 1, '가담당', 11);   // 172·173 = 구분 줄, 175 = 다음 날 둘째 기업
+  ws.getCell(10, C.note).value = '번호 확인 필요';
+  ws.spliceRows(172, 1);   // 구분 줄 «오늘 할당 끝» 지움
+  ws.spliceRows(20, 3);    // 기업 줄 셋 지움
+  ws.spliceRows(5, 1);
+  const p = planUpload([{ name: 'del.xlsx', rows: await readBack(wb) }], ctxMany(rows));
+  assert.strictEqual(p.errors.length, 0, JSON.stringify(p.errors));
+  assert.deepStrictEqual(p.ok.map(x => [x.member_id, x.reaction, x.note]), [['RM-가담당-0', 'positive', ''], ['RM-가담당-8', 'noanswer', '번호 확인 필요'], ['RM-가담당-171', 'hold', '']]);
+  assert.strictEqual(p.rows, 171, '175곳 − 지운 4곳, 남은 구분 줄은 안 셈');
+});
+
+test('열쇠 고침 — 보호가 없어 A~C를 고쳐도 올리기 판정이 막는다(판정 로직 그대로)', needLibs, async () => {
+  const { buildTmWorkbook, planUpload, C } = await load();
+  const rows = many(6, '가담당');
+  const { wb, protect } = buildTmWorkbook(L.ExcelJS, { rows, results: RESULTS, reps: REPS });
+  await protect();
+  const ws = wb.getWorksheet('입력');
+  for(let y = 2; y <= 7; y++) fill(ws, C, y, 0, '가담당', 8 + y);
+  ws.getCell(2, C.mid).value = 'RM-999';   // 없는 줄
+  ws.getCell(3, C.mid).value = 'RM-가담당-4';     // 다른 기업 줄 id만 — 기업 id와 안 맞음
+  ws.getCell(4, C.org).value = 'O-9';      // 기업 id만
+  ws.getCell(5, C.rid).value = 'CR-2';     // 차수
+  ws.getCell(6, C.mid).value = null; ws.getCell(6, C.org).value = null;   // 지움
+  const p = planUpload([{ name: 'key.xlsx', rows: await readBack(wb) }], ctxMany(rows));
+  assert.deepStrictEqual(p.errors.map(e => [e.row, e.why]), [[2, '지금 명단에 없는 줄'], [3, '기업 id가 명단과 다름'], [4, '기업 id가 명단과 다름'], [5, '다른 차수의 줄'], [6, '지금 명단에 없는 줄']]);
+  assert.deepStrictEqual(p.ok.map(x => x.member_id), ['RM-가담당-5'], '고치지 않은 줄만 올라감');
 });

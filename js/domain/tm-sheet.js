@@ -2,7 +2,7 @@
    tm-sheet.js — «TM 작업 엑셀» 양식 만들기와 «엑셀 올리기» 판정 (12-14 오너 «내일은 엑셀에서 TM, 취합해 올리기 한 번»)
 
    양식(buildTmWorkbook): 시트 «입력»(한 줄 = 지금 차수 명단 한 기업) · «목록»(드롭다운 원천) · «요약»(전부 수식).
-     입력 칸 다섯 개(결과·통화한 사람·통화일시·메모·다음 연락일)만 풀고 시트 보호(암호 없음).
+     «입력»은 보호하지 않는다(필터·행 삭제가 웹 Excel에서 되게, 12-16). 시트 보호는 없다(요약 수식도 잠그지 않음).
      숨긴 열쇠 칸(차수 id·명단 줄 id·기업 id)으로 올릴 때 줄을 찾는다.
    올리기(planUpload): 파일 여러 개의 «입력» 줄을 판정 — 올릴 것 / 오류 / 건너뜀(결과 빔) / 이미 있음.
      같은 기록 = 명단 줄(없으면 기업 id) · 통화일시(분까지) · 통화한 사람 · 결과(sameCallKey).
@@ -267,8 +267,10 @@ export function buildTmWorkbook(ExcelJS, { rows: inRows, results, reps, title = 
   for(let c = 3; c <= 4 + nr; c++) ss.getColumn(c).width = 10;
   ss.getColumn(4).width = 22;   // «오늘 할당 완료 N / 170» 글자
 
-  /* 보호 — 입력 칸만 풀림, 암호 없음. 거르기·칸 넓히기는 된다 */
-  const opt = { selectLockedCells: true, selectUnlockedCells: true, formatColumns: true, formatRows: true, autoFilter: true, sort: false };
+  /* 보호 없음 — 세 시트 모두(12-16 오너 결정 «OneDrive 웹에서 필터·행 삭제가 안 됨»):
+     autoFilter 허용(autoFilter="0")을 적어도 보호 시트에서는 Excel이 필터 적용(COM 시험)·행 삭제(deleteRows 금지)를 막고, 웹 Excel은 더 엄격하다.
+     숨김 A~C 열쇠는 올리기 판정(planUpload)이 지킨다 — 고친 열쇠는 «지금 명단에 없는 줄»·«기업 id가 명단과 다름»·«다른 차수의 줄»로 막힌다.
+     입력 칸 노란 바탕·locked:false는 그대로 둔다(어디에 적는지 보이게) */
   /* 목록 — A 결과, B 통화한 사람 (드롭다운 원천, 맨 뒤 시트) */
   const ls = wb.addWorksheet(SHEET_LIST);
   ls.getCell(1, 1).value = '결과'; ls.getCell(1, 2).value = '통화한 사람';
@@ -276,7 +278,8 @@ export function buildTmWorkbook(ExcelJS, { rows: inRows, results, reps, title = 
   RESULT_COLS.forEach(([h], i) => { ls.getCell(2 + i, 1).value = h; });   // 안내용(드롭다운 원천 아님)
   reps.forEach((p, i) => { ls.getCell(2 + i, 2).value = p; });
   ls.getColumn(1).width = 12; ls.getColumn(2).width = 14;
-  return { wb, protect: () => Promise.all([ws.protect('', opt), ss.protect('', opt), ls.protect('', opt)]), lastRow: last, today: todayBlocks.length };
+  return { wb, protect: async () => {},   /* 옛 부르는 쪽 호환 — 아무것도 잠그지 않는다 */
+    lastRow: last, today: todayBlocks.length };
 }
 
 /* ── 올리기 판정 ──
