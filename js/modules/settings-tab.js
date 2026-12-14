@@ -259,7 +259,7 @@ export function switchArchTab(tab){
   if(tab==='ev')     { window.closeEvDetail(); }   // 목록부터 — 상세는 카드를 눌러서 연다
   if(tab==='org')    { window.renderSectorList(); window.mountCodeList('org'); }
   if(tab==='people') { window.renderPartTypeList(); window.renderTagList(); window.renderAliasList(); window.mountCodeList('people'); }
-  if(tab==='common') { window.mountCodeList('common'); }
+  if(tab==='common') { window.renderSalesReps(); window.mountCodeList('common'); }
   if(tab==='equip')  { window.mountEquipCatalog('eqcat-rows', ''); }
   if(tab==='clean')  { window.renderSectorList(); renderCleanCounts(); }
   if(tab==='ai')     { renderAiSettings(); }

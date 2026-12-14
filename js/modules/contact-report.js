@@ -17,6 +17,7 @@ import { peopleOf } from '../domain/rounds.js';
 import { roundById, membersOf, attemptsOf, memberName, evLabel, repOf } from '../domain/rounds.js';
 import { BUCKET } from './contact-grid.js';
 import { escapeHtml, escAttr, td } from '../utils.js';
+import { repLabel } from '../domain/sales-reps.js';
 import { trackAction } from '../core/audit-log.js';
 
 const BUCKETS = ['관심 상', '관심 중·하', '부정', '미연결'];
@@ -71,7 +72,7 @@ export function roundReport(r, d){
   /* 담당 배정별 — 맡은 곳 기준(누가 걸었든). 주간 회의에서 보는 숫자: 연락한 곳·메일 확보·관심 상 */
   const byOwner = new Map();
   membersOf(r.id).forEach(m => {
-    const k = m.assignee || '(담당 없음)';
+    const k = repLabel(m.assignee) || '(담당 없음)';
     if(!byOwner.has(k)) byOwner.set(k, { total: 0, touched: 0, mail: 0, eco: 0, week: 0, ...Object.fromEntries(BUCKETS.map(b => [b, 0])) });
     const s = byOwner.get(k);
     const ma = attemptsOf(m.id).filter(a => dayOf(a) <= d);
@@ -241,7 +242,7 @@ function roundWeekText(r, d){
    담당 = 명단 줄의 담당 배정, 없으면 차수 담당. */
 let coStaff = '';   // 기업별 — 담당자 하나만 보기(비면 전체)
 let coCh = '';      // 기업별 — 채널(TM·DM…) 하나만 보기(비면 전체)
-const coOwner = (m) => m.assignee || roundById(m.round_id)?.owner || '(담당 없음)';
+const coOwner = (m) => repLabel(m.assignee || roundById(m.round_id)?.owner) || '(담당 없음)';
 function companyRows(r, d){
   return CONTACT_ROUNDS.filter(x => x.event_id === r.event_id).flatMap(x => membersOf(x.id))
     .map(m => ({ m, rn: roundById(m.round_id)?.name || '', owner: coOwner(m), atts: attemptsOf(m.id).filter(a => dayOf(a) <= d && (!coCh || (a.channel || '') === coCh)) }))

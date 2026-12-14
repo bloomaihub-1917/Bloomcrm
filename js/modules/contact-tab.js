@@ -27,6 +27,7 @@ import { anyOverlayOpen } from '../overlay-nav.js';
 import { batchCreateExhibitors } from '../api/exh-save.js';
 import { reloadExhibitors } from '../features/exhibition/exh-calc.js';
 import { normalizeCompanyKey } from '../domain/org-names.js';
+import { repLabel, repCode, repChoices, isMeRep } from '../domain/sales-reps.js';   // 담당 이름 — 보일 때 repLabel, 적을 때 repCode
 import { saveRound, deleteRound, saveRoundMember, deleteRoundMembers, addRoundMembers, saveAttempt, deleteAttempt, addAttempts, reclassifyRoundMember } from '../api/exh-save.js';
 import { applyOrgLocal } from '../domain/org-save.js';
 import { escapeHtml, escAttr, td, nowStamp, sectorKey } from '../utils.js';
@@ -163,14 +164,14 @@ export function dncOrgs(eventId){
   return new Set(ROUND_MEMBERS.filter(m => rids.has(m.round_id) && isDnc(m)).map(m => m.org_id));
 }
 export const gradeOf = (m) => (tagsOf(m).find(t => /^소개서 [상중하]$/.test(t)) || '').slice(4);
-const isMine = (m) => !!m.assignee && [currentUser?.name, currentUser?.email].filter(Boolean).includes(m.assignee);
-/* 담당 이름 후보 — 이 행사 차수에 이미 적힌 담당 + 기록을 남긴 사람 + 나 */
+const isMine = (m) => isMeRep(m.assignee, currentUser);
+/* 담당 이름 후보 — 설정 › 영업담당(쓰지 않음 뺌)이 먼저, 그다음 목록에 아직 없는 이름(이 행사 차수에 적힌 담당 + 기록을 남긴 사람 + 나) */
 function ownerNames(r){
-  const s = new Set();
-  CONTACT_ROUNDS.filter(x => x.event_id === r.event_id).forEach(x => { if(x.owner) s.add(x.owner); membersOf(x.id).forEach(m => m.assignee && s.add(m.assignee)); });
-  CONTACT_ATTEMPTS.forEach(a => a.by_name && s.add(a.by_name));
-  if(myName()) s.add(myName());
-  return [...s].sort((a, b) => a.localeCompare(b, 'ko'));
+  const s = [];
+  CONTACT_ROUNDS.filter(x => x.event_id === r.event_id).forEach(x => { if(x.owner) s.push(x.owner); membersOf(x.id).forEach(m => m.assignee && s.push(m.assignee)); });
+  CONTACT_ATTEMPTS.forEach(a => a.by_name && s.push(a.by_name));
+  if(myName()) s.push(myName());
+  return repChoices(s);
 }
 const ownerList = (r) => `<datalist id="ct-owners">${ownerNames(r).map(n => `<option value="${escapeHtml(n)}">`).join('')}</datalist>`;
 export function setContactOwner(v){
@@ -234,7 +235,7 @@ export function renderRoundNav(){
   CONTACT_ROUNDS.forEach(r => { if(!byEv.has(r.event_id)) byEv.set(r.event_id, []); byEv.get(r.event_id).push(r); });
   // 최근 행사가 위로
   // «내 분야만» — 내가 담당인 차수(owner)만 남긴다. 담당 차수가 하나도 없으면 단추를 안 보인다
-  const mine = (r) => !!r.owner && [currentUser?.name, currentUser?.email].filter(Boolean).includes(r.owner);
+  const mine = (r) => isMeRep(r.owner, currentUser);
   const myN = CONTACT_ROUNDS.filter(mine).length;
   if(navMine && myN) byEv.forEach((list, k) => { const f = list.filter(mine); if(f.length) byEv.set(k, f); else byEv.delete(k); });
   const evKeys = [...byEv.keys()].sort((a, b) =>
@@ -335,9 +336,10 @@ export function renderToday(){
   const limit = +r.noanswer_limit || DEFAULT_NOANSWER_LIMIT;
   const sources = [...new Set(all.map(x => x.m.source || ''))].filter(Boolean).sort();
   if(srcFil && !sources.includes(srcFil)) srcFil = '';
-  const owners = [...new Set(all.map(x => x.m.assignee || ''))].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ko'));
+  // 담당 거르기는 보이는 이름으로 — 설정에서 이름을 바꿔도 같은 사람 몫이 한 칸에 모인다
+  const owners = [...new Set(all.map(x => repLabel(x.m.assignee)))].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ko'));
   if(ownFil && !['__me', '__none'].includes(ownFil) && !owners.includes(ownFil)) ownFil = '';
-  const ownN = (f) => all.filter(x => f === '__me' ? isMine(x.m) : f === '__none' ? !x.m.assignee : x.m.assignee === f).length;
+  const ownN = (f) => all.filter(x => f === '__me' ? isMine(x.m) : f === '__none' ? !x.m.assignee : repLabel(x.m.assignee) === f).length;
   const missN = all.filter(x => x.st !== 'done' && missStreak(x.atts) >= limit).length;
   const tDay = today();
   all.forEach(x => { x.notToday = !isDnc(x.m) && x.st !== 'done' && !x.atts.some(a => String(a.at || '').startsWith(tDay)); });
@@ -356,7 +358,7 @@ export function renderToday(){
       : stFil === 'goal' ? isGoal(x.m) : stFil === 'contacted' ? x.atts.length > 0 : x.st === stFil)
     .filter(x => matchQ(x.m, q))
     .filter(x => !srcFil || (x.m.source || '') === srcFil)
-    .filter(x => !ownFil || (ownFil === '__me' ? isMine(x.m) : ownFil === '__none' ? !x.m.assignee : x.m.assignee === ownFil))
+    .filter(x => !ownFil || (ownFil === '__me' ? isMine(x.m) : ownFil === '__none' ? !x.m.assignee : repLabel(x.m.assignee) === ownFil))
     .filter(x => !missFil || (x.st !== 'done' && missStreak(x.atts) >= limit))
     .filter(x => !notTodayFil || stFil === 'dnc' || x.notToday)
     .filter(x => !intFil || stFil === 'dnc' || intHit(x, intFil))
@@ -574,7 +576,7 @@ function renderEventAll(el){
             <th style="${th};text-align:right">지금 할 곳</th><th style="${th};text-align:right">목표 달성</th><th style="${th};text-align:right">기록</th></tr></thead>
           <tbody>${rows.map(x => `<tr style="cursor:pointer;${x.r.status === 'closed' ? 'opacity:.55' : ''}" onclick="pickRound('${escAttr(x.r.id)}')" title="이 차수로 가기">
             <td style="${tdc}"><span class="pill p-gray" style="padding:1px 5px;margin-right:4px">${escapeHtml(x.r.channel || 'TM')}</span>${escapeHtml(x.r.name || '(이름 없음)')}${x.r.status === 'closed' ? ' <span style="color:var(--i4);font-size:var(--fs-10_5)">종료</span>' : ''}</td>
-            <td style="${tdc};color:var(--i3)">${escapeHtml(x.r.owner || '')}</td>
+            <td style="${tdc};color:var(--i3)">${escapeHtml(repLabel(x.r.owner))}</td>
             ${num(x.n)}${num(x.contacted)}${num(x.now, 'var(--a)')}${num(x.goal, 'var(--g)')}${num(x.atts)}</tr>`).join('')}
             <tr style="font-weight:700"><td style="${tdc}">합계</td><td style="${tdc}"></td>${num(tot.n)}${num(tot.contacted)}${num(tot.now)}${num(tot.goal)}${num(tot.atts)}</tr>
           </tbody>
@@ -700,7 +702,7 @@ function card(r, { m, atts, prev = [], st, int = interestOf(atts), dnc = isDnc(m
       ${int ? `<span class="pill ${REACTIONS[int].cls}" title="마지막 관심 반응">${INTEREST[int]}</span>` : ''}
       ${dnc ? `<span class="pill p-red">🚫 연락 안 함</span>` : dncElse ? `<span class="pill p-red" title="같은 행사의 다른 차수에서 연락 안 함으로 옮긴 곳">🚫 다른 차수에서 연락 안 함</span>` : ''}
       ${tagsOf(m).filter(t => t !== DNC).map(t => `<span class="pill ${t === '특별관 후보' ? 'p-green' : t === DEAL ? 'p-purple' : t === '소개서 하' ? 'p-amber' : 'p-gray'}">${t === '특별관 후보' ? '🌱 ' : t === DEAL ? '💬 ' : ''}${escapeHtml(t)}</span>`).join('')}
-      <span class="ct-sub">${[co?.country, m.source ? `출처 ${m.source}` : '', m.assignee ? `👤 ${m.assignee}` : ''].filter(Boolean).map(escapeHtml).join(' · ')}</span>
+      <span class="ct-sub">${[co?.country, m.source ? `출처 ${m.source}` : '', m.assignee ? `👤 ${repLabel(m.assignee)}` : ''].filter(Boolean).map(escapeHtml).join(' · ')}</span>
       <span class="ct-h-r">
         ${miss ? `<span class="ct-sub">미연결 ${miss}번 이어짐</span>` : ''}
         <span class="pill ${goal ? 'p-green' : s.cls}">${exh ? '목표 달성 · 전시 등록됨' : m.goal_at ? `목표 달성 ${escapeHtml(m.goal_at.slice(5))}` : m.closed_at ? `끝냄${m.closed_reason ? ` · ${escapeHtml(m.closed_reason)}` : ''}` : escapeHtml(s.label(verb))}${
@@ -836,7 +838,7 @@ export function openContactCat(det, mid){
       <input type="radio" name="${nm}" value="r:${escAttr(x.r.id)}"${x.here ? ' checked' : ''}${x.dup ? ' disabled' : ''}>
       <span class="ct-cat-nm">${escapeHtml(x.cat)}</span>${x.r.name !== x.cat ? `<span class="ct-cat-k">${escapeHtml(x.r.name)}</span>` : ''}
       ${x.here ? '<span class="ct-cat-now">지금</span>' : x.dup ? '<span class="ct-cat-k">이미 명단에 있음</span>' : ''}
-      <span class="ct-cat-n">${x.r.owner ? escapeHtml(x.r.owner) + ' · ' : ''}${x.n}곳</span></label>`;
+      <span class="ct-cat-n">${x.r.owner ? escapeHtml(repLabel(x.r.owner)) + ' · ' : ''}${x.n}곳</span></label>`;
   let lastG = null;
   const list = rounds.map(x => {
     const g = x.side ? '바이어' : (x.group || '분야');
@@ -857,7 +859,7 @@ export function openContactCat(det, mid){
       ${loose.length ? `<div class="ct-cat-g">차수 없음 — 기업DB만 바뀌어요</div>${loose.map(s => `<label class="ct-cat-i ct-cat-loose" data-q="${escapeHtml(s)}">
         <input type="radio" name="${nm}" value="s:${escapeHtml(s)}"><span class="ct-cat-nm">${escapeHtml(s)}</span></label>`).join('')}` : ''}
     </div>
-    <label class="ct-cat-opt"><input type="checkbox" id="cc-hand-${id}"> 새 차수 담당에게 넘기기 <span class="ct-cat-k">(기본: 담당 그대로${m.assignee ? ` · ${escapeHtml(m.assignee)}` : ''})</span></label>
+    <label class="ct-cat-opt"><input type="checkbox" id="cc-hand-${id}"> 새 차수 담당에게 넘기기 <span class="ct-cat-k">(기본: 담당 그대로${m.assignee ? ` · ${escapeHtml(repLabel(m.assignee))}` : ''})</span></label>
     ${atts.length || m.next_at ? `<div class="ct-cat-k">${[atts.length ? `연락 기록 ${atts.length}건` : '', m.next_at ? `다음 연락일 ${escapeHtml(m.next_at.slice(5))}` : ''].filter(Boolean).join('·')} 같이 가요</div>` : ''}
     <div class="ct-cat-acts">
       <button type="button" class="btn bs" onclick="this.closest('details').removeAttribute('open')">취소</button>
@@ -1145,7 +1147,7 @@ function editForm(m){
     ${f('call_hours', '통화 가능 시간', 'text', '오후 1시~4시')}
     ${f('source', '명단', 'text', '2022 전시 국내')}
     <label style="display:flex;flex-direction:column;gap:2px;font-size:var(--fs-10_5);color:var(--i4);flex:1;min-width:120px">담당
-      <input id="rmf-assignee-${escAttr(m.id)}"${pre.assignee !== undefined ? ' class="ct-ai-in"' : ''} list="ct-owners" value="${escapeHtml(val('assignee'))}" placeholder="이름" style="font-size:var(--fs-11_5);padding:4px 6px;border:1px solid var(--i6);border-radius:var(--rd-4)">
+      <input id="rmf-assignee-${escAttr(m.id)}"${pre.assignee !== undefined ? ' class="ct-ai-in"' : ''} list="ct-owners" value="${escapeHtml(repLabel(val('assignee')))}" placeholder="이름" style="font-size:var(--fs-11_5);padding:4px 6px;border:1px solid var(--i6);border-radius:var(--rd-4)">
       ${ownerList(roundById(m.round_id) || { event_id: '' })}</label>
     <label style="display:flex;flex-direction:column;gap:2px;font-size:var(--fs-10_5);color:var(--i4);min-width:100px">소개자료 등급
       <select id="rmf-grade-${escAttr(m.id)}" style="font-size:var(--fs-11_5);padding:4px 6px;border:1px solid var(--i6);border-radius:var(--rd-4)">
@@ -1386,7 +1388,7 @@ export async function saveContactMemberEdit(mid){
   if(grade) tags.push(`소개서 ${grade}`);
   if(eco) tags.push('특별관 후보');
   const patch = { caution: v('caution'), hold_until: v('hold_until'), call_hours: v('call_hours'), source: v('source'),
-    assignee: v('assignee'), tags: tags.join(',') };
+    assignee: repCode(v('assignee')), tags: tags.join(',') };
   editOpen.delete(mid); clearAiFill(mid, 'edit');
   await patchMember(m, patch);
 }
@@ -1660,7 +1662,7 @@ function coSummary(r, m, co, people){
   const pBody = people.map(p => `<div><b>${escapeHtml(p.nameKo || p.nameEn || '')}</b> <span class="ct-sum-k">${escapeHtml([p.deptKo, p.titleKo].filter(Boolean).join(' '))}</span>${
     eventsOfPerson(p.id).slice(0, 3).map(e => ` <span class="pill ${e.key === r.event_id ? 'p-blue' : 'p-gray'}">${escapeHtml(e.label)}</span>`).join('')}</div>`).join('')
     + (left ? `<div class="ct-sum-k">퇴사 ${left}명</div>` : '');
-  const ourBody = kv('우리 담당', escapeHtml(m.assignee || '없음')) + kv('주의사항', m.caution ? `<span style="color:var(--re)">${escapeHtml(m.caution)}</span>` : '')
+  const ourBody = kv('우리 담당', escapeHtml(repLabel(m.assignee) || '없음')) + kv('주의사항', m.caution ? `<span style="color:var(--re)">${escapeHtml(m.caution)}</span>` : '')
     + kv('통화 가능 시간', escapeHtml(m.call_hours || ''));
   const notes = newestFirst(CONTACT_ATTEMPTS.filter(a => a.org_id === m.org_id && String(a.note || '').trim())).slice(0, 5);
   const noteBody = notes.map(a => { const rr = roundById(a.round_id);
@@ -1938,7 +1940,7 @@ export function openRoundEditor(id){
       <label style="flex:1;display:flex;flex-direction:column;gap:3px;font-size:var(--fs-11);color:var(--i3);margin-bottom:9px">분야 — 이 분야로 기업DB에 들어오는 기업이 이 차수에 자동으로 붙어요
         ${roundSectorSelect(r)}</label>
       <label style="flex:1;display:flex;flex-direction:column;gap:3px;font-size:var(--fs-11);color:var(--i3);margin-bottom:9px">분야 담당자 — 새로 붙는 기업의 담당이 돼요
-        <input id="re-owner" list="ct-owners" value="${escapeHtml(r?.owner || '')}" placeholder="이름" style="font-size:var(--fs-12_5);padding:6px 8px;border:1px solid var(--i6);border-radius:var(--rs)">
+        <input id="re-owner" list="ct-owners" value="${escapeHtml(repLabel(r?.owner))}" placeholder="이름" style="font-size:var(--fs-12_5);padding:6px 8px;border:1px solid var(--i6);border-radius:var(--rs)">
         ${ownerList(r || { event_id: evSel })}</label>
     </div>
     ${fld('re-note', '메모', r?.note || '')}
@@ -1960,7 +1962,7 @@ export async function saveRoundEditor(id){
   const ch = document.querySelector('#re-ch .seg-b.on')?.dataset.ch || 'TM';
   const data = { event_id: v('re-ev'), name, channel: ch, purpose: v('re-purpose'), goal: v('re-goal'),
     date_from: v('re-from'), date_to: v('re-to'), noanswer_limit: v('re-limit'), retry_hours: v('re-retry'), note: v('re-note'), script_url: v('re-script'),
-    sector: v('re-sector'), owner: v('re-owner'), goal_exh: document.getElementById('re-goal-exh')?.checked ? 'yes' : '' };
+    sector: v('re-sector'), owner: repCode(v('re-owner')), goal_exh: document.getElementById('re-goal-exh')?.checked ? 'yes' : '' };
   const old = id ? roundById(id) : null;
   if(old){
     const before = { ...old };
@@ -1991,14 +1993,14 @@ async function giveUnassigned(rid, who){
   ms.forEach(m => { m.assignee = mainOwnerFor(r, m.org_id) || who; });
   const res = await postToSheet({ sheet: 'round_members', action: 'batchUpsert', dataRows: ms.map(m => ({ id: m.id, assignee: m.assignee })) }, '분야 담당 지정');
   if(!res.ok){ ms.forEach(m => { m.assignee = ''; }); return; }
-  trackAction('edit', '컨택 담당 나누기', roundById(rid)?.name || '', `담당 없던 ${ms.length}곳 → ${escapeHtml(who)}`);
+  trackAction('edit', '컨택 담당 나누기', roundById(rid)?.name || '', `담당 없던 ${ms.length}곳 → ${escapeHtml(repLabel(who))}`);
 }
 /* 한 기업은 한 사람이 TM·DM — 같은 행사 다른 차수에서 이미 맡은 사람이 있으면 그 사람, 없으면 차수 담당자 */
 /* 왼쪽 차수 목록에 보일 담당 — 차수 담당자가 없으면 명단에서 나눠 맡은 사람들(많이 맡은 순, 셋 넘으면 «외 N») */
 function navOwner(r){
-  if(r.owner) return r.owner;
+  if(r.owner) return repLabel(r.owner);
   const cnt = {};
-  membersOf(r.id).forEach(m => { if(m.assignee) cnt[m.assignee] = (cnt[m.assignee] || 0) + 1; });
+  membersOf(r.id).forEach(m => { if(m.assignee){ const k = repLabel(m.assignee); cnt[k] = (cnt[k] || 0) + 1; } });
   const names = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]);
   return names.length > 2 ? `${names.slice(0, 2).join('·')} 외 ${names.length - 2}` : names.join('·');
 }
@@ -2017,7 +2019,7 @@ export function exportRoundList(id){
     const atts = attemptsOf(m.id), a = atts[0], p = peopleOf(m)[0] || {};
     const it = interestOf(atts), rep = repOf(m.org_id);
     rows.push([i + 1, m.source || '', memberName(m), p.nameKo || p.nameEn || '', [p.deptKo, p.titleKo].filter(Boolean).join(' '),
-      p.phone1 || '', p.phone2 || '', p.email1 || '', rep.phone, rep.email, m.assignee || r.owner || '',
+      p.phone1 || '', p.phone2 || '', p.email1 || '', rep.phone, rep.email, repLabel(m.assignee || r.owner),
       isDnc(m) ? DNC : m.closed_at ? `끝냄${m.closed_reason ? `(${m.closed_reason})` : ''}` : atts.length ? '연락함' : '연락 전',
       it ? INTEREST[it] : '', a ? (REACTIONS[a.reaction]?.label || a.reaction || '') : '', a ? String(a.at || '').slice(0, 16) : '',
       atts.length || '', m.goal_at || '', m.caution || '', tagsOf(m).filter(t => t !== DNC).join(', '),
@@ -2030,7 +2032,7 @@ export function exportRoundList(id){
   XLSX.utils.book_append_sheet(wb, ws, '명단');
   /* 메일 명단 — 담당자 메일 줄 + 겹치지 않는 대표 메일 줄(담당자 칸 «대표 메일»), 둘 다 없으면 «메일 없음» 한 줄 (domain/rounds.js mailListRows) */
   const mws = XLSX.utils.aoa_to_sheet(mailListAoa(membersOf(id).slice().sort((a, b) => memberName(a).localeCompare(memberName(b), 'ko'))
-    .map(m => ({ m, source: m.source || '', owner: m.assignee || r.owner || '' }))));
+    .map(m => ({ m, source: m.source || '', owner: repLabel(m.assignee || r.owner) }))));
   mws['!cols'] = MAIL_LIST_COLS.map(([, w]) => ({ wch: w }));
   XLSX.utils.book_append_sheet(wb, mws, '메일 명단');
   XLSX.writeFile(wb, `${evLabel(r.event_id)}_${r.channel || 'TM'}_${r.name}_명단_${today()}.xlsx`.replace(/[\/:*?"<>|]/g, ''));
@@ -2377,7 +2379,7 @@ export function openAssign(){
         <tbody>${rows.map(([s, x]) => `<tr style="border-top:1px solid var(--i8)">
           <td style="padding:4px 8px">${escapeHtml(s)}</td><td style="text-align:right;padding:4px 8px">${x.n}</td>
           <td style="text-align:right;padding:4px 8px;color:${x.none ? 'var(--am)' : 'var(--i4)'}">${x.none || ''}</td>
-          <td style="padding:3px 8px"><input class="ra-in" data-sec="${escapeHtml(s)}" list="ct-owners" value="${escapeHtml(top(x))}" placeholder="이름" style="width:100%;font-size:var(--fs-12);padding:3px 6px;border:1px solid var(--i6);border-radius:var(--rd-4)"></td></tr>`).join('')}
+          <td style="padding:3px 8px"><input class="ra-in" data-sec="${escapeHtml(s)}" list="ct-owners" value="${escapeHtml(repLabel(top(x)))}" placeholder="이름" style="width:100%;font-size:var(--fs-12);padding:3px 6px;border:1px solid var(--i6);border-radius:var(--rd-4)"></td></tr>`).join('')}
         </tbody></table></div>
     <label style="display:flex;align-items:center;gap:5px;font-size:var(--fs-11_5);color:var(--i2);margin:8px 0">
       <input type="checkbox" id="ra-over" style="margin:0">이미 담당이 있는 곳도 바꾸기</label>
@@ -2387,7 +2389,7 @@ export async function assignCommit(){
   const r = roundById(curRoundId);
   if(!r) return;
   const over = !!document.getElementById('ra-over')?.checked;
-  const bySec = new Map([...document.querySelectorAll('#round-assign .ra-in')].map(el => [el.dataset.sec, el.value.trim()]));
+  const bySec = new Map([...document.querySelectorAll('#round-assign .ra-in')].map(el => [el.dataset.sec, repCode(el.value)]));
   const order = [...bySec.keys()];
   const changes = [];
   membersOf(r.id).forEach(m => {

@@ -7,6 +7,7 @@
 
 import { COMPANY_SECTORS, CONTACT_ROUNDS, EVENT_LIST, ORG_KINDS, PART_TYPES } from '../../state.js';
 import { escapeHtml } from '../../utils.js';
+import { repLabel } from '../../domain/sales-reps.js';
 import { uploadUi } from './upload-ui.js';
 import { renderCategoryMappingUI } from '../../modules/upload-tab.js';
 
@@ -44,7 +45,7 @@ export function populateUploadEvDropdown(){
       .sort((a, b) => String(evOf(b)?.date || '').localeCompare(String(evOf(a)?.date || '')))
       .map(k => `<optgroup label="${escapeHtml(evOf(k)?.short || evOf(k)?.name || k)}">${byEv.get(k)
         .sort((a, b) => String(a.name).localeCompare(String(b.name), 'ko'))
-        .map(r => `<option value="${escapeHtml(r.id)}"${r.id === cur ? ' selected' : ''}>${escapeHtml(r.name || '(이름 없음)')}${r.owner ? ` · ${escapeHtml(r.owner)}` : ''}</option>`).join('')}</optgroup>`).join('');
+        .map(r => `<option value="${escapeHtml(r.id)}"${r.id === cur ? ' selected' : ''}>${escapeHtml(r.name || '(이름 없음)')}${r.owner ? ` · ${escapeHtml(repLabel(r.owner))}` : ''}</option>`).join('')}</optgroup>`).join('');
   }
   // sector 드롭다운 채우기
   const secSel = document.getElementById('up-sector');

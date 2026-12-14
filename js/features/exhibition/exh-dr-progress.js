@@ -16,6 +16,7 @@ import { discountOf } from './exh-discount.js';
 import { builderBlock, dateRow, deleteExhApp, flagRow, grades, localId, saveExhApp, sct, syncTag, textRow } from '../../modules/exh-drawer.js';
 import { boothDesignBlock, catalogDatalist, catalogPickMissing, itemListId, pickCatalogItem } from './exh-dr-booth.js';
 import { DEAL, DEAL_FIELDS, dealMembersFor, isDeal, roundById } from '../../domain/rounds.js';
+import { repLabel } from '../../domain/sales-reps.js';
 
 /* ══════════════════════════════════════════
    1) 진행 — 매뉴얼 / 신청서 / 부스 / 도록 / 현장
@@ -726,7 +727,7 @@ function dealReadBox(x){
     const r = roundById(m.round_id);
     const vals = DEAL_FIELDS.map(([k, label]) => [label, String(m[k] || '').trim()]).filter(([, v]) => v);
     if(m.next_at) vals.push(['다음 연락', m.next_at]);
-    if(m.assignee) vals.push(['담당', m.assignee]);
+    if(m.assignee) vals.push(['담당', repLabel(m.assignee)]);
     return `<div class="exh-deal-i">
       <div class="exh-deal-h">💬 컨택 상담에서 <span class="exh-deal-ro">(읽기만)</span>
         <span class="exh-deal-r">${escapeHtml(r?.name || '')}${isDeal(m) ? ` · ${DEAL}` : ''}</span>

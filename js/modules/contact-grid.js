@@ -20,6 +20,7 @@ import { roundById, membersOf, attemptsOf, memberName, peopleOf, coOf, fullConta
 import { loadExcelJs } from './exh-export.js';
 import { showSaveErrorToast } from '../api.js';
 import { escapeHtml, escAttr } from '../utils.js';
+import { repLabel } from '../domain/sales-reps.js';   // 담당은 보이는 이름으로 묶는다 — 설정에서 이름을 바꿔도 한 사람이 한 줄
 import { trackAction } from '../core/audit-log.js';
 
 /* 반응을 보고서 칸으로 묶는다 — TM 관심 상·중·하에 맞춰 관심 상 / 관심 중·하 / 부정 / 미연결 (DM 회신은 관심 상) */
@@ -313,7 +314,7 @@ function staffData(data, day = ''){
   const groups = new Map();   // 담당 → Map(차수 id → { r, items })
   data.rows.forEach(row => Object.entries(row.cells).forEach(([rid, c]) => {
     const r = roundById(rid);
-    const owner = c.m.assignee || r?.owner || '(담당 없음)';
+    const owner = repLabel(c.m.assignee || r?.owner) || '(담당 없음)';
     if(!groups.has(owner)) groups.set(owner, new Map());
     const g = groups.get(owner);
     if(!g.has(rid)) g.set(rid, { r, items: [] });
@@ -656,7 +657,7 @@ function addReportSheet(wb, name, rows, rounds){
 /* ── TM 보고용 «요약»·«담당자별 현황»·«기록» (12-04) ──
    팔로업 한 줄 = 상태(걸 차례·다시 걸 차례·기다림·끝남·목표 달성) + 다음 연락일 + 마지막 반응 + 끝냄 사유.
    저장되는 값이 아니라 round_members·contact_attempts에서 그때그때 만든다(새 칸 없음). */
-const ownerOfCell = (c) => c.m.assignee || roundById(c.m.round_id)?.owner || '(담당 없음)';
+const ownerOfCell = (c) => repLabel(c.m.assignee || roundById(c.m.round_id)?.owner) || '(담당 없음)';
 const SIMPLE_REACTIONS = new Set(['noanswer', 'wrongnum']);   // «기록» 시트에서만 더 뺀다(단순 반응)
 const mdOf = (s) => String(s || '').slice(5, 10).replace('-', '/');
 

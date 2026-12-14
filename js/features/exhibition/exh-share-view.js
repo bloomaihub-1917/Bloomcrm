@@ -20,6 +20,7 @@
 
 import { CONTACT_ROUNDS, ROUND_MEMBERS, exhEvent, invoicesFor, taxInvoicesFor, openAppFor, openInquiriesFor, logsFor, liveItemsFor, appsFor } from '../../state.js';
 import { escAttr, escapeHtml, isMobile } from '../../utils.js';
+import { repLabel } from '../../domain/sales-reps.js';
 import { isPending, isInbound } from '../../shared/mail/mail-mark.js';
 import { CANCELLED, boothQtyInfo, fmtMoney, invoiceGap, liveInvoices, money, needsReissue, settleState, taxNeed } from './exh-calc.js';
 import { discountOf } from './exh-discount.js';
@@ -56,7 +57,7 @@ export function salesRepOf(x){
   const names = new Set();
   CONTACT_ROUNDS.filter(r => r.event_id === x.event_id).forEach(r => {
     ROUND_MEMBERS.filter(m => m.round_id === r.id && m.org_id === x.org_id)
-      .forEach(m => { const n = m.assignee || r.owner; if(n) names.add(n); });
+      .forEach(m => { const n = repLabel(m.assignee || r.owner); if(n) names.add(n); });
   });
   return [...names].join(', ');
 }
