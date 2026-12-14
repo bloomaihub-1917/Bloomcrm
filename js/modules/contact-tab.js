@@ -255,7 +255,8 @@ export function renderRoundNav(){
       /* 행사 전체 = 그 행사 모든 차수(«내 분야»에서도 — 누르면 여는 행사 전체 컨택 화면과 같은 숫자). 지금 할 곳은 그 화면 «합계»처럼 차수마다 더한다 */
       const evR = CONTACT_ROUNDS.filter(r => r.event_id === k), evRids = evR.map(r => r.id);
       const evOrgs = orgCountOf(evRids);
-      const evAttN = CONTACT_ATTEMPTS.filter(a => evRids.includes(a.round_id)).length;
+      const evRidSet = new Set(evRids);
+      const evAttN = CONTACT_ATTEMPTS.filter(a => evRidSet.has(a.round_id)).length;
       const mineOrgs = navMine && myN ? orgCountOf(byEv.get(k).map(r => r.id)) : null;
       const evTip = `${tip(evOrgs, evR.reduce((s, r) => s + nowOf(r.id), 0))} · 기록 ${evAttN}건${mineOrgs !== null && mineOrgs !== evOrgs ? `\n내 분야 차수만 — 기업 ${mineOrgs}곳` : ''}\n이 행사의 모든 차수 명단·기록을 한 번에 봐요`;
       return `
