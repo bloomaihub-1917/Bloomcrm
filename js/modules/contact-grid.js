@@ -16,12 +16,13 @@
 import { CONTACT_ROUNDS, CONTACT_ATTEMPTS, ROUND_MEMBERS } from '../state.js';
 import { saveRoundMember } from '../api/exh-save.js';
 import { REACTIONS, memberState, currentRoundId, isGoal, interestOf, INTEREST } from './contact-tab.js';
-import { roundById, membersOf, attemptsOf, memberName, peopleOf, coOf, fullContacts, evLabel, repOf, mailListAoa, MAIL_LIST_COLS, DEAL, isDeal, ownerOf, callerOf, isDmAtt, isDmAtt as isMailLine, isTmAtt, statCell, orgStats, callerCounts, NO_OWNER } from '../domain/rounds.js';   // 담당·건 사람·채널·숫자 정본(domain/contact-stats.js)
+import { roundById, membersOf, attemptsOf, memberName, peopleOf, coOf, fullContacts, evLabel, repOf, mailListAoa, MAIL_LIST_COLS, DEAL, isDeal, ownerOf, callerOf, isDmAtt, isDmAtt as isMailLine, isTmAtt, statCell, orgStats, callerCounts, NO_OWNER, canonicalSector } from '../domain/rounds.js';   // 담당·건 사람·채널·숫자 정본(domain/contact-stats.js)
 import { loadExcelJs } from './exh-export.js';
 import { showSaveErrorToast } from '../api.js';
 import { escapeHtml, escAttr } from '../utils.js';
 import { repLabel } from '../domain/sales-reps.js';   // 담당은 보이는 이름으로 묶는다 — 설정에서 이름을 바꿔도 한 사람이 한 줄
 import { trackAction } from '../core/audit-log.js';
+import { STATUS_BASE_COLS, statusBaseValues } from '../domain/status-xlsx-cols.js';   // 현황표 시트 기본 칸(카테고리·직함)
 import { hasTmRecord } from '../domain/contact-stats.js';   // TM 기록 판정 정본 — «오늘 TM 결과 내려받기»·비교 요약과 같은 것
 
 /* 반응을 보고서 칸으로 묶는다 — TM 관심 상·중·하에 맞춰 관심 상 / 관심 중·하 / 부정 / 미연결 (DM 회신은 관심 상) */
@@ -573,12 +574,7 @@ const headCell = (cell, argb, v) => {
 const attLine = (a) => [String(a.at || '').slice(5).replace('-', '/'), callerOf(a), a.channel,   // 건 사람 정본 — 이름 빈 기록도 메일로 이름(12-14 점검 4)
   REACTIONS[a.reaction]?.label || a.reaction, a.contact_name, a.note].filter(Boolean).join(' ');
 
-const BASE_COLS = [
-  ['No', 5], ['명단', 14], ['국가', 9], ['기업명', 24],
-  ['담당자(1) 성명', 10], ['부서·직위', 14], ['전화', 14], ['휴대폰', 14], ['이메일', 22],
-  ['담당자(2) 성명', 10], ['전화', 14], ['이메일', 22],
-  ['대표 전화', 14], ['대표 메일', 22],   // 기업DB 대표 칸(12-09) — 담당자가 없거나 메일이 없어도 연락처가 남게
-];
+const BASE_COLS = STATUS_BASE_COLS;   // 칸 정의·값은 domain/status-xlsx-cols.js(카테고리·직함 12-15)
 const ROUND_COLS = [['최근 일자', 11], ['반응', 8], ['횟수', 6], ['목표', 10], ['진행 내용', 46]];
 
 /* ── 발주처 보고 양식 «기업리스트(국내)·(해외)» — BK2022 전시 DM,TM 현황보고.xlsx와 같은 칸 ──
@@ -952,13 +948,7 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
   rows.forEach((row, i) => {
     const co = coOf(row.org_id);
     const [p1, p2] = primaryPeople(row);
-    const vals = [
-      i + 1, [...row.sources].join(' · '), co?.country || '', row.name,
-      p1 ? (p1.nameKo || p1.nameEn || '') : '', p1 ? [p1.deptKo, p1.titleKo].filter(Boolean).join(' ') : '',
-      p1?.phone1 || '', p1?.phone2 || '', p1?.email1 || '',
-      p2 ? (p2.nameKo || p2.nameEn || '') : '', p2 ? (p2.phone2 || p2.phone1 || '') : '', p2?.email1 || '',
-      repOf(row.org_id).phone, repOf(row.org_id).email,
-    ];
+    const vals = statusBaseValues({ no: i + 1, sources: [...row.sources].join(' · '), co, name: row.name, p1, p2, rep: repOf(row.org_id), canon: canonicalSector });
     rounds.forEach(r => {
       const c = row.cells[r.id];
       if(!c){ vals.push('', '', '', '', ''); return; }
