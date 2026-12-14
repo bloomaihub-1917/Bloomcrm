@@ -400,7 +400,7 @@ export function renderToday(){
   const mi = (on, label, title = '') => `<button type="button" class="ct-more-i" onclick="this.closest('details').removeAttribute('open');${on}"${title ? ` title="${escapeHtml(title)}"` : ''}>${label}</button>`;
   const roundMore = `<details class="ct-more ct-rmore"><summary title="엑셀로 받기·담당 나누기·명단 빼기·차수 고치기·차수 종료">⋯</summary><div class="ct-more-menu">
       ${mi(`exportRoundList('${rid}')`, '엑셀로 받기', '이 차수 명단 전체를 엑셀로 — 담당자·연락처·관심도·반응·메모')}
-      ${mi('openAssign()', '담당 나누기', '분야별로 누가 맡을지 정해요')}
+      ${mi('openAssign()', '담당 나누기·바꾸기', '분야별로 누가 맡을지 정하거나, 여러 곳을 골라 담당을 한 번에 바꿔요')}
       ${mi('openBulkRemove()', '명단 빼기', '여러 곳을 골라 한 번에 빼요')}
       ${mi(`openRoundEditor('${rid}')`, '차수 고치기')}
       ${mi(`toggleRoundClosed('${rid}')`, r.status === 'closed' ? '차수 다시 열기' : '차수 종료', r.status === 'closed' ? '다시 걸 수 있게 열어요' : '이 차수를 끝내요 — 기록은 그대로 남고, 왼쪽 목록에서는 «종료된 차수»로 접혀요')}
@@ -2351,11 +2351,18 @@ export function fillAddNew(){
 
 /* ── 담당 나누기 — 명단 기업의 분야마다 맡을 사람을 적으면 그 분야 기업에 담당이 붙는다.
    한 기업이 여러 분야면 위쪽 분야의 담당이 붙는다. 이미 담당이 있는 곳은 그대로 두고,
-   «바꾸기»를 켜면 덮는다. 분야가 없는 기업은 «미분류». ── */
+   «바꾸기»를 켜면 덮는다. 분야가 없는 기업은 «미분류».
+   «기업 골라 바꾸기»(12-14) — 지금 담당으로 거르고 여러 곳을 골라 한 사람에게 넘긴다. 차수 담당(owner)도 같이 넘길 수 있다.
+   저장은 둘 다 round_members batchUpsert(담당 칸만) · 차수는 saveRound — 1차 기록(contact_attempts)의 이름은 건드리지 않는다 ── */
 const memberSec = (m) => { const co = coOf(m.org_id); const s = co ? coSecs(co).filter(Boolean) : []; return s.length ? s : ['미분류']; };
-export function openAssign(){
+let assignMode = 'sec';   // 'sec' 분야별로 나누기 | 'pick' 기업 골라 바꾸기
+const assignSeg = () => `<div class="seg" style="margin-bottom:10px">${[['sec', '분야별로 나누기'], ['pick', '기업 골라 바꾸기']].map(([k, l]) =>
+  `<button class="seg-b${assignMode === k ? ' on' : ''}" onclick="openAssign('${k}')">${l}</button>`).join('')}</div>`;
+export function openAssign(mode){
   const r = roundById(curRoundId);
   if(!r) return;
+  if(mode === 'sec' || mode === 'pick') assignMode = mode;
+  if(assignMode === 'pick') return openAssignPick(r);
   const ms = membersOf(r.id);
   const secs = new Map();
   ms.forEach(m => memberSec(m).forEach(s => {
@@ -2367,9 +2374,10 @@ export function openAssign(){
   const top = (x) => [...x.owners.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
   overlay('round-assign', `
     <div style="display:flex;align-items:center;margin-bottom:4px">
-      <div style="font-size:var(--fs-15);font-weight:700">담당 나누기</div>
+      <div style="font-size:var(--fs-15);font-weight:700">담당 나누기·바꾸기</div>
       <button class="btn bs" style="margin-left:auto" onclick="document.getElementById('round-assign').remove()">닫기</button>
     </div>
+    ${assignSeg()}
     <div style="font-size:var(--fs-11_5);color:var(--i4);margin-bottom:10px">${escapeHtml(r.name)} · ${ms.length}곳 · 담당 없음 ${ms.filter(m => !m.assignee).length}곳<br>
       분야마다 맡을 사람을 적으세요. 한 기업이 여러 분야에 걸치면 위쪽 분야의 담당이 붙어요. 한 곳씩 바꿀 때는 카드의 «담당·표시·주의사항 고치기»에서 바꿔요.</div>
     ${ownerList(r)}
@@ -2405,12 +2413,107 @@ export async function assignCommit(){
   const res = await postToSheet({ sheet: 'round_members', action: 'batchUpsert', dataRows: changes.map(c => ({ id: c.m.id, assignee: c.who })) }, '컨택 담당 나누기');
   busy--;
   if(!res.ok){ changes.forEach(c => { c.m.assignee = c.before; }); renderToday(); return; }
-  const cnt = {}; changes.forEach(c => { cnt[c.who] = (cnt[c.who] || 0) + 1; });
+  const cnt = {}; changes.forEach(c => { const k = repLabel(c.who); cnt[k] = (cnt[k] || 0) + 1; });
   const summary = Object.entries(cnt).map(([k, n]) => `${escapeHtml(k)} ${n}곳`);
   trackAction('edit', '컨택 담당 나눔', r.name, `${escapeHtml(r.name)} — ${summary.join(', ')}`);
   document.getElementById('round-assign')?.remove();
   renderToday();
   contactToast(`담당을 붙였어요 — ${summary.join(' · ')}`);
+}
+/* 기업 골라 바꾸기 — 지금 담당으로 거르고(누구 몫 / 담당 없음) 이름으로 찾아 골라, 한 사람에게 넘기거나 담당을 뺀다 */
+function openAssignPick(r){
+  const ms = membersOf(r.id).slice().sort((a, b) => memberName(a).localeCompare(memberName(b), 'ko'));
+  const cnt = new Map();
+  ms.forEach(m => { const k = repLabel(m.assignee) || '__none'; cnt.set(k, (cnt.get(k) || 0) + 1); });
+  const owners = [...cnt.keys()].filter(k => k !== '__none').sort((a, b) => a.localeCompare(b, 'ko'));
+  const sel = 'font-size:var(--fs-12);padding:5px 6px;border:1px solid var(--i6);border-radius:var(--rs)';
+  overlay('round-assign', `
+    <div style="display:flex;align-items:center;margin-bottom:4px">
+      <div style="font-size:var(--fs-15);font-weight:700">담당 나누기·바꾸기</div>
+      <button class="btn bs" style="margin-left:auto" onclick="document.getElementById('round-assign').remove()">닫기</button>
+    </div>
+    ${assignSeg()}
+    <div style="font-size:var(--fs-11_5);color:var(--i4);margin-bottom:8px">${escapeHtml(r.name)} · ${ms.length}곳 · 차수 담당 ${escapeHtml(repLabel(r.owner) || '없음')}<br>
+      바꿀 곳을 고르고 새 담당을 고르세요. 연락 기록의 «누가 걸었나» 이름은 그대로 남아요.</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+      <select id="rp-from" onchange="assignPickFilter()" style="${sel}">
+        <option value="">지금 담당 전체 (${ms.length})</option>
+        ${owners.map(o => `<option value="${escapeHtml(o)}">${escapeHtml(o)} (${cnt.get(o)})</option>`).join('')}
+        ${cnt.get('__none') ? `<option value="__none">담당 없음 (${cnt.get('__none')})</option>` : ''}</select>
+      <input type="text" id="rp-q" placeholder="기업명으로 찾기" oninput="assignPickFilter()" style="flex:1;min-width:140px;${sel}">
+    </div>
+    <div style="font-size:var(--fs-11);margin-bottom:4px">
+      <a href="javascript:void(0)" onclick="assignPickAll(true)" style="color:var(--a)">보이는 것 모두</a>
+      <a href="javascript:void(0)" onclick="assignPickAll(false)" style="color:var(--a);margin-left:6px">모두 해제</a></div>
+    <div id="rp-list" style="max-height:300px;overflow:auto;border:1px solid var(--i7);border-radius:var(--rs);padding:4px 8px;margin-bottom:8px">
+      ${ms.map(m => { const own = repLabel(m.assignee); return `<label data-nm="${escAttr(memberName(m).toLowerCase())}" data-own="${escAttr(own || '__none')}" style="display:flex;gap:6px;align-items:center;font-size:var(--fs-12);padding:3px 0">
+        <input type="checkbox" value="${escAttr(m.id)}" onchange="assignPickCount()" style="margin:0">
+        <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(memberName(m))}</span>
+        <span style="font-size:var(--fs-10_5);color:var(--i4);flex:none">${own ? '👤 ' + escapeHtml(own) : '담당 없음'}${m.closed_at ? ' · 끝냄' : ''}</span></label>`; }).join('')}
+    </div>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+      <span style="font-size:var(--fs-11_5);color:var(--i2)">새 담당</span>
+      <select id="rp-to" onchange="assignPickCount()" style="flex:1;min-width:140px;${sel}">
+        <option value="">— 고르세요 —</option>
+        ${ownerNames(r).map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('')}
+        <option value="__none">담당 빼기 (담당 없음으로)</option></select>
+    </div>
+    <label style="display:flex;align-items:flex-start;gap:5px;font-size:var(--fs-11_5);color:var(--i2);margin:4px 0 10px;cursor:pointer">
+      <input type="checkbox" id="rp-round" onchange="assignPickCount()" style="margin:2px 0 0;flex:none">
+      <span>차수 담당도 새 담당으로<span style="display:block;font-size:var(--fs-11);color:var(--i4)">지금: ${escapeHtml(repLabel(r.owner) || '없음')} — 이 차수에 새로 붙는 기업이 받을 담당</span></span></label>
+    <button class="btn bp" id="rp-go" disabled onclick="assignPickCommit()">0곳 바꾸기</button>`);
+}
+export function assignPickFilter(){
+  const q = (document.getElementById('rp-q')?.value || '').trim().toLowerCase();
+  const own = document.getElementById('rp-from')?.value || '';
+  document.querySelectorAll('#rp-list label').forEach(l => {
+    l.style.display = (!q || l.dataset.nm.includes(q)) && (!own || l.dataset.own === own) ? 'flex' : 'none';
+  });
+}
+export function assignPickAll(on){
+  document.querySelectorAll('#rp-list label').forEach(l => { if(l.style.display !== 'none') l.querySelector('input').checked = on; });
+  assignPickCount();
+}
+export function assignPickCount(){
+  const n = document.querySelectorAll('#rp-list input:checked').length;
+  const to = document.getElementById('rp-to')?.value || '';
+  const roundToo = !!document.getElementById('rp-round')?.checked && to && to !== '__none';
+  const b = document.getElementById('rp-go');
+  if(!b) return;
+  b.textContent = !to ? `${n}곳 — 새 담당을 고르세요` : `${n}곳${roundToo ? ' + 차수 담당' : ''} → ${to === '__none' ? '담당 빼기' : to}`;
+  b.disabled = !to || (!n && !roundToo);
+}
+export async function assignPickCommit(){
+  const r = roundById(curRoundId);
+  if(!r) return;
+  const to = document.getElementById('rp-to')?.value || '';
+  if(!to) return;
+  const who = to === '__none' ? '' : repCode(to);
+  const ids = new Set([...document.querySelectorAll('#rp-list input:checked')].map(i => i.value));
+  const changes = membersOf(r.id).filter(m => ids.has(m.id) && (m.assignee || '') !== who).map(m => ({ m, before: m.assignee || '' }));
+  const roundToo = !!document.getElementById('rp-round')?.checked && !!who && (r.owner || '') !== who;
+  if(!changes.length && !roundToo){ alert('바뀌는 곳이 없어요 — 고른 곳이 이미 그 담당이에요.'); return; }
+  busy++;
+  if(changes.length){
+    changes.forEach(c => { c.m.assignee = who; });
+    const res = await postToSheet({ sheet: 'round_members', action: 'batchUpsert', dataRows: changes.map(c => ({ id: c.m.id, assignee: who })) }, '컨택 담당 바꾸기');
+    if(!res.ok){ changes.forEach(c => { c.m.assignee = c.before; }); busy--; renderToday(); return; }
+  }
+  let roundOk = false;
+  if(roundToo){
+    const prev = r.owner || '';
+    r.owner = who;
+    const res = await saveRound({ id: r.id, owner: who });
+    if(res.ok) roundOk = true; else r.owner = prev;
+  }
+  busy--;
+  const name = who ? repLabel(who) : '담당 없음';
+  const from = {}; changes.forEach(c => { const k = repLabel(c.before) || '담당 없음'; from[k] = (from[k] || 0) + 1; });
+  const fromTxt = Object.entries(from).map(([k, n]) => `${escapeHtml(k)} ${n}곳`).join(', ');
+  trackAction('edit', '컨택 담당 바꿈', r.name, `${escapeHtml(r.name)} — ${changes.length ? `${fromTxt} → ${escapeHtml(name)}` : ''}${roundOk ? `${changes.length ? ' · ' : ''}차수 담당 → ${escapeHtml(name)}` : ''}`);
+  document.getElementById('round-assign')?.remove();
+  renderToday(); renderRoundNav();
+  contactToast(`담당을 바꿨어요 — ${changes.length ? `${changes.length}곳 → ${escapeHtml(name)}` : ''}${roundOk ? `${changes.length ? ' · ' : ''}차수 담당 → ${escapeHtml(name)}` : ''}`);
 }
 
 /* ══════════════════════════════════════════
@@ -2527,7 +2630,7 @@ export async function sendCommit(){
 
 Object.assign(window, {
   openContactCat, filterContactCat, reclassifyContactCommit, undoContactReclassify,
-  fillMode, fillPickSec, openSendToRound, openAssign, assignCommit, setContactOwner, sendRoundInfo, sendCommit, setContactNotToday, openMoveMember, moveMemberCommit,
+  fillMode, fillPickSec, openSendToRound, openAssign, assignCommit, assignPickFilter, assignPickAll, assignPickCount, assignPickCommit, setContactOwner, sendRoundInfo, sendCommit, setContactNotToday, openMoveMember, moveMemberCommit,
   moveToDnc, restoreFromDnc, setContactInt,
   toggleContactDeal, contactDealInput, saveContactDeal, setContactDealFil, restoreDealDraft, editContactDeal, closeContactDeal,
   pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setEvAllView, toggleNavClosed, exportRoundList, exportEvAllCoXlsx, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactPrev, toggleContactEdit, askContactPitch, closeContactPitch,
