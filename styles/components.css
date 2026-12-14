@@ -264,6 +264,9 @@ tr.row-sel{background:var(--ad)}
 .ct-last{display:flex;align-items:center;flex-wrap:wrap;gap:0 6px;color:var(--i3)}.ct-last b{color:var(--i2)}.ct-last-n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}.ct-last-none{color:var(--i4)}
 /* «2차 TM» 줄 — 접어 둔 1차 기록 한 줄(contact-tab.js card). 작은 회색 글자, 누르면 펼친다(오너 12-14, PC «더보기» 금지의 예외) */
 .ct-prev{align-self:flex-start;font-size:var(--fs-11);color:var(--i4)}
+/* «2차 TM» 차수 명단 — 1차 부정 묶음이 시작되는 곳의 얇은 구분 줄(contact-tab.js renderToday). 접지 않는다 */
+.ct-grp-div{display:flex;align-items:center;gap:8px;font-size:var(--fs-11);font-weight:600;color:var(--re)}
+.ct-grp-div::before,.ct-grp-div::after{content:'';flex:1;border-top:1px dashed var(--i6)}
 .ct-meta{display:flex;align-items:center;flex-wrap:wrap;gap:0 12px;font-size:var(--fs-11);color:var(--i4)}
 .ct-hist{display:flex;align-items:center;flex-wrap:wrap;gap:4px;max-width:100%;font-size:var(--fs-11);color:var(--i4)}
 .ct-notes{display:flex;flex-direction:column;gap:2px;font-size:var(--fs-11);color:var(--i3)}.ct-notes:empty{display:none}
