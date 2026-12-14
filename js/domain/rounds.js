@@ -11,6 +11,14 @@ import { td } from '../utils.js';
 ══════════════════════════════════════════ */
 export const roundById = (id) => CONTACT_ROUNDS.find(r => r.id === id) || null;
 export const membersOf = (rid) => ROUND_MEMBERS.filter(m => m.round_id === rid);
+/* 차수에 든 기업 수 — 같은 기업(org_id)이 여러 줄이어도 1곳, 차수를 여럿 주면 두 차수에 함께 든 기업도 1곳.
+   끝냄·«명단에서 뺌»(closed_at으로 닫고 줄은 남김)·연락 안 함 줄도 센다 — 현황표 gridData가 기업마다 한 줄로 묶어
+   roundStats.members(명단)·«행사 전체» 줄 수로 세는 것, 차수 머리 «전체» 칩이 닫힌 줄까지 세는 것과 같은 기준.
+   컨택 사이드바 차수·«행사 전체 컨택» 숫자와 행사 전체 컨택 머리 «기업 N곳»이 이 하나를 쓴다(오너 12-14 «컨택 수가 아닌 기업 수로») */
+export const orgCountOf = (rids) => {
+  const s = new Set(rids);
+  return new Set(ROUND_MEMBERS.filter(m => s.has(m.round_id)).map(m => m.org_id)).size;
+};
 /* 연락 기록을 최근 것부터 — at은 분까지라 같은 분에 여럿 누르면 순서가 뒤섞여 «마지막 기록»이 틀렸다(12-02 리뷰).
    같은 at이면 화면에서 만든 id(genId, CA-<ms>_)의 시각, 그것도 없으면 목록에 나중에 들어온 것을 최근으로 본다
    (뒤집은 뒤 안정 정렬) */

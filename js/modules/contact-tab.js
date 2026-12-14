@@ -180,7 +180,7 @@ export function setContactOwner(v){
 }
 
 /* 15개 함수를 ../domain/rounds.js로 옮겼다 — 이 파일에서도 쓰고, 옛 경로로 가져가는 곳도 있어 다시 내보낸다 */
-import { roundById, membersOf, attemptsOf, newestFirst, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf, eventsOfPerson, repOf, mailListAoa, MAIL_LIST_COLS,
+import { roundById, membersOf, orgCountOf, attemptsOf, newestFirst, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf, eventsOfPerson, repOf, mailListAoa, MAIL_LIST_COLS,
   isTm2, phaseAttempts, roundCategory, replaceSector, reclassifyChoices, isBuyerRound, DEAL, isDeal, DEAL_FIELDS, hasDealNote } from '../domain/rounds.js';
 export { roundById, membersOf, attemptsOf, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf } from '../domain/rounds.js';
 
@@ -239,24 +239,42 @@ export function renderRoundNav(){
   if(navMine && myN) byEv.forEach((list, k) => { const f = list.filter(mine); if(f.length) byEv.set(k, f); else byEv.delete(k); });
   const evKeys = [...byEv.keys()].sort((a, b) =>
     String(evOf(b)?.date || '').localeCompare(String(evOf(a)?.date || '')));
+  /* 숫자는 기업 수(orgCountOf — 현황표 «명단»·행사 전체 컨택 «기업 N곳»과 같은 기준, 오너 12-14).
+     «지금 할 곳»(처음+다시)은 마우스를 올리면 보인다 — 예전 숫자를 쓰던 사람이 있을 수 있어 정보는 남긴다.
+     기록은 한 번만 줄마다 묶어 둔다(attemptsOf와 같은 순서 — 원래 순서대로 모은 뒤 newestFirst) */
+  const attsBy = new Map();
+  CONTACT_ATTEMPTS.forEach(a => { if(!attsBy.has(a.member_id)) attsBy.set(a.member_id, []); attsBy.get(a.member_id).push(a); });
+  const nowN = new Map();
+  const nowOf = (rid) => {
+    if(!nowN.has(rid)) nowN.set(rid, membersOf(rid).filter(m => ['todo', 'again'].includes(memberState(m, newestFirst(attsBy.get(m.id) || [])))).length);
+    return nowN.get(rid);
+  };
+  const tip = (orgs, now) => `기업 ${orgs}곳 · 지금 할 곳 ${now}`;
   el.innerHTML = (myN ? `<div class="seg" style="margin:4px 6px 2px"><button type="button" class="seg-b${navMine ? ' on' : ''}" onclick="setRoundNavMine(true)">내 분야 ${myN}</button><button type="button" class="seg-b${navMine ? '' : ' on'}" onclick="setRoundNavMine(false)">전체</button></div>` : '')
-    + evKeys.map(k => `
+    + evKeys.map(k => {
+      /* 행사 전체 = 그 행사 모든 차수(«내 분야»에서도 — 누르면 여는 행사 전체 컨택 화면과 같은 숫자). 지금 할 곳은 그 화면 «합계»처럼 차수마다 더한다 */
+      const evR = CONTACT_ROUNDS.filter(r => r.event_id === k), evRids = evR.map(r => r.id);
+      const evOrgs = orgCountOf(evRids);
+      const evAttN = CONTACT_ATTEMPTS.filter(a => evRids.includes(a.round_id)).length;
+      const mineOrgs = navMine && myN ? orgCountOf(byEv.get(k).map(r => r.id)) : null;
+      const evTip = `${tip(evOrgs, evR.reduce((s, r) => s + nowOf(r.id), 0))} · 기록 ${evAttN}건${mineOrgs !== null && mineOrgs !== evOrgs ? `\n내 분야 차수만 — 기업 ${mineOrgs}곳` : ''}\n이 행사의 모든 차수 명단·기록을 한 번에 봐요`;
+      return `
       <div style="font-size:var(--fs-10_5);color:var(--i4);padding:6px 8px 2px;font-weight:600">${escapeHtml(evLabel(k))}</div>
-      <button class="nr${evAll === k ? ' on' : ''}" onclick="pickEventAll('${escAttr(k)}')" title="이 행사의 모든 차수 명단·기록을 한 번에 봐요">
+      <button class="nr${evAll === k ? ' on' : ''}" onclick="pickEventAll('${escAttr(k)}')" title="${escapeHtml(evTip)}">
         <span style="flex:1;text-align:left">📋 행사 전체 컨택</span>
-        <span class="nbg">${CONTACT_ATTEMPTS.filter(a => (roundById(a.round_id) || {}).event_id === k).length}</span></button>
+        <span class="nbg">${evOrgs}</span></button>
       ${(() => { const all = byEv.get(k), closed = all.filter(r => r.status === 'closed');
         const list = all.filter(r => r.status !== 'closed').concat(navClosed.has(k) ? closed : []);
         return list.map(r => {
-        const ms = membersOf(r.id);
-        const n = ms.filter(m => ['todo', 'again'].includes(memberState(m))).length;
+        const orgs = orgCountOf([r.id]);
+        const rTip = (r.status === 'closed' ? `종료 · 기업 ${orgs}곳` : tip(orgs, nowOf(r.id))) + (r.purpose || r.name ? `\n${r.purpose || r.name}` : '');
         return `<button class="nr${!evAll && r.id === curRoundId ? ' on' : ''}" onclick="pickRound('${escAttr(r.id)}')"
-          style="${r.status === 'closed' ? 'opacity:.55' : ''}" title="${escapeHtml(r.purpose || r.name || '')}">
+          style="${r.status === 'closed' ? 'opacity:.55' : ''}" title="${escapeHtml(rTip)}">
           <span class="pill p-gray" style="margin-right:4px;padding:1px 5px">${escapeHtml(r.channel || 'TM')}</span>
           <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left">${escapeHtml(r.name || '(이름 없음)')}${navOwner(r) ? `<span style="color:var(--i4);font-size:var(--fs-10_5)"> · ${escapeHtml(navOwner(r))}</span>` : ''}</span>
-          <span class="nbg">${r.status === 'closed' ? '종료' : n}</span></button>`;
+          <span class="nbg">${r.status === 'closed' ? '종료' : orgs}</span></button>`;
       }).join('') + (closed.length ? `<button class="nr" onclick="toggleNavClosed('${escAttr(k)}')" style="color:var(--i4);font-size:var(--fs-11)">
-          ${navClosed.has(k) ? '▴ 종료된 차수 접기' : `▾ 종료된 차수 ${closed.length}개 보기`}</button>` : ''); })()}`).join('')
+          ${navClosed.has(k) ? '▴ 종료된 차수 접기' : `▾ 종료된 차수 ${closed.length}개 보기`}</button>` : ''); })()}`; }).join('')
     + `<button class="nr" onclick="openRoundEditor()" style="color:var(--a)">+ 차수 만들기</button>`;
 }
 /* 종료된 차수는 행사마다 접어 둔다 — 펼친 행사 key */
@@ -511,7 +529,7 @@ function renderEventAll(el){
   });
   const tot = rows.reduce((s, x) => ({ n: s.n + x.n, contacted: s.contacted + x.contacted, now: s.now + x.now, goal: s.goal + x.goal, atts: s.atts + x.atts }),
     { n: 0, contacted: 0, now: 0, goal: 0, atts: 0 });
-  const orgN = new Set(rounds.flatMap(r => membersOf(r.id).map(m => m.org_id))).size;
+  const orgN = orgCountOf([...rids]);
   const mById = new Map(ROUND_MEMBERS.filter(m => rids.has(m.round_id)).map(m => [m.id, m]));
   const evAtts = CONTACT_ATTEMPTS.filter(a => rids.has(a.round_id));
   const atts = evAtts
