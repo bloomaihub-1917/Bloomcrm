@@ -15,6 +15,7 @@
 import { unent } from './audit-describe.js';
 import { ffButtonHtml, ffChipsHtml, ffPanelHtml, ffGroup } from '../shared/filter-fold.js';
 import { fitOverflow } from '../shared/overflow-more.js';
+import { seoulDay } from '../domain/today-tm.js';   // 오늘 = 서울 날짜 YYYY-MM-DD
 import {
   EXHIBITORS, EXH_ITEMS, EXH_INVOICES, EXH_TAX, EXH_PAYMENTS, EXH_LOGS, EXH_CFG,
   exhEvent, setExhEvent,
@@ -689,6 +690,12 @@ export function buildExhEvList(){
    것»이라 행사를 고르는 사이드바보다 거를 목록 곁에 있어야 한다. 0건인 칩은
    숨긴다(지금 켜 둔 칩은 0이어도 남겨서 끌 수 있게). */
 function buildExhFilters(){}
+/* «오늘 추가» — 진행 줄을 만든 시각(created_at, 서버가 새 줄에만 찍는 ISO)의 서울 날짜가 오늘인 기업.
+   만든 시각을 모르는 줄(칸 생기기 전 id 모양이 다른 옛 가져오기)은 빈 칸이라 안 잡힌다 */
+function addedToday(x, day = seoulDay()){
+  const t = new Date(x.created_at || '');
+  return !isNaN(t) && seoulDay(t) === day;
+}
 function exhFilterChipsHtml(withSteps, shown){
   const list = activeExhibitors(exhEvent);
   const openInq = list.reduce((s, x) => s + openInquiriesFor(x.id).length, 0);
@@ -700,7 +707,10 @@ function exhFilterChipsHtml(withSteps, shown){
   // 초과 입금·통화 혼재·금액 미입력처럼 사람이 봐야 하는 정산 건
   const attention = list.filter(x => settleState(x).state === 'over' ||
     invoicesFor(x.id).some(i => i.status !== 'void' && String(i.amount ?? '').trim() === '')).length;
-  const f = (k, label, n, tip = '') => (n || k === 'all' || exhUi.exhFilter === k)
+  const today = seoulDay();
+  const addedN = list.filter(x => addedToday(x, today)).length;
+  /* always: 0곳이어도 단추를 둔다 — «오늘 추가»는 켜서 «없음»을 확인하는 것도 쓸모다 */
+  const f = (k, label, n, tip = '', always = false) => (n || always || k === 'all' || exhUi.exhFilter === k)
     ? `<button class="btn bs${exhUi.exhFilter === k ? ' bp' : ''}" style="font-size:var(--fs-11);padding:3px 10px;gap:5px"
         title="${escapeHtml(tip)}" onclick="setExhFilter('${k}')">${label}<span style="${exhUi.exhFilter === k ? '' : 'color:var(--i4);'}font-weight:700">${n}</span></button>`
     : '';
@@ -709,6 +719,8 @@ function exhFilterChipsHtml(withSteps, shown){
   const STAT_LABEL = { incomplete: '준비 중', ready: '준비 완료', overdue: '입금 기한 지남', waiting: '입금 예정', inquiry: '미답변 문의',
     billing: '정산 확인 필요', cancelled: '참가 취소', refund: '환불 확인 필요', appopen: '반영 안 한 접수', reply: '답 안 한 문의·메일' };
   const step = withSteps && exhUi.stepFil && STEPS.find(s => s.key === exhUi.stepFil.key);
+  /* 켜 두면 칩이 몇 곳인지 말한다 — 기업리스트 말고 부스·금액·비품 보기에는 «몇 곳 보는 중»이 없다 */
+  STAT_LABEL.today = addedN ? `오늘 추가 ${addedN}곳` : '오늘 추가된 기업 없음';
   const chips = [
     exhUi.exhFilter && exhUi.exhFilter !== 'all' && { label: STAT_LABEL[exhUi.exhFilter] || exhUi.exhFilter, clear: () => setExhFilter('all') },
     step && { label: `${step.label.replace(/<br>/g, '')} ${exhUi.stepFil.mode === 'done' ? '완료' : '미완료'}`, clear: () => { exhUi.stepFil = null; renderExh(); } },
@@ -719,7 +731,8 @@ function exhFilterChipsHtml(withSteps, shown){
   const stat = `${f('all', '전체', list.length, '참가 취소 기업은 빼고 셉니다')}${
       f('incomplete', '준비 중', incomplete, '신청서·부스·그래픽 같은 준비 단계가 아직 다 끝나지 않은 기업')}${
       f('ready', '준비 완료', list.length - incomplete, '준비 단계를 모두 마친 기업')}${
-      f('cancelled', '참가 취소', cancelled, '목록과 금액 집계에서 빠진 기업')}`;
+      f('cancelled', '참가 취소', cancelled, '목록과 금액 집계에서 빠진 기업')}${
+      f('today', '오늘 추가', addedN, '오늘(서울 날짜) 전시 진행관리에 새로 들어온 기업 — 참가 취소는 빼고 셉니다', true)}`;
   const check = `${f('appopen', '반영 안 한 접수', list.filter(hasOpenApp).length, '신청서 접수 이력에 적어 두고 «반영 끝»을 안 누른 접수(추가·변경 신청)가 있는 기업')}${
       f('reply', '답 안 한 문의·메일', list.filter(needsReply).length, '답을 안 단 문의, 또는 받은 메일 중 «처리함»을 안 누른 것이 있는 기업')}${
       f('inquiry', '미답변 문의', openInq)}`;
@@ -824,6 +837,7 @@ export function visibleList(){
   if(exhUi.exhFilter === 'inquiry')    list = list.filter(x => openInquiriesFor(x.id).length);
   if(exhUi.exhFilter === 'appopen')    list = list.filter(hasOpenApp);      // 접수해 두고 반영 안 끝난 신청(추가·변경)
   if(exhUi.exhFilter === 'reply')      list = list.filter(needsReply);      // 답 안 한 문의 + 처리 안 한 받은 메일
+  if(exhUi.exhFilter === 'today')      { const d = seoulDay(); list = list.filter(x => addedToday(x, d)); }   // 오늘(서울) 만든 진행 줄
   if(exhUi.qtyDiffFil) list = list.filter(x => boothQtyInfo(x).differs);   // 청구 부스 수 ≠ 실제
   if(exhUi.stepFil){
     const step = STEPS.find(s => s.key === exhUi.stepFil.key);

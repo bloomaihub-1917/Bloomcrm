@@ -100,7 +100,11 @@ const TABLES = {
       'apply_order', 'book_order', 'book_logo', 'book_address', 'book_phone', 'book_website', 'book_intro',
       'book_name_ko', 'book_name_en',
       'movein_at', 'builder', 'builder_org_id', 'builder_contact', 'builder_tel', 'builder_mobile', 'builder_email',
-      'badge_count', 'badge_issued_at', 'onsite_note'],
+      'badge_count', 'badge_issued_at', 'onsite_note',
+      'created_at'],
+    /* 만든 시각 — 서버가 새 id를 만들 때만 찍고, 이미 있는 줄을 고칠 때는 받지 않는다(stampCreated).
+       «필터 ▾ › 오늘 추가»가 이 칸의 서울 날짜로 거른다(db/migrations/add-exhibitor-created-at.js) */
+    stampCreated: true,
   },
   exhibitor_contacts: {
     table: 'exhibitor_contacts', pk: 'id', idPrefix: 'XC-',
@@ -266,6 +270,14 @@ const TABLES = {
   },
 };
 
+/* 만든 시각 칸(stampCreated인 표만) — 서버가 id를 새로 만든 줄에만 지금 시각을 넣는다.
+   id를 들고 온 줄(이미 있는 줄 고치기)은 화면이 보낸 값이 있어도 빼서 처음 찍은 시각이 덮이지 않게 한다 */
+function stampCreated(def, rec, isNew) {
+  if (!def.stampCreated) return;
+  if (isNew) rec.created_at = new Date().toISOString();
+  else delete rec.created_at;
+}
+
 let seq = 0;
 function genId(prefix) {
   seq = (seq + 1) % 1000;
@@ -378,14 +390,15 @@ async function checkExpect(client, def, obj, expect) {
 }
 
 async function upsertPartial(client, def, obj) {
-  const cols = def.columns.filter((c) => obj[c] !== undefined);
   const rec = {};
-  cols.forEach((c) => { rec[c] = obj[c]; });
-  if (!rec[def.pk]) {
+  def.columns.forEach((c) => { if (obj[c] !== undefined) rec[c] = obj[c]; });
+  const isNew = !rec[def.pk];
+  if (isNew) {
     if (def.idPrefix === null) throw new Error(`${def.pk} is required`);
     rec[def.pk] = genId(def.idPrefix);
-    if (!cols.includes(def.pk)) cols.unshift(def.pk);
   }
+  stampCreated(def, rec, isNew);
+  const cols = def.columns.filter((c) => rec[c] !== undefined);
   const values = cols.map((c) => rec[c] ?? null);
   const placeholders = cols.map((_, i) => `$${i + 1}`).join(', ');
   const updateSet = cols.filter((c) => c !== def.pk).map((c) => `${q(c)} = EXCLUDED.${q(c)}`).join(', ');
@@ -807,7 +820,9 @@ router.post('/', async (req, res) => {
         dataRows.forEach((d) => {
           const rec = {};
           def.columns.forEach((c) => { if (d && d[c] !== undefined) rec[c] = d[c]; });
-          if (def.idPrefix !== null && !rec[def.pk]) rec[def.pk] = genId(def.idPrefix);
+          const isNew = def.idPrefix !== null && !rec[def.pk];
+          if (isNew) rec[def.pk] = genId(def.idPrefix);
+          stampCreated(def, rec, isNew);   // 새 줄·고치는 줄은 칸 모양이 달라 아래에서 다른 묶음으로 들어간다
           const cols = def.columns.filter((c) => c in rec);
           const key = cols.join(',');
           if (!groups.has(key)) groups.set(key, { cols, records: [] });

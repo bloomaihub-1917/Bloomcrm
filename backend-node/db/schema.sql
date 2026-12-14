@@ -1386,3 +1386,5 @@ ALTER TABLE register_submissions ADD COLUMN IF NOT EXISTS undo TEXT;   -- 확정
 ALTER TABLE register_links ADD COLUMN IF NOT EXISTS fields TEXT;
 -- 링크마다 신청서 맨 위 헤더 이미지 파일 이름(assets/register-headers/) — 비면 헤더 없음 (2026-12-11, db/migrations/add-register-link-header.js)
 ALTER TABLE register_links ADD COLUMN IF NOT EXISTS header TEXT;
+-- 진행 줄을 만든 시각(ISO, UTC) — 서버가 새 id를 만들 때만 찍는다. «필터 ▾ › 오늘 추가»가 서울 날짜로 거른다 (2026-12-14, db/migrations/add-exhibitor-created-at.js)
+ALTER TABLE exhibitors ADD COLUMN IF NOT EXISTS created_at TEXT;
