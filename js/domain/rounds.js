@@ -34,7 +34,7 @@ export const attemptsOf = (mid) => newestFirst(CONTACT_ATTEMPTS.filter(a => a.me
    그날 붙이기 전 통화 기록은 0건이었다(운영 적용 보고 12-14). 1차 기록은 지우지 않는다 —
    카드에서 «1차 기록 N건»으로 접어 두고, 현황표·진행률·담당자별·엑셀은 모든 기록을 그대로 센다. ── */
 export const TM2 = '2차 TM';
-export const TM2_START = '2026-12-14';
+export const TM2_START = '2026-12-14';   // 다른 차수에 2차 TM을 붙일 때는 줄마다 붙인 시각이 필요
 export const isTm2 = (m) => String(m?.tags || '').split(',').map(s => s.trim()).includes(TM2);
 /* 기록을 2차(cur)와 1차(prev)로 나눈다 — 둘 다 최근 것부터. «2차 TM»이 아닌 줄은 모두 cur(예전 그대로) */
 export function phaseAttempts(m, atts = attemptsOf(m.id)){

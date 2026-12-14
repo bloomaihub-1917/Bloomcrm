@@ -367,14 +367,14 @@ export function renderToday(){
   const needsFix = (x) => (x.st === 'again' && ['wrongnum', 'bounce'].includes(x.atts[0]?.reaction) ? 1 : 0);
   /* «2차 TM» 줄이 있는 차수만 — 처음 통화(1차에 전화 안 함) → 재통화(부재중·관심 등) → 부정을 맨 아래로(오너 12-14).
      2차 기록이 있으면 그 결과로, 없으면 접어 둔 1차 결과(prev)로 묶는다. 부정 = 마지막 관심 반응(interestOf, 카드 빨간 띠와 같은 기준).
-     지금 걸 곳(처음·다시)끼리만 묶고, 기다림·끝남은 예전처럼 그 뒤. 묶음 안은 아래 예전 순서 그대로 */
-  const tm2Round = all.some(x => isTm2(x.m));
+     지금 걸 곳(처음·다시)끼리만 묶고, 기다림·끝남은 예전처럼 그 뒤. 묶음 안은 아래 예전 순서 그대로.
+     태그 없는 줄(2차에서 뺀 번호 오류·참가 등록·연락처 없음 등)은 묶지도 내리지도 않는다 — 예전 순서 그대로(리뷰 12-14) */
   const callGrp = (x) => {
-    if(!tm2Round || (x.st !== 'todo' && x.st !== 'again')) return 0;
+    if(!isTm2(x.m) || (x.st !== 'todo' && x.st !== 'again')) return 0;
     const base = x.atts.length ? x.atts : x.prev;
     return interestOf(base) === 'negative' ? 2 : base.some(a => (a.channel || r.channel || 'TM') === 'TM') ? 1 : 0;
   };
-  const late = (x) => (tm2Round && (x.st === 'wait' || x.st === 'done') ? 1 : 0);
+  const late = (x) => (isTm2(x.m) && (x.st === 'wait' || x.st === 'done') ? 1 : 0);
   all.forEach(x => { x.grp = callGrp(x); });
   list.sort((a, b) => needsFix(a) - needsFix(b) || late(a) - late(b) || a.grp - b.grp || ORDER[a.st] - ORDER[b.st]
     || othersCalling(a.m) - othersCalling(b.m)
@@ -461,9 +461,9 @@ export function renderToday(){
           ? `<div class="empty" style="height:auto;padding:30px 10px"><p style="font-size:var(--fs-12)">${stFil === 'dnc' ? '연락 안 함으로 옮긴 곳이 없어요 — 부정인 곳에서 «연락 안 함으로»를 누르면 여기로 와요' : q ? '찾는 곳이 없어요' : stFil === 'now' ? `지금 ${verb} 곳이 없어요 — 기다리는 곳·끝난 곳·전체를 눌러 보세요` : '해당하는 곳이 없어요'}</p></div>`
           : (stFil === 'dnc' ? `<div style="font-size:var(--fs-11_5);color:var(--re);font-weight:600">🚫 연락 안 함 ${list.length}곳 — 이 행사에서는 더 연락하지 않아요</div>` : '')
             + (list.slice(0, showLimit).some(x => isDeal(x.m)) ? ownerList(r) : '')   // 상담 메모의 담당 칸 후보 — 카드마다 만들지 않고 한 번
-            + (() => { const isNeg = (x) => x.grp === 2 && !needsFix(x), negN = list.filter(isNeg).length, first = list.findIndex(isNeg);   // 부정 묶음 앞에 얇은 구분 줄 하나(접지 않는다)
+            + (() => { const isNeg = (x) => isTm2(x.m) && x.grp === 2 && !needsFix(x), negN = list.filter(isNeg).length, first = list.findIndex(isNeg);   // 부정 묶음 앞에 얇은 구분 줄 하나(접지 않는다)
                 return list.slice(0, showLimit).map((x, i) => (negN && i === first
-                  ? `<div class="ct-grp-div" title="1차 마지막 관심 반응이 부정인 곳 — 처음 통화·재통화 뒤로 내렸어요. 2차 기록을 남기면 그 결과로 자리가 바뀌어요">1차 부정 ${negN}곳 — 아래</div>` : '') + card(r, x)).join(''); })()
+                  ? `<div class="ct-grp-div" title="«2차 TM» 줄 중 마지막 관심 반응이 부정인 곳(2차 기록이 없으면 1차 기록으로) — 처음 통화·재통화 뒤로 내렸어요. 2차 기록을 남기면 그 결과로 자리가 바뀌어요">부정 ${negN}곳 — 아래</div>` : '') + card(r, x)).join(''); })()
             + (list.length > showLimit ? `<button class="btn" style="align-self:center" onclick="contactShowMore()">${list.length - showLimit}곳 더 보기</button>` : '')}
     </div>`;
   markCur();
