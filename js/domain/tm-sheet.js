@@ -23,7 +23,7 @@ export const sourceTag = (stamp) => `xlsx:${stamp}`;
 export const WRONGNUM_RULE = '번호 오류(없는 번호·결번)는 «부재중»에 1을 넣고(옛 양식은 «부재중»을 고르고) 메모에 «번호 확인 필요»라고 적습니다.';
 /* 결과 열(12-15 오너) — 결과 칸 하나(드롭다운) 대신 열마다 1. [머리글, 화면 결과 key]. 열을 더하려면 여기 한 줄 */
 export const RESULT_COLS = [['긍정', 'positive'], ['보류', 'hold'], ['부정', 'negative'], ['부재중', 'noanswer']];
-export const RESULT_RULE = '결과 열(긍정·보류·부정·부재중) 중 하나에만 1을 넣습니다. 비우면 올리지 않습니다.';
+export const RESULT_RULE = '결과 칸은 비우거나 1만 입력합니다 — 결과 열(긍정·보류·부정·부재중) 중 하나에만 1. 비우면 올리지 않습니다.';
 export const SHEET_IN = '입력', SHEET_LIST = '목록', SHEET_SUM = '요약';
 /* «입력» 칸 — [머리글, 넓이, 종류]. key = 숨김 열쇠, ro = 잠금, in = 입력 */
 export const COLS = [
@@ -101,7 +101,10 @@ export const orderTmRows = (rows) => rows.slice().sort((a, b) => String(a.owner)
    rows = [{ rid, mid, org, name, repPhone, person, personTel, owner, prev }] (담당 영업 → 기업명 순서는 부르는 쪽이)
    results = 옛 인자(쓰지 않음 — 결과 열은 RESULT_COLS), reps = 통화한 사람 이름들, title = 요약 맨 위 글
    quota = 오늘 할당 곳 수(기본 DAY_QUOTA). rows 순서 그대로 앞에서 센다(orderTmRows). r.web = 기업 홈페이지(기업DB website) */
-export function buildTmWorkbook(ExcelJS, { rows, results, reps, title = '', quota = DAY_QUOTA }){
+export function buildTmWorkbook(ExcelJS, { rows: inRows, results, reps, title = '', quota = DAY_QUOTA }){
+  /* 담당끼리 모은다(처음 나온 담당 순, 담당 안은 들어온 순서 그대로) — 같은 담당 줄이 떨어져 들어와도 170 구분이 맞게(12-15 리뷰 🟡①) */
+  const firstAt = new Map(); inRows.forEach((r, i) => { if(!firstAt.has(r.owner)) firstAt.set(r.owner, i); });
+  const rows = inRows.map((r, i) => [r, i]).sort((a, b) => firstAt.get(a[0].owner) - firstAt.get(b[0].owner) || a[1] - b[1]).map(x => x[0]);
   const slots = quotaSlots(rows, quota);
   const Q = Math.max(1, Math.floor(+quota) || DAY_QUOTA);
   /* 줄 자리 — 점심 구분줄을 끼운다. 구분줄은 열쇠·결과가 비어 올리기에서 빈 줄로 건너뛴다(planUpload) */

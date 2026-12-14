@@ -400,3 +400,16 @@ test('4열 왕복 — 만들고 1 넣고 다시 읽어 판정(숫자 1)', needLi
   assert.strictEqual(p.skipped.length, 1);
 });
 
+test('담당 줄이 떨어져 들어와도 담당끼리 모아 170 구분(리뷰 🟡①)·안내문 «비우거나 1만»(🟡②)', needLibs, async () => {
+  const { buildTmWorkbook, C, RESULT_RULE } = await load();
+  assert.match(RESULT_RULE, /결과 칸은 비우거나 1만 입력/);
+  const a = many(200, '가담당'), b = many(5, '나담당');
+  const rows = [...a.slice(0, 100), ...b, ...a.slice(100)];   // 가담당 사이에 나담당이 끼어 있음
+  const { wb } = buildTmWorkbook(L.ExcelJS, { rows, results: RESULTS, reps: REPS });
+  const ws = wb.getWorksheet('입력');
+  assert.strictEqual(ws.getCell(171, C.mid).value, a[169].mid, '가담당 170번째');
+  assert.match(String(ws.getCell(172, 5).value), /오늘 할당\(170곳\)/);
+  assert.match(String(ws.getCell(173, 5).value), /다음 날/);
+  assert.strictEqual(ws.getCell(174, C.mid).value, a[170].mid);
+  assert.strictEqual(ws.getCell(204, C.mid).value, b[0].mid, '나담당은 가담당 뒤에 모임');
+});
