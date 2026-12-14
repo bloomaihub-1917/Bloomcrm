@@ -4,7 +4,7 @@
    자리: 차수 머리 «⬇ 오늘 TM 결과 내려받기» 메뉴(contact-tab.js) — 새 단추를 따로 두지 않는다.
    양식·판정은 domain/tm-sheet.js(node --test로 돈다). 여기는 화면 데이터를 이어 붙이고 창을 그린다.
      줄    지금 차수 명단 중 끝내지 않은 줄 — 담당 영업(정본 ownerOf) → 기업명 순서
-     칸    기업명·대표 전화(repOf)·담당자(personCells, 현황표 엑셀과 같다)·1차 기록 요약(phaseAttempts.prev — «2차 TM» 줄)
+     칸    할당(오늘·다음 날)·업종(기업DB 섹터, 기업명 옆)·데이터 출처(명단 출처 m.source, 연락처 옆) — 필터용. 기업명·대표 전화(repOf)·담당자(personCells, 현황표 엑셀과 같다)·1차 기록 요약(phaseAttempts.prev — «2차 TM» 줄)
      결과  열마다 1 — 긍정(관심 상)·보류(관심 중)·부정·부재중(RESULT_COLS, 12-15 오너). 옛 «결과» 칸(REACTIONS 글자) 파일도 읽는다
      사람  영업담당 목록(code_lists sales_rep, repChoices — 담당 고르기와 같은 후보)
    올리기는 기존 «엑셀 기록 가져오기»(contact-import.js)와 같은 길 — addAttempts 한 번 + 명단 줄 saveRoundMember.
@@ -49,11 +49,14 @@ export function tmSheetRows(r, owner = ''){
       const [person, personTel] = personCells({ m });
       const repPhone = repOf(m.org_id).phone;
       return { rid: r.id, mid: m.id, org: String(m.org_id || ''), name: coName(coOf(m.org_id)) || m.org_name || '(이름 없음)', web: String(coOf(m.org_id)?.website || ''),
+        sector: sectorOf(coOf(m.org_id)), source: String(m.source || ''),
         repPhone, person, personTel, owner: ownerOf(m), prev: prevSummary(m),
         grp: callGrp(m, r), noTel: telRound && !repPhone && !peopleOf(m).some(p => p.phone1 || p.phone2) ? 1 : 0 };
     })
     .filter(x => !owner || x.owner === owner));
 }
+/* 업종 = 기업DB 섹터(«미분류»는 빈칸 — 현황표 엑셀 reportRow와 같다) */
+const sectorOf = (co) => (co?.sector && co.sector !== '미분류' ? String(co.sector) : '');
 const repList = (rows) => repChoices(rows.map(x => x.owner).filter(o => !o.startsWith('(')));
 
 /* 담당 영업 이름들 — 메뉴 «담당자별 받기»(이 차수 끝내지 않은 줄의 지금 담당) */

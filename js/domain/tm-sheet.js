@@ -24,11 +24,18 @@ export const WRONGNUM_RULE = '번호 오류(없는 번호·결번)는 «부재�
 /* 결과 열(12-15 오너) — 결과 칸 하나(드롭다운) 대신 열마다 1. [머리글, 화면 결과 key]. 열을 더하려면 여기 한 줄 */
 export const RESULT_COLS = [['긍정', 'positive'], ['보류', 'hold'], ['부정', 'negative'], ['부재중', 'noanswer']];
 export const RESULT_RULE = '결과 칸은 비우거나 1만 입력합니다 — 결과 열(긍정·보류·부정·부재중) 중 하나에만 1. 비우면 올리지 않습니다.';
+/* 대신 거는 사람 파일(12-16 오너·리드 결정 ②) — «담당 영업»은 원래 담당, «통화한 사람»은 거는 사람으로 미리 채운다.
+   거는 사람은 영업담당 목록 밖일 수 있어(올리기가 막힘) 올리기 전에 담당 영업 이름으로 바꾸게 요약 시트에 안내한다 */
+export const CALLER_SWAP_RULE = '올릴 때 통화한 사람을 담당 영업 칸의 이름으로 바꾸기';
 export const SHEET_IN = '입력', SHEET_LIST = '목록', SHEET_SUM = '요약';
-/* «입력» 칸 — [머리글, 넓이, 종류]. key = 숨김 열쇠, ro = 잠금, in = 입력 */
+/* «입력» 칸 — [머리글, 넓이, 종류]. key = 숨김 열쇠, ro = 잠금, in = 입력.
+   필터로 거르는 칸(12-15 오너 «필터가 안 먹힘»): 할당(오늘·다음 날 — 구분 줄 뜻을 줄마다), 담당 영업, 업종(기업DB 섹터), 데이터 출처(명단 출처), 결과 열.
+   열 자리(12-16 오너): 업종은 기업명 바로 옆(기업명 → 업종 → 홈페이지), 데이터 출처는 연락처 바로 옆. «비고» 열은 두지 않는다
+   올리기는 머리글 이름으로 읽으니(planUpload) 칸을 더해도 옛 양식은 그대로 읽힌다 */
 export const COLS = [
   ['차수 id', 4, 'key'], ['명단 줄 id', 4, 'key'], ['기업 id', 4, 'key'],
-  ['No', 5, 'ro'], ['기업명', 26, 'ro'], ['홈페이지', 22, 'ro'], ['대표 전화', 14, 'ro'], ['담당자', 10, 'ro'], ['연락처', 18, 'ro'], ['담당 영업', 10, 'ro'], ['1차 기록 요약', 40, 'ro'],
+  ['No', 5, 'ro'], ['할당', 8, 'ro'], ['기업명', 26, 'ro'], ['업종', 12, 'ro'], ['홈페이지', 22, 'ro'], ['대표 전화', 14, 'ro'], ['담당자', 10, 'ro'], ['연락처', 18, 'ro'],
+  ['데이터 출처', 16, 'ro'], ['담당 영업', 10, 'ro'], ['1차 기록 요약', 40, 'ro'],
   ...RESULT_COLS.map(([h]) => [h, 8.5, 'in']), ['통화한 사람', 11, 'in'], ['통화일시', 17, 'in'], ['메모', 44, 'in'], ['다음 연락일', 12, 'in'],
 ];
 const col = (h) => COLS.findIndex(c => c[0] === h) + 1;   // 1부터
@@ -77,6 +84,7 @@ export const freshPlan = (fresh, hasServer) => (fresh ? 'use' : hasServer ? 'sto
 export const DAY_QUOTA = 170;
 export const quotaLabel = (q = DAY_QUOTA) => `오늘 할당(${q}곳)`;
 export const NEXT_DAY_LABEL = '다음 날';
+export const TODAY_TAG = '오늘', DIVIDER_TAG = '구분';   // «할당» 칸 값 — 오늘 몫 / 다음 날 몫 / 구분 줄
 /* rows(순서대로) → 줄마다 { today, quotaAfter(이 줄 뒤에 «오늘 할당»), nextBefore(이 줄 앞에 «다음 날») } — 담당이 바뀌면 다시 센다 */
 export function quotaSlots(rows, quota = DAY_QUOTA){
   const q = Math.max(1, Math.floor(+quota) || DAY_QUOTA);
@@ -100,8 +108,9 @@ export const orderTmRows = (rows) => rows.slice().sort((a, b) => String(a.owner)
 /* ── 양식 만들기 ──
    rows = [{ rid, mid, org, name, repPhone, person, personTel, owner, prev }] (담당 영업 → 기업명 순서는 부르는 쪽이)
    results = 옛 인자(쓰지 않음 — 결과 열은 RESULT_COLS), reps = 통화한 사람 이름들, title = 요약 맨 위 글
-   quota = 오늘 할당 곳 수(기본 DAY_QUOTA). rows 순서 그대로 앞에서 센다(orderTmRows). r.web = 기업 홈페이지(기업DB website) */
-export function buildTmWorkbook(ExcelJS, { rows: inRows, results, reps, title = '', quota = DAY_QUOTA }){
+   quota = 오늘 할당 곳 수(기본 DAY_QUOTA). callerDefault = 통화한 사람 칸 미리 채울 이름(비우면 지금처럼 빈칸·안내 없음). rows 순서 그대로 앞에서 센다(orderTmRows). r.web = 기업 홈페이지(기업DB website) */
+export function buildTmWorkbook(ExcelJS, { rows: inRows, results, reps, title = '', quota = DAY_QUOTA, callerDefault = '' }){
+  const caller = String(callerDefault || '').trim();
   /* 담당끼리 모은다(처음 나온 담당 순, 담당 안은 들어온 순서 그대로) — 같은 담당 줄이 떨어져 들어와도 170 구분이 맞게(12-15 리뷰 🟡①) */
   const firstAt = new Map(); inRows.forEach((r, i) => { if(!firstAt.has(r.owner)) firstAt.set(r.owner, i); });
   const rows = inRows.map((r, i) => [r, i]).sort((a, b) => firstAt.get(a[0].owner) - firstAt.get(b[0].owner) || a[1] - b[1]).map(x => x[0]);
@@ -143,14 +152,16 @@ export function buildTmWorkbook(ExcelJS, { rows: inRows, results, reps, title = 
   ws.getRow(1).height = 22;
   rows.forEach((r, i) => {
     const y = yOf[i];
-    const vals = [r.rid, r.mid, r.org, i + 1, r.name, r.web || '', r.repPhone, r.person, r.personTel, r.owner, r.prev, '', '', null, '', null];
-    vals.forEach((v, k) => { const cell = ws.getCell(y, k + 1); if(v !== '' && v !== null && v !== undefined) cell.value = v; });
+    const vals = { '차수 id': r.rid, '명단 줄 id': r.mid, '기업 id': r.org, No: i + 1, 할당: slots[i].today ? TODAY_TAG : NEXT_DAY_LABEL, 기업명: r.name, 홈페이지: r.web,
+      '대표 전화': r.repPhone, 담당자: r.person, 연락처: r.personTel, '담당 영업': r.owner, '통화한 사람': caller, 업종: r.sector, '데이터 출처': r.source, '1차 기록 요약': r.prev };
+    Object.entries(vals).forEach(([h, v]) => { if(v !== '' && v !== null && v !== undefined) ws.getCell(y, col(h)).value = v; });
   });
   const divider = (y, label, text, argb) => {
     COLS.forEach((_, k) => { const cell = ws.getCell(y, k + 1); cell.font = { ...font, bold: true, color: { argb: 'FF6B6860' } };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb } }; cell.alignment = { vertical: 'middle' }; });
     ws.getCell(y, col('기업명')).value = label;
     ws.getCell(y, col('홈페이지')).value = text;
+    ws.getCell(y, col('할당')).value = DIVIDER_TAG;   // 필터 «할당»에서 구분 줄만 끄고 켤 수 있게
   };
   quotaYs.forEach(y => divider(y, `— ${quotaLabel(Q)} 끝 —`, '위까지 오늘 몫', 'FFDCFCE7'));
   nextYs.forEach(y => divider(y, `— ${NEXT_DAY_LABEL} —`, '아래는 다음 날 몫', 'FFE5E7EB'));
@@ -176,7 +187,10 @@ export function buildTmWorkbook(ExcelJS, { rows: inRows, results, reps, title = 
       showErrorMessage: true, errorStyle: 'stop', errorTitle: '다음 연락일', error: '날짜로 적으세요 (예: 2026-12-18)' };
     ws.getCell(y, C.next).numFmt = 'yyyy-mm-dd';
   }
-  ws.autoFilter = { from: { row: 1, column: col('No') }, to: { row: 1, column: COLS.length } };
+  /* 필터 범위 = 머리글 ~ 마지막 줄, 숨김 A~C까지 전부(12-15 «필터가 안 먹힘»).
+     머리글 한 줄(D1:S1)만 적어 두면 시트 보호 아래에서 범위를 넓힐 수 없어 웹 Excel(OneDrive)에서 거르기가 안 된다.
+     A열부터 잡아야 정렬·거르기 때 숨김 열쇠가 그 줄과 떨어지지 않는다. 정렬은 보호 시트에서 잠긴 칸 때문에 어차피 안 되니 끈 채로 둔다 */
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: last, column: COLS.length } };
 
   /* 요약 — 전부 수식. 범위는 입력 2행 ~ 마지막 줄 */
   const rg = (c) => `'${SHEET_IN}'!$${L(c)}$2:$${L(c)}$${last}`;
@@ -187,6 +201,7 @@ export function buildTmWorkbook(ExcelJS, { rows: inRows, results, reps, title = 
   ss.getCell(2, 1).font = { ...font, color: { argb: 'FF6B6860' } };
   ss.getCell(3, 1).value = `${RESULT_RULE} ${WRONGNUM_RULE}`;
   ss.getCell(3, 1).font = { ...font, color: { argb: 'FFB45309' } };
+  if(caller){ ss.getCell(1, 4).value = `※ ${CALLER_SWAP_RULE}`; ss.getCell(1, 4).font = { ...font, size: 12, bold: true, color: { argb: 'FFB91C1C' } }; }
   const owners = [...new Set(rows.map(r => r.owner))];
   const RC = RESULT_COLS.map(([label], k) => ({ label, c: C.rc[k] })), nr = RC.length;
   const done = (crit) => RC.map(x => `COUNTIFS(${crit}${crit ? ',' : ''}${rg(x.c)},1)`).join('+');   // 결과 열 합계(한 줄에 1은 하나)
