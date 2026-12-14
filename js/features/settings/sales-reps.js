@@ -19,6 +19,11 @@ const usageText = (c) => {
 };
 /* 같은 이름이 둘이면 고른 이름을 어느 줄로 적을지 모른다 — 저장값·보이는 이름 모두와 견준다 */
 const taken = (name, exceptId) => repRows().some(c => c.id !== exceptId && (c.code === name || (c.label || c.code) === name));
+/* 명단·차수에 적혀 있는데 목록에 없는 이름 — 이 이름으로 새 사람을 넣거나 이름을 바꾸면 다른 사람이 조용히 한 사람으로 묶인다.
+   그 이름 그대로 올리는 것은 «＋ 이름» 단추(addSalesRep(name))로만 한다 */
+const looseOf = (name) => unregisteredRepNames().find(x => x.name === name) || null;
+const looseMsg = (x, how) => `«${x.name}»은(는) 이미 명단·차수 ${x.n}줄에 적혀 있는데 목록에는 없는 이름이에요.\n`
+  + `같은 사람이면 아래 «＋ ${x.name}» 단추로 올리고, 다른 사람이면 구별되게 다른 이름으로 ${how}.`;
 
 export function renderSalesReps(){
   const el = document.getElementById('salesrep-rows');
@@ -59,6 +64,8 @@ export async function addSalesRep(name){
   const n = String(name ?? inp?.value ?? '').trim();
   if(!n){ inp?.focus(); return; }
   if(taken(n)){ alert('이미 목록에 있는 이름이에요.'); return; }
+  const loose = name === undefined && looseOf(n);
+  if(loose){ alert(looseMsg(loose, '적어 주세요')); inp?.focus(); return; }
   const rows = repRows();
   const row = {
     id: `CD-${REP_KEY}-${clSlug(n)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -81,6 +88,8 @@ export async function renameSalesRep(id, value){
   const v = String(value ?? '').trim();
   if(!v || v === prev){ renderSalesReps(); return; }
   if(taken(v, id)){ alert(`«${v}»은(는) 이미 목록에 있는 이름이에요.`); renderSalesReps(); return; }
+  const loose = looseOf(v);
+  if(loose){ alert(looseMsg(loose, '바꿔 주세요')); renderSalesReps(); return; }
   c.label = v;
   const r = await saveCodeRow({ id, label: v }, '영업담당 이름 바꾸기');
   if(!r.ok){ c.label = prev; renderSalesReps(); return; }

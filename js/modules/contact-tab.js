@@ -2510,9 +2510,15 @@ export async function assignPickCommit(){
   const name = who ? repLabel(who) : '담당 없음';
   const from = {}; changes.forEach(c => { const k = repLabel(c.before) || '담당 없음'; from[k] = (from[k] || 0) + 1; });
   const fromTxt = Object.entries(from).map(([k, n]) => `${escapeHtml(k)} ${n}곳`).join(', ');
-  trackAction('edit', '컨택 담당 바꿈', r.name, `${escapeHtml(r.name)} — ${changes.length ? `${fromTxt} → ${escapeHtml(name)}` : ''}${roundOk ? `${changes.length ? ' · ' : ''}차수 담당 → ${escapeHtml(name)}` : ''}`);
-  document.getElementById('round-assign')?.remove();
+  if(changes.length || roundOk) trackAction('edit', '컨택 담당 바꿈', r.name, `${escapeHtml(r.name)} — ${changes.length ? `${fromTxt} → ${escapeHtml(name)}` : ''}${roundOk ? `${changes.length ? ' · ' : ''}차수 담당 → ${escapeHtml(name)}` : ''}`);
   renderToday(); renderRoundNav();
+  /* 차수 담당 저장이 실패하면 창을 닫지 않고 알린다 — 다시 누를 수 있게. 같이 고른 줄이 저장됐으면 창을 새로 그려 바뀐 담당을 보인다 */
+  if(roundToo && !roundOk){
+    if(changes.length) openAssignPick(r);
+    contactToast(`저장 못 했어요 — 차수 담당은 ${escapeHtml(repLabel(r.owner) || '없음')} 그대로예요${changes.length ? ` (고른 ${changes.length}곳은 ${escapeHtml(name)}(으)로 바꿨어요)` : ''}. 다시 눌러 주세요.`);
+    return;
+  }
+  document.getElementById('round-assign')?.remove();
   contactToast(`담당을 바꿨어요 — ${changes.length ? `${changes.length}곳 → ${escapeHtml(name)}` : ''}${roundOk ? `${changes.length ? ' · ' : ''}차수 담당 → ${escapeHtml(name)}` : ''}`);
 }
 
