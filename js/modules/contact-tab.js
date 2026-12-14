@@ -126,9 +126,34 @@ let intFil = '';                   // 관심도 거르기 — '' 전체 | positi
 let notTodayFil = false;           // 오늘 아직 아무도 연락 안 한 곳만(끝난 곳 빼고)
 let missFil = false;               // 미연결이 정한 횟수 넘게 이어진 곳만
 let dealFil = false;               // «상담 중»인 곳만(상태와 상관없이)
-const dealDraft = {};              // 줄마다 치던 상담 메모 — { mid: { 칸: 값 } }. 저장하면 지운다(남아 있으면 팀원 기록 받기를 건너뛴다)
-const dealEdit = new Set();        // [고치기]로 상담 칸 4개를 연 줄 — 저장하거나 닫으면 뺀다
+const dealDraft = {};              // 줄마다 치던 상담 메모 — { mid: { 칸: 값 } }. 저장하거나 «버리고 닫기»를 누를 때만 지운다(다시 그려도 남는다)
+const dealEdit = new Set();        // [수정]으로 상담 칸 4개를 연 줄 — 저장하거나 닫으면 뺀다
+const dealBase = {};               // 초안을 치기 시작할 때 본 서버 값 — { mid: { 칸: 값 } }. 팀원이 그사이 바꿨는지 견준다(dealConflict)
 const memoDraft = {};              // 줄마다 치던 메모 — 화면을 다시 그려도 남게
+/* ── 메모 «적고 → 저장 → 읽기 · 수정» (오너 12-14 «메모를 적고 저장 버튼을 누르거나 수정을 눌러서 적용») ──
+   저장 길은 그대로다: 카드 메모 = 결과 단추(recordContact → contact_attempts.note), 저장한 메모 고치기 = contactAttemptMemo,
+   상담 메모 = saveContactDeal, 담당·표시·주의사항 = saveContactMemberEdit, 차수 = saveRoundEditor.
+   여기 있는 것은 화면 상태뿐 — 저장 안 한 글을 붙잡아 두고, 닫으려 하면 카드 안에 «저장 / 버리고 닫기 / 계속 쓰기»를 띄운다(브라우저 창 대신) */
+const savedEdit = {};              // 저장한 메모를 [수정]으로 연 줄 — { mid: 기록 id }
+const savedDraft = {};             // 그 칸에 치던 글 — { 기록 id: 글 }
+const savedAt = {};                // 이 화면에서 저장한 시각(HH:MM) — 기록 메모 { 기록 id: 시각 }
+const dealSavedAt = {};            //   상담 메모 { mid: 시각 }
+const editSavedAt = {};            //   담당·표시·주의사항 { mid: 시각 }
+const editDraft = {};              // 담당·표시·주의사항 칸에 치던 값 — { mid: { 칸: 값 } }(다시 그려도 남게)
+const asking = {};                 // 닫으려다 붙잡힌 칸 — { 'deal:mid' | 'edit:mid' | 'sv:기록 id': 'close' | 'off' }
+const hhmm = () => nowStamp().slice(11, 16);
+/* 상태 표시 한 가지 — 저장 전 «● 저장 안 됨»(주황), 저장 뒤 «✓ 저장됨 14:32»(초록) */
+const memoState = (dirty, at = '', hint = '') => dirty
+  ? `<span class="ct-st ct-st-dirty">● 저장 안 됨</span>${hint ? ` <span class="ct-st-hint">${hint}</span>` : ''}`
+  : at ? `<span class="ct-st ct-st-ok">✓ 저장됨 ${escapeHtml(at)}</span>` : '';
+const setState = (id, html) => { const el = document.getElementById(id); if(el) el.innerHTML = html; };
+/* 닫으려는데 저장 안 한 글이 있을 때 — 카드 안 안내 줄(브라우저 confirm 대신) */
+const askBar = (save, drop, keep, dropLabel = '버리고 닫기') => `<div class="ct-ask" role="alert">
+    <span>저장 안 한 글이 있어요 — 닫으면 사라져요</span>
+    <button type="button" class="btn bs bp" onclick="${save}">저장</button>
+    <button type="button" class="btn bs ct-ask-drop" onclick="${drop}">${dropLabel}</button>
+    <button type="button" class="btn bs" onclick="${keep}">계속 쓰기</button>
+  </div>`;
 let busy = 0;                      // 저장 중인 일 — 이 동안 받아 온 것은 덮어쓰지 않는다
 let lastSync = '';
 
@@ -734,6 +759,7 @@ function card(r, { m, atts, prev = [], st, int = interestOf(atts), dnc = isDnc(m
           <b>${escapeHtml(String(a.at || '').slice(5))}</b> ${escapeHtml(a.by_name || '')} · ${escapeHtml(a.channel || '')}
           <span class="pill ${REACTIONS[a.reaction]?.cls || 'p-gray'}">${escapeHtml(REACTIONS[a.reaction]?.label || a.reaction || '')}</span>
           ${a.contact_name ? `· ${escapeHtml(a.contact_name)}` : ''} ${a.note ? `<span class="ct-last-n" title="${escAttr(a.note)}">· ${escapeHtml(a.note)}</span>` : ''}
+          ${a.by_email && a.by_email === currentUser?.email && savedEdit[m.id] !== a.id ? `<a href="javascript:void(0)" class="ct-last-ed" onclick="editContactSavedMemo('${escAttr(m.id)}','${escAttr(a.id)}')" title="내가 남긴 기록의 메모를 고쳐요">메모 수정</a>` : ''}
           ${i === Math.min(atts.length, 2) - 1 ? `<a href="javascript:void(0)" onclick="toggleContactHist('${escAttr(m.id)}')">${histOpen.has(m.id) ? '기록 접기' : `기록 ${atts.length}건`}</a>` : ''}
         </div>`).join('')}` : `<div class="ct-last ct-last-none">${prev.length ? '2차 연락 전 — 2차 기록이 아직 없어요' : '연락 전 — 아직 기록이 없어요'}</div>`}
         ${histOpen.has(m.id) ? hist(m, atts) : ''}
@@ -751,6 +777,7 @@ function card(r, { m, atts, prev = [], st, int = interestOf(atts), dnc = isDnc(m
           ${calling && !calling.me ? `<div class="ct-note-am">📞 ${escapeHtml(calling.by)} 님이 거는 중 · ${calling.mins ? `${calling.mins}분 전부터` : '방금'}</div>` : ''}
           ${recentOther ? `<div>${escapeHtml(recentOther.by_name || '')} 님이 ${escapeHtml(String(recentOther.at).slice(11, 16))}에 기록했어요</div>` : ''}
           ${m.caution ? `<div class="ct-note-re">⚠ ${escapeHtml(m.caution)}</div>` : ''}
+          ${editSavedAt[m.id] && !editOpen.has(m.id) ? `<div class="ct-edit-saved">${memoState(false, editSavedAt[m.id])} 담당·표시·주의사항 <a href="javascript:void(0)" onclick="toggleContactEdit('${escAttr(m.id)}')">수정</a></div>` : ''}
           ${m.hold_until && m.hold_until > t ? `<div class="ct-note-am">${escapeHtml(m.hold_until)} 전에는 연락하지 않기</div>` : ''}
           ${m.call_hours || overseas ? `<div>통화 가능 시간 ${escapeHtml(m.call_hours || '— 적어 두면 여기 보여요')}</div>` : ''}
           ${last && !m.closed_at && !m.goal_at && last.reaction === 'wrongnum' ? `<div class="ct-note-re">번호가 틀렸어요 — 담당자 옆 ✎로 번호를 고치거나 «+ 담당자 추가»로 새 사람을 넣으세요</div>` : ''}
@@ -759,9 +786,11 @@ function card(r, { m, atts, prev = [], st, int = interestOf(atts), dnc = isDnc(m
         </div>
       </div>
       <div class="ct-act-area">
+        ${savedMemoHtml(m, atts)}
         ${m.closed_at || goal ? (mailBtn ? `<div class="ct-acts"><span class="ct-side">${mailBtn}</span></div>` : '') : `<div class="ct-acts">
           ${ch !== (r.channel || 'TM') ? `<span class="pill p-amber" title="«⋯»에서 채널을 바꿨어요">${escapeHtml(ch)}</span>` : ''}
           <textarea id="ca-memo-${escAttr(m.id)}" class="ct-memo" rows="5" oninput="contactMemo('${escAttr(m.id)}',this.value)" placeholder="메모 — 통화 내용·관심 분야·다음에 할 말 · Esc로 나오면 단축키 1~5">${escapeHtml(memoDraft[m.id] || '')}</textarea>
+          <div id="ca-memo-st-${escAttr(m.id)}" class="ct-memo-st">${memoDraftState(m.id)}</div>
           ${ch === 'TM' ? ruleHintHtml(m.id, memoDraft[m.id] || '', aiCtx(m.id)) : ''}
           ${pendingReact[m.id] ? nextChips(m, pendingReact[m.id]) : `<span class="ct-r-grp">${mainReactions(ch).map((k, i) => `<button class="btn ct-r${k === 'negative' ? ' ct-neg' : ''}" data-sc="${i + 1}" data-k="${k}" onclick="recordContact('${escAttr(m.id)}','${k}')" title="단축키 ${i + 1} — 입력칸 밖에서 눌러요">${REACTIONS[k].label}<span class="ct-key">${i + 1}</span></button>`).join('')}</span>`}
           <span class="ct-side">
@@ -1142,13 +1171,47 @@ export async function savePersonForm(mid, k){
   renderToday();
 }
 
+/* 담당·표시·주의사항 칸 — 치는 값은 editDraft에 붙잡아 다시 그려도 남는다. 머리에 «● 저장 안 됨»,
+   저장 안 한 채 [닫기](또는 «⋯» 닫기)를 누르면 카드 안에서 붙잡는다(askBar). 저장은 saveContactMemberEdit 그대로 */
+const EDIT_KEYS = ['caution', 'hold_until', 'call_hours', 'source', 'assignee', 'grade', 'eco'];
+function readEditForm(mid){
+  const el = (k) => document.getElementById(`rmf-${k}-${mid}`);
+  if(!el('caution')) return null;
+  return Object.fromEntries(EDIT_KEYS.map(k => [k, k === 'eco' ? (el(k)?.checked ? '1' : '') : String(el(k)?.value ?? '')]));
+}
+/* 저장하면 바뀌는 칸 — saveContactMemberEdit와 «저장 안 됨»이 같은 기준을 쓴다 */
+function editPatch(m, f){
+  const t = (k) => String(f[k] || '').trim();
+  const tags = tagsOf(m).filter(x => x !== '특별관 후보' && !/^소개서 [상중하]$/.test(x));
+  if(f.grade) tags.push(`소개서 ${f.grade}`);
+  if(f.eco) tags.push('특별관 후보');
+  const all = { caution: t('caution'), hold_until: t('hold_until'), call_hours: t('call_hours'), source: t('source'),
+    assignee: repCode(t('assignee')), tags: tags.join(',') };
+  const same = (k, v) => k === 'tags' ? [...tags].sort().join(',') === [...tagsOf(m)].sort().join(',')   // 표시는 순서와 상관없이 같은 것
+    : v === String(m[k] ?? '').trim();
+  return Object.fromEntries(Object.entries(all).filter(([k, v]) => !same(k, v)));
+}
+function editDirty(mid){
+  const m = ROUND_MEMBERS.find(x => x.id === mid), f = readEditForm(mid) || editDraft[mid];
+  return !!(m && f) && Object.keys(editPatch(m, f)).length > 0;
+}
+export function contactEditInput(mid){
+  const f = readEditForm(mid);
+  if(f) editDraft[mid] = f;
+  setState('rmf-st-' + mid, memoState(editDirty(mid)));
+}
 function editForm(m){
   /* «AI에게 묻기»의 주의사항·통화 시간·보류일·담당 제안 — 칸만 채워 둔다(파란 테두리). «저장»은 사람이 누른다 */
   const pre = aiFillOf(m.id, 'edit') || {};
-  const val = (k) => (pre[k] !== undefined ? pre[k] : (m[k] || ''));
+  const d = editDraft[m.id];
+  const val = (k) => (d ? d[k] : pre[k] !== undefined ? pre[k] : (m[k] || ''));
   const f = (k, label, type = 'text', ph = '') => `<label style="display:flex;flex-direction:column;gap:2px;font-size:var(--fs-10_5);color:var(--i4);flex:1;min-width:140px">${label}
     <input type="${type}" id="rmf-${k}-${escAttr(m.id)}"${pre[k] !== undefined ? ' class="ct-ai-in"' : ''} value="${escapeHtml(val(k))}" placeholder="${escapeHtml(ph)}" style="font-size:var(--fs-11_5);padding:4px 6px;border:1px solid var(--i6);border-radius:var(--rd-4)"></label>`;
-  return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;padding:8px;background:var(--i9);border-radius:var(--rs);align-items:flex-end">
+  const grade = d ? d.grade : gradeOf(m), eco = d ? !!d.eco : tagsOf(m).includes('특별관 후보');
+  const id = escAttr(m.id);
+  return `<div class="ct-edit" oninput="contactEditInput('${id}')" onchange="contactEditInput('${id}')" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;padding:8px;background:var(--i9);border-radius:var(--rs);align-items:flex-end">
+    <div class="ct-edit-h">담당·표시·주의사항 <span id="rmf-st-${id}">${memoState(Object.keys(editPatch(m, { caution: val('caution'), hold_until: val('hold_until'),
+      call_hours: val('call_hours'), source: val('source'), assignee: repLabel(val('assignee')), grade, eco: eco ? '1' : '' })).length > 0)}</span></div>
     ${f('caution', '주의사항', 'text', '성명 노출 원치 않음')}
     ${f('hold_until', '이날 전에는 연락 안 함', 'date')}
     ${f('call_hours', '통화 가능 시간', 'text', '오후 1시~4시')}
@@ -1158,18 +1221,21 @@ function editForm(m){
       ${ownerList(roundById(m.round_id) || { event_id: '' })}</label>
     <label style="display:flex;flex-direction:column;gap:2px;font-size:var(--fs-10_5);color:var(--i4);min-width:100px">소개자료 등급
       <select id="rmf-grade-${escAttr(m.id)}" style="font-size:var(--fs-11_5);padding:4px 6px;border:1px solid var(--i6);border-radius:var(--rd-4)">
-        ${['', '하', '중', '상'].map(g => `<option value="${g}"${gradeOf(m) === g ? ' selected' : ''}>${g ? `소개서 ${g}` : '안 봄'}</option>`).join('')}</select></label>
+        ${['', '하', '중', '상'].map(g => `<option value="${g}"${grade === g ? ' selected' : ''}>${g ? `소개서 ${g}` : '안 봄'}</option>`).join('')}</select></label>
     <label style="display:flex;align-items:center;gap:4px;font-size:var(--fs-11_5);color:var(--i2);cursor:pointer;padding-bottom:4px">
-      <input type="checkbox" id="rmf-eco-${escAttr(m.id)}" ${tagsOf(m).includes('특별관 후보') ? 'checked' : ''} style="margin:0">🌱 특별관 후보</label>
-    <button class="btn bs bp" onclick="saveContactMemberEdit('${escAttr(m.id)}')">저장</button>
+      <input type="checkbox" id="rmf-eco-${escAttr(m.id)}" ${eco ? 'checked' : ''} style="margin:0">🌱 특별관 후보</label>
+    ${asking['edit:' + m.id] ? '' : `<button class="btn bs bp" onclick="saveContactMemberEdit('${id}')">저장</button>
+    <button class="btn bs" onclick="toggleContactEdit('${id}')">닫기</button>`}
     ${Object.keys(pre).length ? '<div class="ct-ai-filled">✨ 파란 칸은 AI 제안으로 채웠어요 — 확인하고 «저장»을 눌러요</div>' : ''}
+    ${asking['edit:' + m.id] ? askBar(`saveContactMemberEdit('${id}')`, `dropContactEdit('${id}')`, `keepContactEdit('${id}')`) : ''}
   </div>`;
 }
 
 /* «💬 상담 메모» — «상담 중»인 줄에만 카드 아래에 붙는다. 이 차수·이 기업 한 줄(round_members)이 참가 확정 전까지의 정본이다.
    카드에 이미 있는 것(분류·관심도·다음 연락일·담당)은 다시 보이지 않는다 — 상담 칸은 새 글 4개(DEAL_FIELDS)뿐(12-13 오너 «한 기업이 너무 길다»).
-   적힌 값이 있으면 한 줄 요약(값은 다 보이고 길면 줄을 바꾼다), [고치기]를 누를 때만 4칸 입력이 열린다.
+   적힌 값이 있으면 한 줄 요약(값은 다 보이고 길면 줄을 바꾼다), [수정]을 누를 때만 4칸 입력이 열린다.
    아직 아무 값도 없으면(처음 «상담 중으로») 바로 입력이 열린다. 저장 안 한 글(dealDraft)이 있어도 입력은 열린 채로 둔다.
+   머리에 «● 저장 안 됨» / «✓ 저장됨 14:32», 저장 안 한 채 [닫기]·[상담 중 끄기]를 누르면 카드 안에서 붙잡는다(askBar).
    저장은 patchMember(saveRoundMember) 한 길 — 바뀐 칸만 보낸다(팀원이 같은 줄을 고쳐도 안 덮게).
    참가 확정은 기존 «✓ 전시 참가기업으로 등록»(toggleContactGoal) 그대로 — 진행 탭은 이 값을 복사하지 않고 읽기만 한다 */
 const DEAL_SHORT = { want_booth: '희망', budget: '예산', decider: '결정', next_todo: '다음' };
@@ -1187,19 +1253,22 @@ function dealForm(r, m, atts, exh){
     return `<div class="ct-deal ct-deal-sum">
       <span class="ct-deal-t">💬 ${DEAL}</span>
       ${vals.map(([k, v]) => `<span class="ct-deal-i"><b>${DEAL_SHORT[k]}</b> ${escapeHtml(v)}</span>`).join('')}
-      <a href="javascript:void(0)" class="ct-deal-edit" onclick="editContactDeal('${id}')">고치기</a>
+      ${dealSavedAt[m.id] ? memoState(false, dealSavedAt[m.id]) : ''}
+      <a href="javascript:void(0)" class="ct-deal-edit" onclick="editContactDeal('${id}')">수정</a>
       <span class="ct-deal-acts">${acts}</span>
     </div>`;
   }
   const f = Object.fromEntries(DEAL_FIELDS.map(([k, label, ph]) => [k, { label, ph }]));
   const inp = (k, extra = '') => `<input id="dl-${k}-${id}" value="${escapeHtml(val(k))}" placeholder="${escapeHtml(f[k].ph)}" oninput="contactDealInput('${id}','${k}',this.value)"${extra}>`;
-  const row = (k, extra) => `<label class="ct-deal-r"><b>${f[k].label}</b>${inp(k, extra)}</label>`;
+  const cf = (k) => { const now = dealConflict(m, k);
+    return now === null ? '' : `<div id="dl-cf-${k}-${id}" class="ct-deal-cf" role="status">팀원이 바꿨어요${now ? ` (지금: ${escapeHtml(now)})` : ' (지금: 빈 칸)'} — 저장하면 내 글로 덮어요</div>`; };
+  const row = (k, extra) => `<label class="ct-deal-r"><b>${f[k].label}</b>${inp(k, extra)}${cf(k)}</label>`;
   return `<div class="ct-deal">
     <div class="ct-deal-h">💬 ${DEAL}
-      ${Object.keys(d).length ? '<span class="ct-deal-dirty">저장 안 한 글 있음</span>' : ''}
+      <span id="dl-st-${id}" class="ct-deal-dirty">${memoState(Object.keys(d).length > 0, dealSavedAt[m.id])}</span>
       <span class="ct-deal-acts">
-        <button type="button" class="btn bs bp" onclick="saveContactDeal('${id}')">저장</button>
-        ${hasDealNote(m) ? `<a href="javascript:void(0)" class="ct-deal-close" onclick="closeContactDeal('${id}')">닫기</a>` : ''}
+        ${asking['deal:' + m.id] ? '' : `<button type="button" class="btn bs bp" onclick="saveContactDeal('${id}')">저장</button>
+        ${hasDealNote(m) ? `<a href="javascript:void(0)" class="ct-deal-close" onclick="closeContactDeal('${id}')">닫기</a>` : ''}`}
         ${acts}
       </span></div>
     <div class="ct-deal-g">
@@ -1208,6 +1277,8 @@ function dealForm(r, m, atts, exh){
       ${row('decider')}
       ${row('next_todo')}
     </div>
+    ${asking['deal:' + m.id] ? askBar(`saveContactDeal('${id}')`, `dropContactDeal('${id}')`, `keepContactDeal('${id}')`,
+      asking['deal:' + m.id] === 'off' ? '버리고 상담 중 끄기' : '버리고 닫기') : ''}
   </div>`;
 }
 
@@ -1388,63 +1459,104 @@ export function reopenContactMember(mid){
 export async function saveContactMemberEdit(mid){
   const m = ROUND_MEMBERS.find(x => x.id === mid);
   if(!m) return;
-  const v = (k) => (document.getElementById(`rmf-${k}-${mid}`)?.value || '').trim();
-  const grade = document.getElementById(`rmf-grade-${mid}`)?.value || '';
-  const eco = !!document.getElementById(`rmf-eco-${mid}`)?.checked;
-  const tags = tagsOf(m).filter(t => t !== '특별관 후보' && !/^소개서 [상중하]$/.test(t));
-  if(grade) tags.push(`소개서 ${grade}`);
-  if(eco) tags.push('특별관 후보');
-  const patch = { caution: v('caution'), hold_until: v('hold_until'), call_hours: v('call_hours'), source: v('source'),
-    assignee: repCode(v('assignee')), tags: tags.join(',') };
+  const f = readEditForm(mid) || editDraft[mid];
+  if(!f) return;
+  const patch = editPatch(m, f);   // 바뀐 칸만 보낸다(팀원이 같은 줄을 고쳐도 안 덮게 — 상담 메모 저장과 같다)
+  editOpen.delete(mid); clearAiFill(mid, 'edit'); delete editDraft[mid]; delete asking['edit:' + mid];
+  if(!Object.keys(patch).length){ renderToday(); return; }
+  if(!(await patchMember(m, patch))){
+    editOpen.add(mid); editDraft[mid] = f;   // 저장 못 하면 칸을 다시 열고 치던 값을 남긴다
+    renderToday();
+    return;
+  }
+  editSavedAt[mid] = hhmm();
+  renderToday();
+}
+/* askBar [버리고 닫기] / [계속 쓰기] */
+export function dropContactEdit(mid){
+  delete asking['edit:' + mid]; delete editDraft[mid];
   editOpen.delete(mid); clearAiFill(mid, 'edit');
-  await patchMember(m, patch);
+  renderToday();
+}
+export function keepContactEdit(mid){
+  delete asking['edit:' + mid];
+  renderToday();
+  document.getElementById('rmf-caution-' + mid)?.focus();
 }
 /* «상담 중» 켜고 끄기 — tags에 한 단어를 더하거나 뺀다(saveContactMemberEdit처럼 다른 표시는 그대로). 끄면 표시만 빠지고 상담 칸 값은 남는다 */
 export async function toggleContactDeal(mid){
   const m = ROUND_MEMBERS.find(x => x.id === mid);
   if(!m) return;
   const on = !isDeal(m);
-  if(!on && dealDraft[mid] && Object.keys(dealDraft[mid]).length && !confirm('저장하지 않은 상담 메모가 있어요. 저장하지 않고 «상담 중»을 끌까요?')) return;
+  if(!on && dealDraft[mid] && Object.keys(dealDraft[mid]).length){ asking['deal:' + mid] = 'off'; renderToday(); return; }   // 카드 안에서 묻는다(askBar)
   const tags = tagsOf(m).filter(t => t !== DEAL);
   if(on) tags.push(DEAL);
-  if(!on) delete dealDraft[mid];
+  if(!on){ delete dealDraft[mid]; delete dealBase[mid]; delete asking['deal:' + mid]; }
   if(await patchMember(m, { tags: tags.join(',') })){
     const r = roundById(m.round_id);
     trackAction('status', on ? '컨택 상담 중' : '컨택 상담 중 끔', memberName(m),
       `<b>${escapeHtml(memberName(m))}</b> · ${escapeHtml(r?.name || '')} — ${on ? '상담 중으로' : '상담 중 끔'}`, { kind: 'round_member', id: m.id });
   }
 }
+/* 저장된 값과 같아지면 «저장 안 한 글»에서 뺀다 — 고쳤다가 되돌리면 «저장 안 됨»이 꺼진다 */
 export function contactDealInput(mid, k, v){
-  (dealDraft[mid] = dealDraft[mid] || {})[k] = v;
+  const m = ROUND_MEMBERS.find(x => x.id === mid);
+  const d = dealDraft[mid] = dealDraft[mid] || {};
+  const b = dealBase[mid] = dealBase[mid] || {};
+  if(m && String(v).trim() === String(m[k] ?? '').trim()){ delete d[k]; delete b[k]; }
+  else { if(!(k in d)) b[k] = m ? String(m[k] ?? '') : ''; d[k] = v; }
+  if(!Object.keys(d).length){ delete dealDraft[mid]; delete dealBase[mid]; }
+  setState('dl-st-' + mid, memoState(!!dealDraft[mid], dealSavedAt[mid]));
+  if(!(k in d)) document.getElementById(`dl-cf-${k}-${mid}`)?.remove();   // 서버 값과 같아졌으면 충돌 줄도 뺀다
 }
-/* 요약 줄 [고치기] — 상담 칸 4개를 연다. [닫기] — 저장 안 한 글이 있으면 묻고 버린 뒤 요약으로 */
+/* 상담 칸 충돌 — 내 초안이 남은 칸을 팀원이 저장해 서버 값이 초안 시작 때와 달라졌으면 지금 서버 값(문자열), 아니면 null.
+   초안은 그대로 둔다. 저장(바뀐 칸만 보냄)하면 내 글로 덮는다. 줄은 저장·버리기·서버 값과 초안이 같아질 때 사라진다 */
+function dealConflict(m, k){
+  const d = dealDraft[m.id], b = dealBase[m.id];
+  if(!d || !(k in d) || !b || !(k in b)) return null;
+  const now = String(m[k] ?? '').trim();
+  return now !== String(b[k]).trim() && now !== String(d[k]).trim() ? now : null;
+}
+/* 팀원 기록을 받은 뒤 — 서버 값이 내 초안과 같아진 칸은 초안에서 뺀다(«저장 안 됨»·충돌 줄이 같이 꺼진다) */
+function settleDealDrafts(){
+  Object.keys(dealDraft).forEach(mid => {
+    const m = ROUND_MEMBERS.find(x => x.id === mid), d = dealDraft[mid];
+    if(!m) return;
+    Object.keys(d).forEach(k => { if(String(d[k]).trim() === String(m[k] ?? '').trim()){ delete d[k]; if(dealBase[mid]) delete dealBase[mid][k]; } });
+    if(!Object.keys(d).length){ delete dealDraft[mid]; delete dealBase[mid]; }
+  });
+}
+/* 요약 줄 [수정] — 상담 칸 4개를 연다. [닫기] — 저장 안 한 글이 있으면 카드 안에서 묻고(askBar), 없으면 요약으로 */
 export function editContactDeal(mid){
   dealEdit.add(mid);
   renderToday();
   document.getElementById(`dl-want_booth-${mid}`)?.focus();
 }
 export function closeContactDeal(mid){
-  if(dealDraft[mid] && Object.keys(dealDraft[mid]).length && !confirm('저장하지 않은 상담 메모가 있어요. 저장하지 않고 닫을까요?')) return;
+  if(dealDraft[mid] && Object.keys(dealDraft[mid]).length){ asking['deal:' + mid] = 'close'; renderToday(); return; }
   delete dealDraft[mid];
   dealEdit.delete(mid);
   renderToday();
 }
-/* 저장 안 한 상담 메모 정리 — 남아 있으면 typing()이 참으로 남아 팀원 기록 받기(syncContactNow)가 멈춘다(12-13 리뷰).
-   · 화면에서 상담 메모 칸이 사라진 줄(다른 차수·행사 전체로 감, 거르기로 빠짐, 옮김·뺌·연락 안 함)은 그릴 때마다 지운다(pruneDealDrafts)
-   · 끝내기·연락 안 함으로 옮기기는 그 자리에서 지운다
-   · 다른 카드를 누르면 앞 카드의 글을 지우고 알림의 «되돌리기»로 살린다(restoreDealDraft) */
-let droppedDeal = null;
-function pruneDealDrafts(){
-  Object.keys(dealDraft).forEach(mid => { if(!document.getElementById(`dl-want_booth-${mid}`)) delete dealDraft[mid]; });
-  [...dealEdit].forEach(mid => { if(!document.getElementById(`dl-want_booth-${mid}`)) dealEdit.delete(mid); });
+/* askBar [버리고 닫기]·[버리고 상담 중 끄기] / [계속 쓰기] */
+export function dropContactDeal(mid){
+  const off = asking['deal:' + mid] === 'off';
+  delete asking['deal:' + mid]; delete dealDraft[mid]; delete dealBase[mid]; dealEdit.delete(mid);
+  if(off) toggleContactDeal(mid); else renderToday();
 }
-function dropOtherDealDrafts(keepMid){
-  const gone = Object.keys(dealDraft).filter(mid => mid !== keepMid && Object.keys(dealDraft[mid]).length);
-  if(!gone.length) return;
-  droppedDeal = Object.fromEntries(gone.map(mid => [mid, dealDraft[mid]]));
-  gone.forEach(mid => { delete dealDraft[mid]; });
-  const m = ROUND_MEMBERS.find(x => x.id === gone[0]);
-  contactToast(`${m ? `<b>${escapeHtml(memberName(m))}</b> — ` : ''}저장 안 한 상담 메모를 지웠어요`, 'restoreDealDraft()');
+export function keepContactDeal(mid){
+  delete asking['deal:' + mid];
+  renderToday();
+  document.getElementById(`dl-want_booth-${mid}`)?.focus();
+}
+/* 저장 안 한 상담 메모 — 카드 메모(memoDraft)처럼 다시 그려도 칸에 다시 채워지니 지우지 않는다(12-14 «쓰던 글이 사라지지 않게»).
+   그래서 팀원 기록 받기(syncContactNow)도 막지 않는다 — typing()은 손이 칸에 있을 때만 참(12-13 리뷰의 «받기가 멈춘다»도 같이 풀린다).
+   · 끝내기·연락 안 함으로 옮기기·명단에서 빼기는 그 자리에서 지운다
+   · 다른 카드를 누르면 지우지 않고 알린다(noteLeftDraft — «카드로 돌아가기»)
+   · 화면에서 상담 칸이 사라진 줄의 [수정] 열림(dealEdit)만 그릴 때 닫는다 — 글이 남아 있으면 다시 보일 때 칸이 열린 채로 보인다 */
+let droppedDeal = null;            // 옛 «되돌리기» 알림(restoreDealDraft)용 — 이제 글을 지우지 않아 비어 있다(window 이름은 그대로 둔다)
+function pruneDealDrafts(){
+  [...dealEdit].forEach(mid => { if(!document.getElementById(`dl-want_booth-${mid}`)) dealEdit.delete(mid); });
 }
 export function restoreDealDraft(){
   if(!droppedDeal) return;
@@ -1462,12 +1574,16 @@ export async function saveContactDeal(mid){
   DEAL_SAVE_KEYS.forEach(k => { const el = document.getElementById(`dl-${k}-${mid}`); if(el) vals[k] = String(el.value || '').trim(); });
   const patch = {};
   Object.entries(vals).forEach(([k, v]) => { if(v !== String(m[k] ?? '').trim()) patch[k] = v; });
-  delete dealDraft[mid];
+  delete dealDraft[mid]; delete asking['deal:' + mid];
+  const base = dealBase[mid]; delete dealBase[mid];
   if(!Object.keys(patch).length){ dealEdit.delete(mid); renderToday(); contactToast(`<b>${escapeHtml(memberName(m))}</b> — 바뀐 상담 메모가 없어요`); return; }
   dealEdit.delete(mid);   // 저장되면 요약 줄로 — patchMember가 다시 그릴 때 닫혀 있게 먼저 뺀다
+  dealSavedAt[mid] = hhmm();
   if(!(await patchMember(m, patch))){
     dealEdit.add(mid);
-    dealDraft[mid] = vals;   // 저장 못 하면 치던 값을 카드에 남긴다
+    delete dealSavedAt[mid];
+    dealDraft[mid] = Object.fromEntries(Object.keys(patch).map(k => [k, vals[k]]));   // 저장 못 하면 치던 값을 카드에 남긴다(바뀐 칸만 — «저장 안 됨» 기준과 같게)
+    if(base) dealBase[mid] = base;   // 충돌 기준(초안 시작 때 본 값)도 그대로
     renderToday();
     return;
   }
@@ -1709,7 +1825,105 @@ function histLine(co){
     ${evs.length > 3 ? `<span class="pill p-gray" title="${escAttr(evs.slice(3).map(e => e.short || e.name).join(', '))}">+${evs.length - 3}</span>` : ''}
   </div>`;
 }
-export function contactMemo(mid, v){ memoDraft[mid] = v; updateRuleHint(mid, v); }
+export function contactMemo(mid, v){ memoDraft[mid] = v; updateRuleHint(mid, v); setState('ca-memo-st-' + mid, memoDraftState(mid)); }
+/* 카드 메모의 저장은 결과 단추다(따로 «저장» 단추를 두면 같은 일을 하는 단추가 둘이 된다) — 치는 동안 «저장 안 됨»과 그 길을 보여 준다 */
+const memoDraftState = (mid) => memoState(!!String(memoDraft[mid] || '').trim(), '',
+  pendingReact[mid] ? '다음 연락일을 고르면 이 메모와 같이 저장돼요' : '결과 단추를 누르면 이 메모와 같이 저장돼요');
+
+/* ── 저장한 메모 — 읽기 · [수정] ──
+   읽기: 오늘 내가 남긴 마지막 기록의 메모를 «✓ 저장됨 14:32»와 함께 카드 오른쪽 위에 보여 준다.
+   [수정](또는 왼쪽 기록 줄의 «메모 수정»): 그 자리에서 칸을 열고 [저장]은 기록 메모 고치기 한 길(contact-mails.js contactAttemptMemo,
+   contact_attempts.note만 바꾼다 — 반응·시각·사람은 그대로). 고칠 수 있는 것은 내가 남긴 기록뿐(«되돌리기»와 같은 기준) */
+const svDirty = (aid) => {
+  const a = CONTACT_ATTEMPTS.find(x => x.id === aid);
+  return !!a && savedDraft[aid] !== undefined && String(savedDraft[aid]).trim() !== String(a.note || '').trim();
+};
+function savedMemoHtml(m, atts){
+  const aid = savedEdit[m.id];
+  const a = aid ? (atts.find(x => x.id === aid) || CONTACT_ATTEMPTS.find(x => x.id === aid)) : atts[0];
+  if(!a) return '';
+  const id = escAttr(a.id), mid = escAttr(m.id);
+  const what = `${escapeHtml(String(a.at || '').slice(5, 16))} ${escapeHtml(REACTIONS[a.reaction]?.label || a.reaction || '')} 기록의 메모`;
+  if(aid){
+    const v = savedDraft[a.id] ?? a.note ?? '';
+    return `<div class="ct-saved ct-saved-on">
+      <div class="ct-saved-h"><span>${what} 수정</span><span id="ca-sv-st-${id}">${memoState(svDirty(a.id), savedAt[a.id])}</span></div>
+      <textarea id="ca-sv-${id}" class="ct-memo ct-saved-t" rows="3" oninput="contactSavedMemoInput('${id}',this.value)" placeholder="통화 내용·관심 분야·다음에 할 말">${escapeHtml(v)}</textarea>
+      ${asking['sv:' + a.id] ? askBar(`saveContactSavedMemo('${mid}','${id}')`, `dropContactSavedMemo('${mid}','${id}')`, `keepContactSavedMemo('${id}')`)
+        : `<div class="ct-saved-btns"><button type="button" class="btn bs bp" onclick="saveContactSavedMemo('${mid}','${id}')">저장</button>
+          <button type="button" class="btn bs" onclick="closeContactSavedMemo('${mid}','${id}')">닫기</button></div>`}
+    </div>`;
+  }
+  if(!(a.by_email && a.by_email === currentUser?.email) || String(a.at || '').slice(0, 10) !== today()) return '';
+  return `<div class="ct-saved">
+    <div class="ct-saved-h">${memoState(false, savedAt[a.id] || String(a.at || '').slice(11, 16))}<span>${what}</span>
+      <button type="button" class="btn bs ct-saved-edit" onclick="editContactSavedMemo('${mid}','${id}')">수정</button></div>
+    ${String(a.note || '').trim() ? `<div class="ct-saved-txt">${escapeHtml(a.note)}</div>` : '<div class="ct-sub">메모 없이 기록했어요 — [수정]을 눌러 적을 수 있어요</div>'}
+  </div>`;
+}
+export function editContactSavedMemo(mid, aid){
+  if(!CONTACT_ATTEMPTS.some(x => x.id === aid)) return;
+  const was = savedEdit[mid];
+  if(was && was !== aid && svDirty(was)){ asking['sv:' + was] = 'close'; renderToday(); return; }   // 다른 기록을 열기 전에 치던 글부터
+  if(was && was !== aid) closeSaved(mid, was);
+  savedEdit[mid] = aid; activeMid = mid;
+  renderToday();
+  const ta = document.getElementById('ca-sv-' + aid);
+  if(ta){ ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+}
+export function contactSavedMemoInput(aid, v){
+  savedDraft[aid] = v;
+  setState('ca-sv-st-' + aid, memoState(svDirty(aid), savedAt[aid]));
+}
+function closeSaved(mid, aid){ delete savedEdit[mid]; delete savedDraft[aid]; delete asking['sv:' + aid]; }
+export async function saveContactSavedMemo(mid, aid){
+  const a = CONTACT_ATTEMPTS.find(x => x.id === aid);
+  if(!a) return;
+  const v = document.getElementById('ca-sv-' + aid)?.value ?? savedDraft[aid] ?? a.note ?? '';
+  savedDraft[aid] = v;
+  if(String(v).trim() === String(a.note || '').trim()){ closeSaved(mid, aid); renderToday(); return; }
+  setState('ca-sv-st-' + aid, '<span class="ct-st">저장 중…</span>');
+  await window.contactAttemptMemo(aid, v);   // 실패하면 그쪽이 a.note를 되돌린다 — 칸과 글은 그대로 두고 알린다
+  if(a.note !== String(v).trim()){ setState('ca-sv-st-' + aid, '<span class="ct-st ct-st-err">저장 못 함 — 다시 눌러 주세요</span>'); return; }
+  savedAt[aid] = hhmm();
+  closeSaved(mid, aid);
+  renderToday();
+}
+export function closeContactSavedMemo(mid, aid){
+  if(svDirty(aid)){ asking['sv:' + aid] = 'close'; renderToday(); return; }
+  closeSaved(mid, aid); renderToday();
+}
+export function dropContactSavedMemo(mid, aid){ closeSaved(mid, aid); renderToday(); }
+export function keepContactSavedMemo(aid){ delete asking['sv:' + aid]; renderToday(); document.getElementById('ca-sv-' + aid)?.focus(); }
+
+/* 다른 카드로 옮길 때 — 앞 카드에 저장 안 한 글이 있으면 알린다. 글은 지우지 않고 카드에 그대로 둔다(돌아가면 이어 쓴다).
+   «메모 더 쓰기» 칸이 떠 있으면 알리지 않는다 — 새 알림이 그 칸을 덮으며 저장해 버린다(contactToast) */
+function unsavedOf(mid){
+  const what = [];
+  if(String(memoDraft[mid] || '').trim()) what.push('메모');
+  if(savedEdit[mid] && svDirty(savedEdit[mid])) what.push('고치던 기록 메모');
+  if(Object.keys(dealDraft[mid] || {}).length) what.push('상담 메모');
+  if(editOpen.has(mid) && editDirty(mid)) what.push('담당·표시·주의사항');
+  return what;
+}
+function noteLeftDraft(mid){
+  const what = unsavedOf(mid);
+  if(!what.length || document.getElementById('ct-toast-memo')) return;
+  const m = ROUND_MEMBERS.find(x => x.id === mid);
+  contactToast(`${m ? `<b>${escapeHtml(memberName(m))}</b> — ` : ''}${escapeHtml(what.join('·'))} 저장 안 됨 · 쓰던 글은 카드에 그대로 있어요`, '', '', mid);
+}
+export function goContactCard(mid){
+  document.getElementById('contact-toast')?.remove();
+  const c = cardOf(mid);
+  if(!c){ contactToast('그 카드가 지금 목록에 없어요 — 거르기를 풀면 보여요. 쓰던 글은 그대로 있어요'); return; }
+  activeMid = mid; markCur();
+  c.scrollIntoView({ block: 'center' });
+  const el = String(memoDraft[mid] || '').trim() ? document.getElementById('ca-memo-' + mid)
+    : savedEdit[mid] ? document.getElementById('ca-sv-' + savedEdit[mid])
+    : dealDraft[mid] ? c.querySelector('.ct-deal input')
+    : document.getElementById('rmf-caution-' + mid);
+  el?.focus({ preventScroll: true });
+}
 
 /* «거는 중» — 전화번호를 누르면(fromTel) 찍고, 단추는 찍고 풀기를 오간다.
    팀원이 거는 중이면 한 번 묻는다. 전화번호 링크에서 false를 돌려주면 전화가 걸리지 않는다 */
@@ -1725,7 +1939,7 @@ export function markCalling(mid, fromTel){
 
 /* 아래 알림 — 6초 뒤 사라진다. 되돌리기를 누르면 방금 기록을 지운다.
    aid를 주면 «메모 더 쓰기» — 카드가 목록에서 빠진 뒤에도 방금 기록의 메모를 그 자리에서 고친다 */
-function contactToast(html, undo, aid){
+function contactToast(html, undo, aid, back){
   /* «메모 더 쓰기» 칸에 저장 안 한 글이 있으면 새 알림이 덮기 전에 같은 길(contactAttemptMemo)로 저장한다 —
      다음 곳을 기록하면 쓰던 글이 조용히 사라졌다(12-02 리뷰). 실패하면 저장 함수가 빨간 알림을 띄운다 */
   const ta = document.getElementById('ct-toast-memo');
@@ -1738,7 +1952,7 @@ function contactToast(html, undo, aid){
   const el = document.createElement('div');
   el.id = 'contact-toast';
   el.style.cssText = 'position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:1100;background:var(--i1);color:var(--on);border-radius:var(--r);padding:9px 14px;font-size:var(--fs-12);display:flex;gap:12px;align-items:center;flex-wrap:wrap;box-shadow:var(--shl);max-width:calc(100vw - 32px)';
-  el.innerHTML = `<span>${html}</span>${aid ? `<a href="javascript:void(0)" onclick="contactToastMemo('${escAttr(aid)}')" style="color:#9DB4FF;font-weight:700;white-space:nowrap">메모 더 쓰기</a>` : ''}${undo ? `<a href="javascript:void(0)" onclick="${undo}" style="color:#9DB4FF;font-weight:700;white-space:nowrap">되돌리기</a>` : ''}`;
+  el.innerHTML = `<span>${html}</span>${aid ? `<a href="javascript:void(0)" onclick="contactToastMemo('${escAttr(aid)}')" style="color:#9DB4FF;font-weight:700;white-space:nowrap">메모 더 쓰기</a>` : ''}${undo ? `<a href="javascript:void(0)" onclick="${undo}" style="color:#9DB4FF;font-weight:700;white-space:nowrap">되돌리기</a>` : ''}${back ? `<a href="javascript:void(0)" onclick="goContactCard('${escAttr(back)}')" style="color:#9DB4FF;font-weight:700;white-space:nowrap">카드로 돌아가기</a>` : ''}`;
   document.body.appendChild(el);
   el._t = setTimeout(() => { if(el.isConnected) el.remove(); }, 6000);
 }
@@ -1752,22 +1966,43 @@ export function contactToastMemo(aid){
   const id = escAttr(aid);
   el.innerHTML = `<div style="display:flex;flex-direction:column;gap:6px">
     <span>${escapeHtml(memberNameOfAttempt(a))} — ${escapeHtml(REACTIONS[a.reaction]?.label || a.reaction || '')} 기록의 메모</span>
-    <textarea id="ct-toast-memo" data-aid="${id}" class="ct-toast-memo" rows="6" placeholder="통화 내용·관심 분야·다음에 할 말">${escapeHtml(a.note || '')}</textarea>
-    <div style="display:flex;gap:8px;align-items:center">
+    <textarea id="ct-toast-memo" data-aid="${id}" class="ct-toast-memo" rows="6" oninput="contactToastMemoInput('${id}',this.value)" placeholder="통화 내용·관심 분야·다음에 할 말">${escapeHtml(a.note || '')}</textarea>
+    <div id="ct-tm-btns" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <button class="btn bs bp" onclick="saveContactToastMemo('${id}')">메모 저장</button>
-      <button class="btn bs" onclick="document.getElementById('contact-toast')?.remove()">닫기</button>
-      <span id="cm-msg-${id}" style="font-size:var(--fs-11)"></span></div></div>`;
+      <button class="btn bs" onclick="closeContactToastMemo('${id}')">닫기</button>
+      <span id="cm-msg-${id}" class="ct-tm-st">${memoState(false, savedAt[aid])}</span></div>
+    <div id="ct-tm-ask" hidden>${askBar(`saveContactToastMemo('${id}')`, `document.getElementById('contact-toast')?.remove()`, `keepContactToastMemo()`)}</div></div>`;
   const ta = document.getElementById('ct-toast-memo');
   ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
 }
+/* 알림 메모 칸 — 치는 동안 «저장 안 됨», [닫기]를 누르면 저장 안 한 글이 있을 때 알림 안에서 붙잡는다 */
+const toastMemoDirty = (aid) => {
+  const ta = document.getElementById('ct-toast-memo'), a = CONTACT_ATTEMPTS.find(x => x.id === aid);
+  return !!(ta && a) && ta.value.trim() !== String(a.note || '').trim();
+};
+export function contactToastMemoInput(aid, v){
+  setState('cm-msg-' + aid, memoState(toastMemoDirty(aid), savedAt[aid]));
+}
+function toastAsk(on){
+  const b = document.getElementById('ct-tm-btns'), q = document.getElementById('ct-tm-ask');
+  if(b) b.style.display = on ? 'none' : 'flex';   // 단추 줄은 style에 display:flex가 있어 hidden이 먹지 않는다
+  if(q) q.hidden = !on;
+}
+export function closeContactToastMemo(aid){
+  if(toastMemoDirty(aid)) toastAsk(true); else document.getElementById('contact-toast')?.remove();
+}
+export function keepContactToastMemo(){ toastAsk(false); document.getElementById('ct-toast-memo')?.focus(); }
 const memberNameOfAttempt = (a) => { const m = ROUND_MEMBERS.find(x => x.id === a.member_id); return m ? memberName(m) : ''; };
 export async function saveContactToastMemo(aid){
   const v = document.getElementById('ct-toast-memo')?.value ?? '';
   await window.contactAttemptMemo(aid, v);   // 실패하면 그쪽이 «저장 못 함»을 cm-msg-에 띄우고 값을 되돌린다
   const a = CONTACT_ATTEMPTS.find(x => x.id === aid);
   if(a && a.note === String(v).trim()){
+    savedAt[aid] = hhmm();
+    toastAsk(false);   // [저장]을 «저장 안 한 글» 안내에서 눌렀으면 단추 줄로 돌린다
+    setState('cm-msg-' + aid, memoState(false, savedAt[aid]));
     renderToday();
-    setTimeout(() => document.getElementById('contact-toast')?.remove(), 900);
+    setTimeout(() => document.getElementById('contact-toast')?.remove(), 1500);
   }
 }
 
@@ -1795,7 +2030,7 @@ const shortcutsOn = () => curApp === 'crm' && crmV === 'today' && !evAll && !!do
   && !OVERLAYS.some(id => document.getElementById(id)) && !anyOverlayOpen();
 document.addEventListener('mousedown', (e) => {
   const c = e.target.closest?.('#v-today [id^="rm-"]');
-  if(c){ activeMid = c.id.slice(3); dropOtherDealDrafts(activeMid); markCur(); }
+  if(c){ const was = activeMid; activeMid = c.id.slice(3); if(was && was !== activeMid) noteLeftDraft(was); markCur(); }
   // 열어 둔 «⋯» 메뉴는 밖을 누르면 닫는다
   document.querySelectorAll('details.ct-more[open]').forEach(d => { if(!d.contains(e.target)) d.removeAttribute('open'); });
 });
@@ -1838,7 +2073,7 @@ const contactViewOn = () => curApp === 'crm' && ['today', 'grid', 'report'].incl
 function typing(){
   const a = document.activeElement;
   const inView = a && a.closest && a.closest('#v-today') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
-  return inView || Object.keys(personForm).length || editOpen.size || Object.keys(dealDraft).length
+  return inView || Object.keys(personForm).length || editOpen.size
     || document.getElementById('round-ed') || document.getElementById('round-fill') || document.getElementById('round-import') || document.getElementById('round-assign');
 }
 export const contactTyping = () => !!typing();   // 상담 메모 draft 정리 확인용(테스트 로그인 콘솔)
@@ -1855,6 +2090,7 @@ export async function syncContactNow(force){
   CONTACT_ROUNDS.splice(0, CONTACT_ROUNDS.length, ...data.rounds);
   ROUND_MEMBERS.splice(0, ROUND_MEMBERS.length, ...data.members);
   CONTACT_ATTEMPTS.splice(0, CONTACT_ATTEMPTS.length, ...data.attempts);
+  settleDealDrafts();
   renderRoundNav();
   window.renderCrm?.();
 }
@@ -1863,7 +2099,14 @@ document.addEventListener('visibilitychange', () => { if(document.visibilityStat
 export function contactShowMore(){ showLimit += 150; renderToday(); }
 export function toggleContactHist(mid){ histOpen.has(mid) ? histOpen.delete(mid) : histOpen.add(mid); renderToday(); }
 export function toggleContactPrev(mid){ prevOpen.has(mid) ? prevOpen.delete(mid) : prevOpen.add(mid); renderToday(); }
-export function toggleContactEdit(mid){ if(editOpen.has(mid)){ editOpen.delete(mid); clearAiFill(mid, 'edit'); } else editOpen.add(mid); renderToday(); }
+/* «⋯» 담당·표시·주의사항 고치기/닫기와 칸의 [닫기] — 저장 안 한 값이 있으면 닫지 않고 카드 안에서 묻는다(askBar) */
+export function toggleContactEdit(mid){
+  if(editOpen.has(mid)){
+    if(editDirty(mid)){ contactEditInput(mid); asking['edit:' + mid] = 'close'; renderToday(); return; }
+    editOpen.delete(mid); clearAiFill(mid, 'edit'); delete editDraft[mid];
+  } else editOpen.add(mid);
+  renderToday();
+}
 /* 고르기만 바꿀 때는 다시 그리지 않는다 — 치던 메모가 날아간다 */
 export function pickContactPerson(mid, cid){
   pickedContact[mid] = cid;
@@ -1907,7 +2150,7 @@ function overlay(id, html){
     ov = document.createElement('div');
     ov.id = id;
     ov.style.cssText = 'position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.35);display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;overflow:auto';
-    ov.addEventListener('mousedown', e => { if(e.target === ov) ov.remove(); });
+    ov.addEventListener('mousedown', e => { if(e.target === ov && !ov._guard?.()) ov.remove(); });   // _guard — 참이면 닫지 않는다(차수 창의 저장 안 한 글)
     document.body.appendChild(ov);
   }
   ov.innerHTML = `<div style="background:var(--W);border-radius:var(--rl);width:100%;max-width:560px;padding:18px 20px;box-shadow:var(--shl)">${html}</div>`;
@@ -1925,8 +2168,9 @@ export function openRoundEditor(id){
   overlay('round-ed', `
     <div style="display:flex;align-items:center;margin-bottom:12px">
       <div style="font-size:var(--fs-15);font-weight:700">${r ? '차수 고치기' : '차수 만들기'}</div>
-      <button class="btn bs" style="margin-left:auto" onclick="document.getElementById('round-ed').remove()">닫기</button>
+      <button class="btn bs" style="margin-left:auto" onclick="closeRoundEditor()">닫기</button>
     </div>
+    <div id="re-ask" hidden>${askBar(`saveRoundEditor(${r ? `'${escAttr(r.id)}'` : ''})`, `document.getElementById('round-ed')?.remove()`, `keepRoundEditor()`)}</div>
     <label style="display:flex;flex-direction:column;gap:3px;font-size:var(--fs-11);color:var(--i3);margin-bottom:9px">행사
       <select id="re-ev" style="font-size:var(--fs-12_5);padding:6px 8px;border:1px solid var(--i6);border-radius:var(--rs)">
         ${evs.map(e => `<option value="${escapeHtml(e.key)}"${e.key === evSel ? ' selected' : ''}>${escapeHtml(e.short || e.name || e.key)}${e.date ? ` (${escapeHtml(e.date)})` : ''}</option>`).join('')}
@@ -1956,10 +2200,29 @@ export function openRoundEditor(id){
         ? `<button class="btn bs" onclick="toggleRoundClosed('${escAttr(r.id)}')">${r.status === 'closed' ? '차수 다시 열기' : '차수 종료'}</button>
            <span style="font-size:var(--fs-10_5);color:var(--i4)">기록 ${nAtt}건이 있어 지울 수 없어요</span>`
         : `<button class="btn bs" style="color:var(--re)" onclick="removeRound('${escAttr(r.id)}')">차수 지우기</button>`) : ''}
-      <button class="btn bp" style="margin-left:auto" onclick="saveRoundEditor(${r ? `'${escAttr(r.id)}'` : ''})">${r ? '저장' : '만들기'}</button>
+      <span id="re-st" style="margin-left:auto;font-size:var(--fs-11)"></span>
+      <button class="btn bp" onclick="saveRoundEditor(${r ? `'${escAttr(r.id)}'` : ''})">${r ? '저장' : '만들기'}</button>
     </div>`);
+  /* 저장 안 한 채 [닫기]·바깥을 누르면 창 위에 «저장 / 버리고 닫기 / 계속 쓰기»를 띄운다(브라우저 창 대신) */
+  const ov = document.getElementById('round-ed');
+  ov.dataset.snap = roundEdSnap();
+  ov._guard = () => { if(!roundEdDirty()) return false; roundEdAsk(true); return true; };
+  ov.oninput = ov.onclick = () => setState('re-st', memoState(roundEdDirty()));
   document.getElementById('re-name')?.focus();
 }
+/* 차수 창의 지금 값 — 칸·고르기·체크·채널 단추. 열 때 찍어 둔 것과 다르면 «저장 안 됨» */
+function roundEdSnap(){
+  const ov = document.getElementById('round-ed');
+  if(!ov) return '';
+  return JSON.stringify([...ov.querySelectorAll('input,select,textarea')].map(el => el.type === 'checkbox' ? el.checked : el.value)
+    .concat(ov.querySelector('#re-ch .seg-b.on')?.dataset.ch || ''));
+}
+const roundEdDirty = () => { const ov = document.getElementById('round-ed'); return !!ov && roundEdSnap() !== ov.dataset.snap; };
+function roundEdAsk(on){ const q = document.getElementById('re-ask'); if(q) q.hidden = !on; if(on) q?.scrollIntoView({ block: 'nearest' }); }
+export function closeRoundEditor(){
+  if(roundEdDirty()) roundEdAsk(true); else document.getElementById('round-ed')?.remove();
+}
+export function keepRoundEditor(){ roundEdAsk(false); document.getElementById('re-name')?.focus(); }
 
 export async function saveRoundEditor(id){
   const v = (k) => (document.getElementById(k)?.value || '').trim();
@@ -1977,6 +2240,7 @@ export async function saveRoundEditor(id){
     const res = await saveRound({ id, ...data });
     if(!res.ok){ Object.assign(old, before); return; }
     trackAction('edit', '컨택 차수 고침', name, `${escapeHtml(evLabel(data.event_id))} — 차수 «${escapeHtml(name)}» 고침`);
+    contactToast(`✓ 차수 «${escapeHtml(name)}» 저장됨 ${hhmm()}`);
     // 담당자를 새로 정하면 아직 담당이 없는 기업을 그 사람 몫으로 — 이미 다른 사람이 맡은 곳은 그대로
     if(data.owner && data.owner !== before.owner) await giveUnassigned(id, data.owner);
   } else {
@@ -2645,7 +2909,9 @@ Object.assign(window, {
   openContactCat, filterContactCat, reclassifyContactCommit, undoContactReclassify,
   fillMode, fillPickSec, openSendToRound, openAssign, assignCommit, assignPickFilter, assignPickAll, assignPickCount, assignPickCommit, setContactOwner, sendRoundInfo, sendCommit, setContactNotToday, openMoveMember, moveMemberCommit,
   moveToDnc, restoreFromDnc, setContactInt,
-  toggleContactDeal, contactDealInput, saveContactDeal, setContactDealFil, restoreDealDraft, editContactDeal, closeContactDeal,
+  toggleContactDeal, contactDealInput, saveContactDeal, setContactDealFil, restoreDealDraft, editContactDeal, closeContactDeal, dropContactDeal, keepContactDeal,
+  editContactSavedMemo, contactSavedMemoInput, saveContactSavedMemo, closeContactSavedMemo, dropContactSavedMemo, keepContactSavedMemo, goContactCard,
+  contactToastMemoInput, closeContactToastMemo, keepContactToastMemo, contactEditInput, dropContactEdit, keepContactEdit, closeRoundEditor, keepRoundEditor,
   pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setEvAllView, toggleNavClosed, exportRoundList, exportEvAllCoXlsx, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactPrev, toggleContactEdit, askContactPitch, closeContactPitch,
   pickContactPerson, pickContactChannel, recordContact, undoContactAttempt, setContactNext,
   toggleContactGoal, closeContactMember, reopenContactMember, saveContactMemberEdit, removeContactMember,

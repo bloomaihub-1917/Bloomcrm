@@ -223,6 +223,28 @@ tr.row-sel{background:var(--ad)}
   min-height:calc(1.5em * 5 + 14px);max-height:calc(1.5em * 20 + 14px);font-family:inherit;font-size:var(--fs-13);line-height:1.5;
   padding:6px 8px;margin-bottom:0;border:1px solid var(--i6);border-radius:var(--rs)}
 /* 기록 알림의 «메모 더 쓰기» */
+/* 메모 저장 상태 — 저장 전 «● 저장 안 됨»(주황) / 저장 뒤 «✓ 저장됨 14:32»(초록), 닫으려 할 때 카드 안 안내 줄(contact-tab.js memoState·askBar).
+   카드 메모는 결과 단추가 저장이라 칸 바로 아래 한 줄로 그 길을 알린다(.ct-memo-st) */
+.ct-st{font-size:var(--fs-11);font-weight:600;color:var(--i3);white-space:nowrap}
+.ct-st-dirty{color:var(--am)}.ct-st-ok{color:var(--g)}.ct-st-err{color:var(--re)}
+.ct-st-hint{font-size:var(--fs-11);color:var(--i4)}
+.ct-memo-st{order:-1;flex:1 1 100%;margin-top:-2px}.ct-memo-st:empty{display:none}
+.ct-ask{flex:1 1 100%;width:100%;box-sizing:border-box;display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;padding:6px 8px;
+  border-radius:var(--rs);background:var(--yb);color:var(--yk);font-size:var(--fs-12);font-weight:600}
+.ct-ask>span{flex:1 1 12rem;word-break:keep-all}
+.ct-ask .btn{font-weight:600}.ct-ask .ct-ask-drop{color:var(--re)}
+/* 저장한 메모 — 읽기 · [수정] (오늘 내가 남긴 마지막 기록, 카드 오른쪽 맨 위) */
+.ct-saved{order:-2;flex:1 1 100%;min-width:0;display:flex;flex-direction:column;gap:4px;padding:6px 8px;border:1px solid var(--i7);border-radius:var(--rs);background:var(--i9)}
+.ct-saved-on{border-color:var(--a);background:var(--W)}
+.ct-saved-h{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;font-size:var(--fs-11);color:var(--i3)}
+.ct-saved-h .ct-saved-edit{margin-left:auto;padding:1px 10px;font-size:var(--fs-11_5);font-weight:600}
+.ct-saved-txt{font-size:var(--fs-12_5);line-height:1.5;color:var(--i1);white-space:pre-wrap;overflow-wrap:anywhere}
+.ct-saved-btns{display:flex;gap:6px}
+.ct-memo.ct-saved-t{order:0;min-height:calc(1.5em * 3 + 14px)}   /* .ct-memo의 order:-1(카드 메모를 맨 위로)을 이 칸 안에서는 끈다 */
+.ct-last-ed{font-size:var(--fs-11);color:var(--i4) !important}
+.ct-edit-h{flex:1 1 100%;display:flex;align-items:center;gap:8px;font-size:var(--fs-11_5);font-weight:600;color:var(--i2)}
+.ct-edit-saved a{color:var(--a)}
+#contact-toast .ct-st-ok{color:#8FE3A8}#contact-toast .ct-st-dirty{color:#FFD08A}
 .ct-toast-memo{width:min(560px,calc(100vw - 64px));box-sizing:border-box;field-sizing:content;min-height:calc(1.5em * 6 + 14px);max-height:50vh;
   font-family:inherit;font-size:var(--fs-13);line-height:1.5;padding:6px 8px;border:0;border-radius:var(--rs);resize:vertical}
 /* 반응 뒤 다음 연락일 칩(contact-tab.js nextChips) — 결과 단추 자리에 뜬다 */
@@ -333,6 +355,7 @@ tr.row-sel{background:var(--ad)}
 .ct-deal-r{display:grid;grid-template-columns:5.5rem minmax(0,1fr);align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid var(--i8);font-weight:400}
 .ct-deal-r:nth-last-child(-n+2){border-bottom:none}
 .ct-deal-r>b{font-size:var(--fs-12);font-weight:600;color:var(--i2)}
+.ct-deal-cf{grid-column:1/-1;margin-top:2px;padding:3px 7px;border-radius:var(--rd-4);background:var(--yb);color:var(--yk);font-size:var(--fs-11_5);font-weight:600;overflow-wrap:anywhere;word-break:keep-all}   /* 팀원이 같은 상담 칸을 저장함(contact-tab.js dealConflict) */
 .ct-deal-r input{width:100%;min-width:0;font-size:var(--fs-12);padding:4px 7px;border:1px solid var(--i6);border-radius:var(--rd-4);background:var(--W);color:var(--i1)}
 .ct-deal-sum{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px;padding:5px 10px;background:var(--pb);font-size:var(--fs-12);color:var(--i1)}
 .ct-deal-t{color:var(--pu);font-weight:700;white-space:nowrap}
