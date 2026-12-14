@@ -104,6 +104,7 @@ let curRoundId = (() => { try { return localStorage.getItem(LS_ROUND) || null; }
 let stFil = 'now';                 // now(걸 차례+다시 걸 차례) | todo | again | wait | done | goal | contacted | all
 const aiPitch = {};               // 명단 줄 id → AI 영업 방향 답 { loading | error | 답 }
 const histOpen = new Set();        // 기록을 펼친 명단 줄
+const prevOpen = new Set();        // «1차 기록 N건»을 펼친 명단 줄(«2차 TM» 줄)
 const personForm = {};             // 줄마다 열어 둔 담당자 칸 — { mid: 'new' | 연락처 id }
 const editOpen = new Set();        // 주의사항 등을 고치는 중인 줄
 const pickedContact = {};          // 줄마다 고른 사람 — 반응 단추를 누르면 이 사람으로 기록된다
@@ -180,7 +181,7 @@ export function setContactOwner(v){
 
 /* 15개 함수를 ../domain/rounds.js로 옮겼다 — 이 파일에서도 쓰고, 옛 경로로 가져가는 곳도 있어 다시 내보낸다 */
 import { roundById, membersOf, attemptsOf, newestFirst, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf, eventsOfPerson, repOf, mailListAoa, MAIL_LIST_COLS,
-  roundCategory, replaceSector, reclassifyChoices, isBuyerRound, DEAL, isDeal, DEAL_FIELDS, hasDealNote } from '../domain/rounds.js';
+  isTm2, phaseAttempts, roundCategory, replaceSector, reclassifyChoices, isBuyerRound, DEAL, isDeal, DEAL_FIELDS, hasDealNote } from '../domain/rounds.js';
 export { roundById, membersOf, attemptsOf, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf } from '../domain/rounds.js';
 
 /* ── 목표 = 전시 참가기업 등록 (contact_rounds.goal_exh) ──
@@ -198,12 +199,14 @@ function exhOf(m, r = roundById(m.round_id)){
 /* 목표 달성 — 손으로 누른 것 또는 전시 참가기업으로 등록된 것 */
 export const isGoal = (m) => !!(m.goal_at || exhOf(m));
 
-/* 이 줄이 지금 무엇을 할 차례인가 */
+/* 이 줄이 지금 무엇을 할 차례인가 — «2차 TM» 줄은 2차 기록만 본다(domain/rounds.js phaseAttempts, 이미 거른 기록이 와도 같다).
+   2차 기록이 없으면 «처음 걸 곳». 다만 1차에 정해 둔 다음 연락일이 아직이면 그날까지 기다린다(2차 나누기 때 오늘 뒤 날짜만 남김) */
 export function memberState(m, atts = attemptsOf(m.id)){
   if(isGoal(m) || m.closed_at) return 'done';
+  atts = phaseAttempts(m, atts).cur;
   const t = today();
   if(m.hold_until && m.hold_until > t) return 'wait';
-  if(!atts.length) return 'todo';
+  if(!atts.length && !(isTm2(m) && m.next_at && m.next_at > t)) return 'todo';
   if(m.next_at && m.next_at > t) return 'wait';
   const ra = retryAt(m, atts);
   if(ra && ra > nowStamp()) return 'wait';
@@ -303,7 +306,8 @@ export function renderToday(){
     return;
   }
   const verb = verbOf(r.channel);
-  const all = membersOf(r.id).map(m => { const atts = attemptsOf(m.id); return { m, atts, st: memberState(m, atts) }; });
+  /* atts = 카드·칩·거르기가 보는 기록(«2차 TM» 줄은 2차 것만), prev = 접어 둔 1차 기록 — 나누는 곳은 phaseAttempts 한 곳 */
+  const all = membersOf(r.id).map(m => { const { cur: atts, prev } = phaseAttempts(m); return { m, atts, prev, st: memberState(m, atts) }; });
   const cnt = { todo: 0, again: 0, wait: 0, done: 0 };
   all.forEach(x => cnt[x.st]++);
   const goalN = all.filter(x => isGoal(x.m)).length;
@@ -603,7 +607,7 @@ function aiCtx(mid){
   const r = m && roundById(m.round_id);
   if(!m || !r) return null;
   const ch = pickedChannel[mid] || r.channel || 'TM';
-  const atts = attemptsOf(mid), people = peopleOf(m), exh = exhOf(m, r);
+  const atts = phaseAttempts(m).cur, people = peopleOf(m), exh = exhOf(m, r);   // 카드와 같은 기록(«2차 TM» 줄은 2차 것만)
   return { m, r, ch, atts, people, co: coOf(m.org_id), pick: pickedPersonId(m, people),
     reactions: (CH_REACTIONS[ch] || []).map(k => ({ key: k, label: REACTIONS[k].label, pickNext: !!REACTIONS[k].pickNext })), REACTIONS,
     state: memberState(m, atts), interest: interestOf(atts), exh: !!exh, goalExh: goalIsExh(r), goalDone: !!(m.goal_at || exh),
@@ -611,7 +615,7 @@ function aiCtx(mid){
 }
 setAiAskContext(aiCtx);
 
-function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse = false }){
+function card(r, { m, atts, prev = [], st, int = interestOf(atts), dnc = isDnc(m), dncElse = false }){
   const verb = verbOf(r.channel);
   const ch = pickedChannel[m.id] || r.channel || 'TM';
   const people = peopleOf(m);
@@ -690,8 +694,10 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
           <span class="pill ${REACTIONS[a.reaction]?.cls || 'p-gray'}">${escapeHtml(REACTIONS[a.reaction]?.label || a.reaction || '')}</span>
           ${a.contact_name ? `· ${escapeHtml(a.contact_name)}` : ''} ${a.note ? `<span class="ct-last-n" title="${escAttr(a.note)}">· ${escapeHtml(a.note)}</span>` : ''}
           ${i === Math.min(atts.length, 2) - 1 ? `<a href="javascript:void(0)" onclick="toggleContactHist('${escAttr(m.id)}')">${histOpen.has(m.id) ? '기록 접기' : `기록 ${atts.length}건`}</a>` : ''}
-        </div>`).join('')}` : `<div class="ct-last ct-last-none">연락 전 — 아직 기록이 없어요</div>`}
+        </div>`).join('')}` : `<div class="ct-last ct-last-none">${prev.length ? '2차 연락 전 — 2차 기록이 아직 없어요' : '연락 전 — 아직 기록이 없어요'}</div>`}
         ${histOpen.has(m.id) ? hist(m, atts) : ''}
+        ${prev.length ? `<a href="javascript:void(0)" class="ct-prev" onclick="toggleContactPrev('${escAttr(m.id)}')" title="1차 TM 때 남긴 기록 — 2차는 처음 거는 것처럼 묻도록 접어 뒀어요(오너 12-14). 상태·색·결과 칩은 2차 기록만 봐요">${prevOpen.has(m.id) ? '▴ 1차 기록 접기' : `▸ 1차 기록 ${prev.length}건`}</a>
+          ${prevOpen.has(m.id) ? hist(m, prev, false) : ''}` : ''}
         <div class="ct-meta">
           ${histLine(co)}
           ${co ? `<a href="javascript:void(0)" onclick="toggleContactCoSum('${escAttr(m.id)}')" class="ct-sum-tg">${coSumOpen.has(m.id) ? '▴ 기업 요약 접기' : '▾ 기업 요약'}</a>` : ''}
@@ -728,7 +734,7 @@ function card(r, { m, atts, st, int = interestOf(atts), dnc = isDnc(m), dncElse 
           ${m.closed_at || goal ? '' : `<span>다음 연락 <input type="date" min="${today()}" value="${escapeHtml(m.next_at || '')}" onchange="setContactNext('${escAttr(m.id)}',this.value)"></span>`}
           ${exh ? `<span class="ct-ok" title="취소하려면 전시 화면에서 참가기업을 지우거나 취소로 바꿔요">전시 참가기업으로 등록돼 있어요</span>` : ''}
           ${m.goal_at ? `<span class="ct-ok">목표 달성함</span>` : m.closed_at ? `<span>끝냄 — 다시 열려면 «⋯»</span>` : ''}
-          ${moreMenu(r, m, { ch, goal, exh, dnc, neg, atts, people, co })}
+          ${moreMenu(r, m, { ch, goal, exh, dnc, neg, atts: prev.length ? atts.concat(prev) : atts, people, co })}
         </div>
       </div>
     </div>
@@ -944,11 +950,12 @@ function moreMenu(r, m, { ch, goal, exh, dnc, neg, atts, people, co }){
   </div></details>`;
 }
 
-function hist(m, atts){
-  const others = newestFirst(CONTACT_ATTEMPTS.filter(a => a.org_id === m.org_id && a.member_id !== m.id));
+/* more = 다른 차수 기록·«되돌리기»까지 — 접어 둔 1차 기록(prev)을 펼칠 때는 그 줄의 1차 기록만 보인다 */
+function hist(m, atts, more = true){
+  const others = more ? newestFirst(CONTACT_ATTEMPTS.filter(a => a.org_id === m.org_id && a.member_id !== m.id)) : [];
   const line = (a, showRound) => {
     const rr = showRound ? roundById(a.round_id) : null;
-    const mineLast = a === atts[0] && a.by_email === currentUser?.email;
+    const mineLast = more && a === atts[0] && a.by_email === currentUser?.email;
     return `<div style="display:flex;gap:6px;font-size:var(--fs-11);padding:3px 0;border-bottom:1px solid var(--i8)">
       <span style="color:var(--i4);white-space:nowrap">${escapeHtml(a.at || '')}</span>
       <span style="white-space:nowrap">${escapeHtml(a.by_name || '')}</span>
@@ -1814,6 +1821,7 @@ setInterval(() => { if(document.visibilityState === 'visible' && contactViewOn()
 document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && contactViewOn()) syncContactNow(); });
 export function contactShowMore(){ showLimit += 150; renderToday(); }
 export function toggleContactHist(mid){ histOpen.has(mid) ? histOpen.delete(mid) : histOpen.add(mid); renderToday(); }
+export function toggleContactPrev(mid){ prevOpen.has(mid) ? prevOpen.delete(mid) : prevOpen.add(mid); renderToday(); }
 export function toggleContactEdit(mid){ if(editOpen.has(mid)){ editOpen.delete(mid); clearAiFill(mid, 'edit'); } else editOpen.add(mid); renderToday(); }
 /* 고르기만 바꿀 때는 다시 그리지 않는다 — 치던 메모가 날아간다 */
 export function pickContactPerson(mid, cid){
@@ -2488,7 +2496,7 @@ Object.assign(window, {
   fillMode, fillPickSec, openSendToRound, openAssign, assignCommit, setContactOwner, sendRoundInfo, sendCommit, setContactNotToday, openMoveMember, moveMemberCommit,
   moveToDnc, restoreFromDnc, setContactInt,
   toggleContactDeal, contactDealInput, saveContactDeal, setContactDealFil, restoreDealDraft, editContactDeal, closeContactDeal,
-  pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setEvAllView, toggleNavClosed, exportRoundList, exportEvAllCoXlsx, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactEdit, askContactPitch, closeContactPitch,
+  pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setEvAllView, toggleNavClosed, exportRoundList, exportEvAllCoXlsx, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactPrev, toggleContactEdit, askContactPitch, closeContactPitch,
   pickContactPerson, pickContactChannel, recordContact, undoContactAttempt, setContactNext,
   toggleContactGoal, closeContactMember, reopenContactMember, saveContactMemberEdit, removeContactMember,
   openContactCo, openRoundMember, openPersonForm, savePersonForm,
