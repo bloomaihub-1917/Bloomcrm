@@ -139,25 +139,27 @@ test('양식 — 드롭다운·숨김 열쇠·보호·요약 수식', needLibs, 
   assert.deepStrictEqual(wb.worksheets.map(w => w.name), ['입력', '요약', '목록']);
   const ws = wb.getWorksheet('입력');
   assert.deepStrictEqual([1, 2, 3].map(c => ws.getColumn(c).hidden), [true, true, true]);
-  assert.strictEqual(ws.getCell(2, C.res).dataValidation.formulae[0], "'목록'!$A$2:$A$6");
+  assert.deepStrictEqual([ws.getCell(2, C.rc[0]).dataValidation.type, ws.getCell(2, C.rc[0]).dataValidation.formulae[0]], ['whole', 1], '결과 열은 1만');
   assert.strictEqual(ws.getCell(2, C.who).dataValidation.formulae[0], "'목록'!$B$2:$B$3");
   assert.strictEqual(ws.getCell(2, C.at).dataValidation.type, 'date');
-  assert.strictEqual(ws.getCell(4, C.next).dataValidation.type, 'date');
-  assert.strictEqual(ws.getCell(2, C.res).protection.locked, false);
-  assert.notStrictEqual(ws.getCell(2, 5).protection?.locked, false, '기업명은 잠금');
+  assert.strictEqual(ws.getCell(5, C.next).dataValidation.type, 'date');
+  assert.strictEqual(ws.getCell(2, C.rc[0]).protection.locked, false);
+  assert.notStrictEqual(ws.getCell(2, 6).protection?.locked, false, '기업명은 잠금');
   assert.ok(ws.sheetProtection && ws.sheetProtection.sheet, '시트 보호');
   const ls = wb.getWorksheet('목록');
-  assert.deepStrictEqual([2, 3, 4, 5, 6].map(y => ls.getCell(y, 1).value), RESULTS.map(r => r.label));
+  assert.deepStrictEqual([2, 3, 4, 5].map(y => ls.getCell(y, 1).value), ['긍정', '보류', '부정', '부재중']);
   /* 요약 — 숫자 칸은 모두 수식(값 하드코딩 없음) */
   const ss = wb.getWorksheet('요약');
   let nums = 0, formulas = 0;
-  ss.eachRow((r, y) => { if(y < 5) return; r.eachCell((cell, c) => { if(c === 1) return; if(typeof cell.value === 'number') nums++; if(cell.value && cell.value.formula) formulas++; }); });
+  ss.eachRow((r, y) => { if(y < 5 || r.getCell(1).value === '오늘 할당 곳 수') return; /* 오늘 할당 곳 수 = 받을 때 정한 상수(수식이 이 칸을 따른다) */ r.eachCell((cell, c) => { if(c === 1) return; if(typeof cell.value === 'number') nums++; if(cell.value && cell.value.formula) formulas++; }); });
   assert.strictEqual(nums, 0, '숫자를 적어 넣은 칸 없음');
   assert.ok(formulas >= 2 * 8 + 3 * 7, `수식 ${formulas}개`);
   assert.match(String(ss.getCell(3, 1).value), /번호 오류.*부재중.*번호 확인 필요/, '요약에 번호 오류 규칙 한 줄');
-  assert.match(ws.getCell(2, C.res).dataValidation.prompt, /번호 확인 필요/, '결과 칸 안내');
-  assert.match(ss.getCell(5, 2).value.formula, /^COUNTIF\('입력'!\$I\$2:\$I\$4,\$A5\)$/);
-  assert.match(ss.getCell(5, 3).value.formula, /^COUNTIFS\('입력'!\$I\$2:\$I\$4,\$A5,'입력'!\$K\$2:\$K\$4,C\$4\)$/);
+  assert.match(ws.getCell(2, C.rc[0]).dataValidation.prompt, /번호 확인 필요/, '결과 칸 안내');
+  assert.match(ss.getCell(5, 2).value.formula, /^COUNTIF\('입력'!\$J\$2:\$J\$6,\$A5\)$/);
+  assert.strictEqual(ss.getCell(5, 3).value.formula, "COUNTIFS('입력'!$J$2:$J$6,$A5,'입력'!$L$2:$L$6,1)", '긍정 열(L)에 1인 곳');
+  assert.strictEqual(ss.getCell(5, 6).value.formula, "COUNTIFS('입력'!$J$2:$J$6,$A5,'입력'!$O$2:$O$6,1)", '부재중 열(O)');
+  assert.strictEqual(ss.getCell(5, 7).value.formula, 'SUM(C5:F5)', '통화한 곳 = 결과 열 합계');
 });
 
 test('왕복 — 만들고, 채우고, 다시 읽어 판정', needLibs, async () => {
@@ -165,8 +167,8 @@ test('왕복 — 만들고, 채우고, 다시 읽어 판정', needLibs, async ()
   const { wb, protect } = buildTmWorkbook(L.ExcelJS, { rows: ROWS, results: RESULTS, reps: REPS });
   await protect();
   const ws = wb.getWorksheet('입력');
-  ws.getCell(2, C.res).value = '관심 상'; ws.getCell(2, C.who).value = '나담당'; ws.getCell(2, C.at).value = new Date(Date.UTC(2026, 11, 15, 10, 30)); ws.getCell(2, C.note).value = '자료 요청';
-  ws.getCell(4, C.res).value = '부재중'; ws.getCell(4, C.who).value = '가담당'; ws.getCell(4, C.at).value = new Date(Date.UTC(2026, 11, 15, 11, 0)); ws.getCell(4, C.next).value = new Date(Date.UTC(2026, 11, 16));
+  ws.getCell(2, C.rc[0]).value = 1; ws.getCell(2, C.who).value = '나담당'; ws.getCell(2, C.at).value = new Date(Date.UTC(2026, 11, 15, 10, 30)); ws.getCell(2, C.note).value = '자료 요청';
+  ws.getCell(5, C.rc[3]).value = 1; ws.getCell(5, C.who).value = '가담당'; ws.getCell(5, C.at).value = new Date(Date.UTC(2026, 11, 15, 11, 0)); ws.getCell(5, C.next).value = new Date(Date.UTC(2026, 11, 16));
   const buf = await wb.xlsx.writeBuffer();
   const book = L.XLSX.read(buf, { type: 'buffer' });
   const rows = L.XLSX.utils.sheet_to_json(book.Sheets['입력'], { header: 1, raw: true, defval: '' });
@@ -268,3 +270,133 @@ test('메뉴 소제목·오류 줄 안내', () => {
   assert.match(io, /오류 \$\{p\.errors\.length\}줄은 올라가지 않아요/);
   assert.match(io, /maxDay: maxCallDay\(seoulDay\(\)\)/, '오늘 = 서울 날짜');
 });
+
+/* ── 명단 순서·메뉴 ── */
+const many = (n, owner = '나담당', extra = () => ({})) => Array.from({ length: n }, (_, i) => ({ rid: 'CR-1', mid: `RM-${owner}-${i}`, org: `O-${owner}-${i}`,
+  name: `가짜기업${String(i).padStart(3, '0')}`, repPhone: '02-000-0000', person: '', personTel: '', owner, prev: '', ...extra(i) }));
+
+test('명단 순서 — 처음·재통화 → 부정 → 전화번호 없음 맨 아래(담당끼리)', async () => {
+  const { orderTmRows } = await load();
+  const rows = [
+    { name: '라', owner: '가', grp: 0, noTel: 1 }, { name: '다', owner: '가', grp: 2, noTel: 0 },
+    { name: '나', owner: '가', grp: 1, noTel: 0 }, { name: '가', owner: '가', grp: 0, noTel: 0 }, { name: '마', owner: '나', grp: 0, noTel: 0 },
+  ];
+  assert.deepStrictEqual(orderTmRows(rows).map(r => r.name), ['가', '나', '다', '라', '마']);
+});
+
+test('메뉴 — 담당자별 받기는 TM 작업 엑셀 메뉴 안(새 단추 없음)', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'js/modules/contact-tab.js'), 'utf8');
+  assert.match(src, /TM 작업 엑셀 — 담당자별 받기/);
+  assert.match(src, /exportTmSheet\('\$\{rid\}',\{owner:/);
+});
+
+/* ── 오늘 할당 170 · 홈페이지 열 (12-15 오너, 시간대는 지움) ── */
+test('오늘 할당 — 담당마다 앞 170곳, 그 뒤 «오늘 할당»·«다음 날» 구분, 170 미만이면 «오늘 할당»만 끝에', async () => {
+  const { quotaSlots, DAY_QUOTA, quotaLabel, NEXT_DAY_LABEL } = await load();
+  assert.strictEqual(DAY_QUOTA, 170);
+  assert.strictEqual(quotaLabel(), '오늘 할당(170곳)'); assert.strictEqual(NEXT_DAY_LABEL, '다음 날');
+  const s = quotaSlots([...many(250, '가담당'), ...many(30, '나담당')]);
+  assert.strictEqual(s.filter(x => x.today).length, 170 + 30);
+  assert.deepStrictEqual(s.map((x, i) => x.quotaAfter ? i : -1).filter(i => i >= 0), [169, 279]);
+  assert.deepStrictEqual(s.map((x, i) => x.nextBefore ? i : -1).filter(i => i >= 0), [170], '나담당(30곳)은 다음 날 없음');
+  assert.strictEqual(quotaSlots(many(10), 4).filter(x => x.today).length, 4, '할당 곳 수는 인자로 바뀐다');
+});
+
+test('양식 — 홈페이지 열·구분 줄 두 개·요약 «오늘 할당 완료 N / 170» 수식', needLibs, async () => {
+  const { buildTmWorkbook, C, COLS } = await load();
+  assert.ok(!COLS.some(c => c[0] === '시간대'), '시간대 열 없음');
+  assert.strictEqual(COLS[COLS.findIndex(c => c[0] === '기업명') + 1][0], '홈페이지', '기업명 바로 옆');
+  const rows = many(250, '가담당', i => ({ web: `www.fake${i}.test` }));
+  const { wb } = buildTmWorkbook(L.ExcelJS, { rows, results: RESULTS, reps: REPS });
+  const ws = wb.getWorksheet('입력');
+  assert.strictEqual(ws.getCell(1, 6).value, '홈페이지');
+  assert.strictEqual(ws.getCell(2, 6).value, 'www.fake0.test');
+  /* 데이터 170줄(2~171) · «오늘 할당» 172 · «다음 날» 173 · 80줄(174~253) */
+  assert.match(String(ws.getCell(172, 5).value), /오늘 할당\(170곳\)/);
+  assert.match(String(ws.getCell(173, 5).value), /다음 날/);
+  [172, 173].forEach(y => assert.ok(!ws.getCell(y, C.rid).value && !ws.getCell(y, C.mid).value && C.rc.every(c => !ws.getCell(y, c).value)));
+  assert.strictEqual(ws.getCell(174, 4).value, 171);
+  assert.strictEqual(ws.getCell(253, 4).value, 250);
+  const ss = wb.getWorksheet('요약');
+  let top = 0; ss.eachRow((r, y) => { if(r.getCell(1).value === '오늘 할당 곳 수') top = y; });
+  assert.ok(top > 0); assert.strictEqual(ss.getCell(top, 2).value, 170);
+  const y = top + 2;
+  assert.strictEqual(ss.getCell(y, 1).value, '가담당');
+  assert.strictEqual(ss.getCell(y, 2).value.formula, "COUNTA('입력'!$B$2:$B$171)");
+  assert.strictEqual(ss.getCell(y, 3).value.formula, ['L', 'M', 'N', 'O'].map(c => `COUNTIF('입력'!$${c}$2:$${c}$171,1)`).join('+'), '오늘 몫 범위 안 결과 4열 합계');
+  assert.strictEqual(ss.getCell(y, 4).value.formula, `"오늘 할당 완료 "&C${y}&" / "&$B$${top}`, '170은 칸을 따른다');
+  let hourLeft = false; ss.eachRow(r => r.eachCell(c => { if(/시간차|한 시간/.test(String(c.value?.formula || c.value || ''))) hourLeft = true; }));
+  assert.ok(!hourLeft, '요약에 시간대 흔적 없음');
+});
+
+test('왕복 — 구분 줄 두 개는 건너뛰고, 홈페이지 열은 읽지 않는다', needLibs, async () => {
+  const { buildTmWorkbook, planUpload, C } = await load();
+  const rows = many(250, '나담당', i => ({ web: '1' }));   // 홈페이지에 «1»이 있어도 결과로 읽지 않음
+  const { wb, protect } = buildTmWorkbook(L.ExcelJS, { rows, results: RESULTS, reps: REPS });
+  await protect();
+  const ws = wb.getWorksheet('입력');
+  [171, 174].forEach(y => { ws.getCell(y, C.rc[3]).value = 1; ws.getCell(y, C.who).value = '나담당'; ws.getCell(y, C.at).value = new Date(Date.UTC(2026, 11, 15, 10, 5)); ws.getCell(y, C.note).value = '번호 확인 필요'; });
+  const x = L.XLSX.read(await wb.xlsx.writeBuffer(), { type: 'buffer' });
+  const aoa = L.XLSX.utils.sheet_to_json(x.Sheets['입력'], { header: 1, raw: true, defval: '' });
+  const ctx = { roundId: 'CR-1', members: new Map(rows.map(r => [r.mid, { id: r.mid, org_id: r.org, round_id: 'CR-1' }])),
+    results: new Map(RESULTS.map(r => [r.label, r.key])), reps: new Set(REPS), existing: [] };
+  const p = planUpload([{ name: 'q.xlsx', rows: aoa }], ctx);
+  assert.strictEqual(p.errors.length, 0);
+  assert.strictEqual(p.rows, 250, '구분 줄은 안 셈');
+  assert.deepStrictEqual(p.ok.map(o => [o.member_id, o.reaction, o.note]), [[rows[169].mid, 'noanswer', '번호 확인 필요'], [rows[170].mid, 'noanswer', '번호 확인 필요']]);
+});
+
+/* ── 결과 4열(12-15 오너: 긍정·보류·부정·부재중, 해당 열에 1). H4 = 시간대 열이 있던 중간 양식(이미 받은 파일) — 판정 시험이 곧 중간 양식 호환 시험 ── */
+const H4 = ['차수 id', '명단 줄 id', '기업 id', 'No', '시간대', '기업명', '대표 전화', '담당자', '연락처', '담당 영업', '1차 기록 요약', '긍정', '보류', '부정', '부재중', '통화한 사람', '통화일시', '메모', '다음 연락일'];
+const row4 = (mid, org, marks, who, at, note = '') => ['CR-1', mid, org, 1, '1시간차(10:00-11:00)', '', '', '', '', '', '', ...marks, who, at, note, ''];
+
+test('4열 — 열 순서·매핑(긍정=관심 상, 보류=관심 중, 부정, 부재중), 숨김 A~C 그대로', async () => {
+  const { COLS, C, RESULT_COLS } = await load();
+  assert.deepStrictEqual(COLS.map(c => c[0]), H4.map(h => h === '시간대' ? null : h).filter(Boolean).flatMap(h => h === '기업명' ? ['기업명', '홈페이지'] : [h]));
+  assert.deepStrictEqual(RESULT_COLS, [['긍정', 'positive'], ['보류', 'hold'], ['부정', 'negative'], ['부재중', 'noanswer']]);
+  assert.deepStrictEqual([C.rid, C.mid, C.org], [1, 2, 3]);
+  assert.deepStrictEqual(C.rc, [12, 13, 14, 15]);
+});
+
+test('4열 판정 — 정상·1이 둘 이상·빈 값·1 아닌 값·번호 확인 필요(부재중+메모)', async () => {
+  const { planUpload } = await load();
+  const p = planUpload([{ name: 'f.xlsx', rows: [H4,
+    row4('RM-1', 'O-1', [1, '', '', ''], '나담당', '2026-12-15 10:00', '자료 요청'),
+    row4('RM-2', 'O-2', ['', '', '', '1'], '나담당', '2026-12-15 10:05', '번호 확인 필요'),
+    row4('RM-3', 'O-3', ['', 1, '', 1], '가담당', '2026-12-15 10:10'),
+    row4('RM-1', 'O-1', ['', '', '', ''], '', ''),
+    row4('RM-2', 'O-2', ['', '', 'O', ''], '나담당', '2026-12-15 10:20'),
+    row4('RM-3', 'O-3', [2, '', '', ''], '가담당', '2026-12-15 10:30'),
+    row4('RM-3', 'O-3', ['', '', 1, ''], '가담당', '2026-12-15 10:40'),
+    ['', '', '', '', '점심(12:00-13:20)', '— 점심 휴식 —', '', '', '', '', '', '', '', '', '', '', '', '', ''],
+  ] }], ctxOf());
+  assert.deepStrictEqual(p.ok.map(x => [x.member_id, x.reaction, x.note]), [['RM-1', 'positive', '자료 요청'], ['RM-2', 'noanswer', '번호 확인 필요'], ['RM-3', 'negative', '']]);
+  assert.deepStrictEqual(p.errors.map(e => [e.row, e.why]), [[4, '결과 열에 1이 둘 이상'], [6, '결과 열에 1이 아닌 값'], [7, '결과 열에 1이 아닌 값']]);
+  assert.deepStrictEqual(p.skipped.map(x => [x.row, x.why]), [[5, '결과 빔']]);
+  assert.strictEqual(p.rows, 7, '구분줄은 안 셈');
+});
+
+test('옛 양식(결과 칸 하나) 파일도 그대로 올라간다', async () => {
+  const { planUpload } = await load();
+  const p = planUpload([{ name: 'old.xlsx', rows: [H, row('RM-1', 'O-1', '관심 중', '나담당', '2026-12-15 10:00'), row('RM-2', 'O-2', '부재중', '나담당', '2026-12-15 10:05', '번호 확인 필요')] }], ctxOf());
+  assert.deepStrictEqual(p.ok.map(x => x.reaction), ['hold', 'noanswer']);
+  assert.strictEqual(p.errors.length, 0);
+  /* 결과 칸도 결과 열도 없는 파일은 오류 */
+  const bad = planUpload([{ name: 'x.xlsx', rows: [H4.filter(h => h !== '부재중'), []] }], ctxOf());
+  assert.strictEqual(bad.errors.length, 1);
+});
+
+test('4열 왕복 — 만들고 1 넣고 다시 읽어 판정(숫자 1)', needLibs, async () => {
+  const { buildTmWorkbook, planUpload, C } = await load();
+  const { wb, protect } = buildTmWorkbook(L.ExcelJS, { rows: ROWS, results: RESULTS, reps: REPS });
+  await protect();
+  const ws = wb.getWorksheet('입력');
+  ws.getCell(2, C.rc[1]).value = 1; ws.getCell(2, C.who).value = '나담당'; ws.getCell(2, C.at).value = new Date(Date.UTC(2026, 11, 15, 10, 30));
+  ws.getCell(3, C.rc[3]).value = 1; ws.getCell(3, C.who).value = '나담당'; ws.getCell(3, C.at).value = new Date(Date.UTC(2026, 11, 15, 10, 40)); ws.getCell(3, C.note).value = '번호 확인 필요';
+  const x = L.XLSX.read(await wb.xlsx.writeBuffer(), { type: 'buffer' });
+  const aoa = L.XLSX.utils.sheet_to_json(x.Sheets['입력'], { header: 1, raw: true, defval: '' });
+  const p = planUpload([{ name: 'w.xlsx', rows: aoa }], ctxOf());
+  assert.deepStrictEqual(p.ok.map(o => o.reaction), ['hold', 'noanswer']);
+  assert.strictEqual(p.skipped.length, 1);
+});
+

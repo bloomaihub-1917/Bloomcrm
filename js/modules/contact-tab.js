@@ -435,6 +435,9 @@ export function renderToday(){
       ${mi(`toggleRoundClosed('${rid}')`, r.status === 'closed' ? '차수 다시 열기' : '차수 종료', r.status === 'closed' ? '다시 걸 수 있게 열어요' : '이 차수를 끝내요 — 기록은 그대로 남고, 왼쪽 목록에서는 «종료된 차수»로 접혀요')}
     </div></details>`;
 
+  /* TM 작업 엑셀 «담당자별 받기» — 끝내지 않은 줄의 지금 담당(ownerOf)마다 한 줄. 파일 하나 = 한 사람 몫(오늘 할당도 그 사람 기준) */
+  const tmOwners = [...new Set(membersOf(r.id).filter(m => !String(m.closed_at || '').trim()).map(ownerOf))].sort((a, b) => a.localeCompare(b, 'ko'));
+  const tmOwnerItems = tmOwners.length > 1 ? `<div class="ct-more-h">TM 작업 엑셀 — 담당자별 받기</div>${tmOwners.map(o => mi(`exportTmSheet('${rid}',{owner:'${escAttr(o)}'})`, escapeHtml(o), `${o} 담당 줄만 — 앞 170곳이 오늘 할당`)).join('')}` : '';
   el.innerHTML = `
     <div class="ct-rhead">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -449,7 +452,7 @@ export function renderToday(){
           <button class="btn bs bp" onclick="openFillRound()">명단 채우기</button>
           <details class="ct-more ct-rmore"><summary class="btn bs" style="padding:5px 10px;line-height:normal;font-size:var(--fs-11);font-weight:500" title="오늘 TM 결과 엑셀 · TM 작업 엑셀 받기 · 엑셀 올리기">⬇ 오늘 TM 결과 내려받기</summary><div class="ct-more-menu">
             ${mi(`exportTodayTm('${rid}','all')`, '전체 담당자')}${mi(`exportTodayTm('${rid}','mine')`, '내 기록만', '화면 «내 기록 N건»과 같은 기준 — 내가 남긴 기록만')}
-            <div class="ct-more-h">엑셀로 TM 하기</div>${mi(`exportTmSheet('${rid}')`, 'TM 작업 엑셀 받기', '끝내지 않은 명단을 엑셀로 — 결과·통화한 사람·통화일시·메모·다음 연락일만 채우면 «요약» 시트가 저절로 세요')}${mi(`openTmUpload('${rid}')`, '엑셀 올리기', '채운 TM 작업 엑셀(여러 개)을 한 번에 기록으로 올려요 — 올린 기록은 «내 기록만»에는 안 잡혀요')}</div></details>
+            <div class="ct-more-h">엑셀로 TM 하기</div>${mi(`exportTmSheet('${rid}')`, 'TM 작업 엑셀 받기', '끝내지 않은 명단을 엑셀로 — 결과·통화한 사람·통화일시·메모·다음 연락일만 채우면 «요약» 시트가 저절로 세요. 담당마다 앞 170곳이 «오늘 할당»')}${tmOwnerItems}${mi(`openTmUpload('${rid}')`, '엑셀 올리기', '채운 TM 작업 엑셀(여러 개)을 한 번에 기록으로 올려요 — 올린 기록은 «내 기록만»에는 안 잡혀요')}</div></details>
           ${roundMore}
         </span>
       </div>

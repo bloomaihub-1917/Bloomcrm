@@ -20,18 +20,21 @@ export const SOURCE_COL = true;
 export const sourceTag = (stamp) => `xlsx:${stamp}`;
 
 /* 번호 오류 규칙(12-14 오너·리드 확정) — 드롭다운은 다섯 가지 그대로, 번호 오류는 부재중 + 메모. 양식 안내·요약 시트에 한 줄로 */
-export const WRONGNUM_RULE = '번호 오류(없는 번호·결번)는 «부재중»을 고르고 메모에 «번호 확인 필요»라고 적습니다.';
+export const WRONGNUM_RULE = '번호 오류(없는 번호·결번)는 «부재중»에 1을 넣고(옛 양식은 «부재중»을 고르고) 메모에 «번호 확인 필요»라고 적습니다.';
+/* 결과 열(12-15 오너) — 결과 칸 하나(드롭다운) 대신 열마다 1. [머리글, 화면 결과 key]. 열을 더하려면 여기 한 줄 */
+export const RESULT_COLS = [['긍정', 'positive'], ['보류', 'hold'], ['부정', 'negative'], ['부재중', 'noanswer']];
+export const RESULT_RULE = '결과 열(긍정·보류·부정·부재중) 중 하나에만 1을 넣습니다. 비우면 올리지 않습니다.';
 export const SHEET_IN = '입력', SHEET_LIST = '목록', SHEET_SUM = '요약';
 /* «입력» 칸 — [머리글, 넓이, 종류]. key = 숨김 열쇠, ro = 잠금, in = 입력 */
 export const COLS = [
   ['차수 id', 4, 'key'], ['명단 줄 id', 4, 'key'], ['기업 id', 4, 'key'],
-  ['No', 5, 'ro'], ['기업명', 26, 'ro'], ['대표 전화', 14, 'ro'], ['담당자', 10, 'ro'], ['연락처', 18, 'ro'], ['담당 영업', 10, 'ro'], ['1차 기록 요약', 40, 'ro'],
-  ['결과', 10, 'in'], ['통화한 사람', 11, 'in'], ['통화일시', 17, 'in'], ['메모', 44, 'in'], ['다음 연락일', 12, 'in'],
+  ['No', 5, 'ro'], ['기업명', 26, 'ro'], ['홈페이지', 22, 'ro'], ['대표 전화', 14, 'ro'], ['담당자', 10, 'ro'], ['연락처', 18, 'ro'], ['담당 영업', 10, 'ro'], ['1차 기록 요약', 40, 'ro'],
+  ...RESULT_COLS.map(([h]) => [h, 8.5, 'in']), ['통화한 사람', 11, 'in'], ['통화일시', 17, 'in'], ['메모', 44, 'in'], ['다음 연락일', 12, 'in'],
 ];
 const col = (h) => COLS.findIndex(c => c[0] === h) + 1;   // 1부터
 const L = (n) => { let s = ''; while(n > 0){ const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
 export const C = { rid: col('차수 id'), mid: col('명단 줄 id'), org: col('기업 id'), owner: col('담당 영업'),
-  res: col('결과'), who: col('통화한 사람'), at: col('통화일시'), note: col('메모'), next: col('다음 연락일') };
+  rc: RESULT_COLS.map(([h]) => col(h)), who: col('통화한 사람'), at: col('통화일시'), note: col('메모'), next: col('다음 연락일') };
 
 const pad = (n) => String(n).padStart(2, '0');
 const MIN_DAY = '2026-01-01';
@@ -69,10 +72,47 @@ export const orgCallKey = (x) => ['org:' + (x.org_id || ''), String(x.at || '').
    use: 받은 것으로 판정 / local: 서버 없는 테스트 로그인 — 화면 데이터로 / stop: 서버가 있는데 못 읽음 — 올리지 않는다 */
 export const freshPlan = (fresh, hasServer) => (fresh ? 'use' : hasServer ? 'stop' : 'local');
 
+/* ── 오늘 할당 (12-15 오너) ── 담당마다 명단 순서 앞에서 DAY_QUOTA곳이 오늘 몫. 그 뒤에 구분 줄 «오늘 할당(170곳)»·«다음 날».
+   170곳이 안 되면 «오늘 할당» 구분 줄만 맨 끝에. 구분 줄은 열쇠·결과가 비어 올리기에서 빈 줄로 건너뛴다(planUpload) */
+export const DAY_QUOTA = 170;
+export const quotaLabel = (q = DAY_QUOTA) => `오늘 할당(${q}곳)`;
+export const NEXT_DAY_LABEL = '다음 날';
+/* rows(순서대로) → 줄마다 { today, quotaAfter(이 줄 뒤에 «오늘 할당»), nextBefore(이 줄 앞에 «다음 날») } — 담당이 바뀌면 다시 센다 */
+export function quotaSlots(rows, quota = DAY_QUOTA){
+  const q = Math.max(1, Math.floor(+quota) || DAY_QUOTA);
+  const out = rows.map(() => ({ today: false, quotaAfter: false, nextBefore: false }));
+  let i = 0;
+  while(i < rows.length){
+    let j = i; while(j < rows.length && rows[j].owner === rows[i].owner) j++;
+    for(let k = i; k < j; k++) out[k].today = k - i < q;
+    const lastToday = Math.min(i + q, j) - 1;
+    out[lastToday].quotaAfter = true;
+    if(lastToday + 1 < j) out[lastToday + 1].nextBefore = true;
+    i = j;
+  }
+  return out;
+}
+/* 명단 순서 — 화면 차수 명단과 같은 큰 묶음: 처음 통화·재통화(grp 0·1) → 부정(2) → 전화번호 없음(noTel) 맨 아래.
+   파일 안에서는 담당 영업끼리 모은다(담당별로 오늘 할당을 센다). 묶음 안은 기업명 */
+export const orderTmRows = (rows) => rows.slice().sort((a, b) => String(a.owner).localeCompare(String(b.owner), 'ko')
+  || (a.noTel || 0) - (b.noTel || 0) || (a.grp || 0) - (b.grp || 0) || String(a.name).localeCompare(String(b.name), 'ko'));
+
 /* ── 양식 만들기 ──
    rows = [{ rid, mid, org, name, repPhone, person, personTel, owner, prev }] (담당 영업 → 기업명 순서는 부르는 쪽이)
-   results = [{ key, label }] (RESULT_KEYS 순서), reps = 통화한 사람 이름들, title = 요약 맨 위 글 */
-export function buildTmWorkbook(ExcelJS, { rows, results, reps, title = '' }){
+   results = 옛 인자(쓰지 않음 — 결과 열은 RESULT_COLS), reps = 통화한 사람 이름들, title = 요약 맨 위 글
+   quota = 오늘 할당 곳 수(기본 DAY_QUOTA). rows 순서 그대로 앞에서 센다(orderTmRows). r.web = 기업 홈페이지(기업DB website) */
+export function buildTmWorkbook(ExcelJS, { rows, results, reps, title = '', quota = DAY_QUOTA }){
+  const slots = quotaSlots(rows, quota);
+  const Q = Math.max(1, Math.floor(+quota) || DAY_QUOTA);
+  /* 줄 자리 — 점심 구분줄을 끼운다. 구분줄은 열쇠·결과가 비어 올리기에서 빈 줄로 건너뛴다(planUpload) */
+  const yOf = [], quotaYs = [], nextYs = [], todayBlocks = [];   // todayBlocks = [{ owner, y1, y2 }] 담당별 오늘 몫 줄 범위
+  { let y = 2; slots.forEach((sl, i) => {
+    if(sl.nextBefore){ nextYs.push(y); y++; }
+    yOf.push(y);
+    if(sl.today){ const b = todayBlocks[todayBlocks.length - 1]; if(b && b.owner === rows[i].owner && !b.done) b.y2 = y; else todayBlocks.push({ owner: rows[i].owner, y1: y, y2: y }); }
+    y++;
+    if(sl.quotaAfter){ todayBlocks[todayBlocks.length - 1].done = true; quotaYs.push(y); y++; }
+  }); }
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Bloom CRM';
   wb.calcProperties = { fullCalcOnLoad: true };   // 열자마자 요약 수식을 계산하게
@@ -83,9 +123,9 @@ export function buildTmWorkbook(ExcelJS, { rows, results, reps, title = '' }){
     cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
   };
   const inFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF8E1' } };
-  const n = rows.length, last = Math.max(n + 1, 2);
+  const n = rows.length, last = Math.max(n + 1 + quotaYs.length + nextYs.length, 2);
+  const isDiv = new Set([...quotaYs, ...nextYs]);   // 구분 줄(오늘 할당·다음 날) — 입력 칸 없음
 
-  const resRef = `'${SHEET_LIST}'!$A$2:$A$${1 + results.length}`;
   const repRef = `'${SHEET_LIST}'!$B$2:$B$${1 + Math.max(reps.length, 1)}`;
 
   /* 입력 */
@@ -99,11 +139,20 @@ export function buildTmWorkbook(ExcelJS, { rows, results, reps, title = '' }){
   });
   ws.getRow(1).height = 22;
   rows.forEach((r, i) => {
-    const y = 2 + i;
-    const vals = [r.rid, r.mid, r.org, i + 1, r.name, r.repPhone, r.person, r.personTel, r.owner, r.prev, '', '', null, '', null];
+    const y = yOf[i];
+    const vals = [r.rid, r.mid, r.org, i + 1, r.name, r.web || '', r.repPhone, r.person, r.personTel, r.owner, r.prev, '', '', null, '', null];
     vals.forEach((v, k) => { const cell = ws.getCell(y, k + 1); if(v !== '' && v !== null && v !== undefined) cell.value = v; });
   });
+  const divider = (y, label, text, argb) => {
+    COLS.forEach((_, k) => { const cell = ws.getCell(y, k + 1); cell.font = { ...font, bold: true, color: { argb: 'FF6B6860' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb } }; cell.alignment = { vertical: 'middle' }; });
+    ws.getCell(y, col('기업명')).value = label;
+    ws.getCell(y, col('홈페이지')).value = text;
+  };
+  quotaYs.forEach(y => divider(y, `— ${quotaLabel(Q)} 끝 —`, '위까지 오늘 몫', 'FFDCFCE7'));
+  nextYs.forEach(y => divider(y, `— ${NEXT_DAY_LABEL} —`, '아래는 다음 날 몫', 'FFE5E7EB'));
   for(let y = 2; y <= last; y++){
+    if(isDiv.has(y)) continue;
     COLS.forEach(([, , kind], k) => {
       const cell = ws.getCell(y, k + 1);
       cell.font = font;
@@ -112,9 +161,9 @@ export function buildTmWorkbook(ExcelJS, { rows, results, reps, title = '' }){
       cell.protection = { locked: false };
       cell.fill = inFill;
     });
-    ws.getCell(y, C.res).dataValidation = { type: 'list', allowBlank: true, formulae: [resRef], showErrorMessage: true,
-      showInputMessage: true, promptTitle: '결과', prompt: WRONGNUM_RULE,
-      errorStyle: 'stop', errorTitle: '결과', error: `목록에서 고르세요: ${results.map(r => r.label).join(' · ')}` };
+    C.rc.forEach(c => { ws.getCell(y, c).dataValidation = { type: 'whole', operator: 'equal', allowBlank: true, formulae: [1], showErrorMessage: true,
+      showInputMessage: true, promptTitle: '결과', prompt: `${RESULT_RULE} ${WRONGNUM_RULE}`,
+      errorStyle: 'stop', errorTitle: '결과', error: '1만 넣습니다 (한 줄에 한 열)' }; ws.getCell(y, c).alignment = { vertical: 'top', horizontal: 'center' }; });
     ws.getCell(y, C.who).dataValidation = { type: 'list', allowBlank: true, formulae: [repRef], showErrorMessage: true,
       errorStyle: 'stop', errorTitle: '통화한 사람', error: '영업담당 목록에서 고르세요' };
     ws.getCell(y, C.at).dataValidation = { type: 'date', operator: 'greaterThanOrEqual', allowBlank: true, formulae: [new Date(Date.UTC(2026, 0, 1))],
@@ -133,13 +182,14 @@ export function buildTmWorkbook(ExcelJS, { rows, results, reps, title = '' }){
   ss.getCell(1, 1).font = { ...font, size: 13, bold: true };
   ss.getCell(2, 1).value = '«입력» 시트에 결과를 고르면 아래 숫자가 저절로 바뀝니다. 진행률 = 결과를 적은 곳 ÷ 대상';
   ss.getCell(2, 1).font = { ...font, color: { argb: 'FF6B6860' } };
-  ss.getCell(3, 1).value = WRONGNUM_RULE;
+  ss.getCell(3, 1).value = `${RESULT_RULE} ${WRONGNUM_RULE}`;
   ss.getCell(3, 1).font = { ...font, color: { argb: 'FFB45309' } };
   const owners = [...new Set(rows.map(r => r.owner))];
-  const nr = results.length;
+  const RC = RESULT_COLS.map(([label], k) => ({ label, c: C.rc[k] })), nr = RC.length;
+  const done = (crit) => RC.map(x => `COUNTIFS(${crit}${crit ? ',' : ''}${rg(x.c)},1)`).join('+');   // 결과 열 합계(한 줄에 1은 하나)
   /* 담당 영업별 */
   let y = 4;
-  const hdr1 = ['담당 영업', '대상', ...results.map(r => r.label), '통화한 곳', '진행률'];
+  const hdr1 = ['담당 영업', '대상', ...RC.map(r => r.label), '통화한 곳', '진행률'];
   hdr1.forEach((h, i) => head(ss.getCell(y, i + 1)));
   hdr1.forEach((h, i) => { ss.getCell(y, i + 1).value = h; });
   const oTop = y + 1;
@@ -147,7 +197,7 @@ export function buildTmWorkbook(ExcelJS, { rows, results, reps, title = '' }){
     const r = oTop + i;
     ss.getCell(r, 1).value = o;
     ss.getCell(r, 2).value = { formula: `COUNTIF(${rg(C.owner)},$A${r})` };
-    results.forEach((_, k) => { ss.getCell(r, 3 + k).value = { formula: `COUNTIFS(${rg(C.owner)},$A${r},${rg(C.res)},${L(3 + k)}$${y})` }; });
+    RC.forEach((x, k) => { ss.getCell(r, 3 + k).value = { formula: `COUNTIFS(${rg(C.owner)},$A${r},${rg(x.c)},1)` }; });
     ss.getCell(r, 3 + nr).value = { formula: `SUM(${L(3)}${r}:${L(2 + nr)}${r})` };
     ss.getCell(r, 4 + nr).value = { formula: `IF(B${r}=0,0,${L(3 + nr)}${r}/B${r})` };
     ss.getCell(r, 4 + nr).numFmt = '0%';
@@ -161,23 +211,43 @@ export function buildTmWorkbook(ExcelJS, { rows, results, reps, title = '' }){
 
   /* 통화한 사람별 */
   y = oSum + 2;
-  const hdr2 = ['통화한 사람', ...results.map(r => r.label), '합계'];
+  const hdr2 = ['통화한 사람', ...RC.map(r => r.label), '합계'];
   hdr2.forEach((h, i) => { ss.getCell(y, i + 1).value = h; head(ss.getCell(y, i + 1), 'FFB45309'); });
   const pTop = y + 1;
   reps.forEach((p, i) => {
     const r = pTop + i;
     ss.getCell(r, 1).value = p;
-    results.forEach((_, k) => { ss.getCell(r, 2 + k).value = { formula: `COUNTIFS(${rg(C.who)},$A${r},${rg(C.res)},${L(2 + k)}$${y})` }; });
+    RC.forEach((x, k) => { ss.getCell(r, 2 + k).value = { formula: `COUNTIFS(${rg(C.who)},$A${r},${rg(x.c)},1)` }; });
     ss.getCell(r, 2 + nr).value = { formula: `SUM(${L(2)}${r}:${L(1 + nr)}${r})` };
   });
   const pEnd = pTop + reps.length - 1, pSum = pEnd + 1;
   ss.getCell(pSum, 1).value = '합계';
   for(let c = 2; c <= 2 + nr; c++) ss.getCell(pSum, c).value = { formula: reps.length ? `SUM(${L(c)}${pTop}:${L(c)}${pEnd})` : '0' };
   ss.getRow(pSum).font = { ...font, bold: true };
-  ss.getCell(pSum + 1, 1).value = { formula: `"결과는 있는데 통화한 사람이 빈 줄: "&(COUNTA(${rg(C.res)})-COUNTIFS(${rg(C.res)},"<>",${rg(C.who)},"<>"))` };
+  ss.getCell(pSum + 1, 1).value = { formula: `"결과는 있는데 통화한 사람이 빈 줄: "&((${done('')})-(${done(`${rg(C.who)},"<>"`)}))` };
   ss.getCell(pSum + 1, 1).font = { ...font, color: { argb: 'FFB91C1C' } };
+  /* 오늘 할당 — 담당별 오늘 몫 줄 범위 안의 결과 열 1 합계 / 할당 곳 수(아래 칸 하나를 수식이 따른다) */
+  y = pSum + 3;
+  ss.getCell(y, 1).value = '오늘 할당 곳 수';
+  ss.getCell(y, 2).value = Q;
+  ss.getCell(y, 2).font = { ...font, bold: true };
+  const qRef = `$B$${y}`;
+  y += 1;
+  ['담당 영업', '오늘 몫', '완료', '오늘 할당 완료', '진행률'].forEach((h, i) => { ss.getCell(y, i + 1).value = h; head(ss.getCell(y, i + 1), 'FF15803D'); });
+  const inRange = (c, b) => `'${SHEET_IN}'!$${L(c)}$${b.y1}:$${L(c)}$${b.y2}`;
+  todayBlocks.forEach((b, i) => {
+    const r = y + 1 + i;
+    ss.getCell(r, 1).value = b.owner;
+    ss.getCell(r, 2).value = { formula: `COUNTA(${inRange(C.mid, b)})` };
+    ss.getCell(r, 3).value = { formula: RC.map(x => `COUNTIF(${inRange(x.c, b)},1)`).join('+') };
+    ss.getCell(r, 4).value = { formula: `"오늘 할당 완료 "&C${r}&" / "&${qRef}` };
+    ss.getCell(r, 5).value = { formula: `IF(${qRef}=0,0,C${r}/${qRef})` };
+    ss.getCell(r, 5).numFmt = '0%';
+  });
+  ss.getColumn(2).width = 18;
   ss.getColumn(1).width = 14;
-  for(let c = 2; c <= 4 + nr; c++) ss.getColumn(c).width = 10;
+  for(let c = 3; c <= 4 + nr; c++) ss.getColumn(c).width = 10;
+  ss.getColumn(4).width = 22;   // «오늘 할당 완료 N / 170» 글자
 
   /* 보호 — 입력 칸만 풀림, 암호 없음. 거르기·칸 넓히기는 된다 */
   const opt = { selectLockedCells: true, selectUnlockedCells: true, formatColumns: true, formatRows: true, autoFilter: true, sort: false };
@@ -185,10 +255,10 @@ export function buildTmWorkbook(ExcelJS, { rows, results, reps, title = '' }){
   const ls = wb.addWorksheet(SHEET_LIST);
   ls.getCell(1, 1).value = '결과'; ls.getCell(1, 2).value = '통화한 사람';
   head(ls.getCell(1, 1)); head(ls.getCell(1, 2));
-  results.forEach((r, i) => { ls.getCell(2 + i, 1).value = r.label; });
+  RESULT_COLS.forEach(([h], i) => { ls.getCell(2 + i, 1).value = h; });   // 안내용(드롭다운 원천 아님)
   reps.forEach((p, i) => { ls.getCell(2 + i, 2).value = p; });
   ls.getColumn(1).width = 12; ls.getColumn(2).width = 14;
-  return { wb, protect: () => Promise.all([ws.protect('', opt), ss.protect('', opt), ls.protect('', opt)]), lastRow: last };
+  return { wb, protect: () => Promise.all([ws.protect('', opt), ss.protect('', opt), ls.protect('', opt)]), lastRow: last, today: todayBlocks.length };
 }
 
 /* ── 올리기 판정 ──
@@ -208,17 +278,24 @@ export function planUpload(files, ctx){
   files.forEach(({ name, rows }) => {
     const H = (rows && rows[0] || []).map(h => String(h ?? '').replace(/\s+/g, ''));
     const at = (h) => H.indexOf(h.replace(/\s+/g, ''));
-    const ix = { rid: at('차수 id'), mid: at('명단 줄 id'), org: at('기업 id'), res: at('결과'), who: at('통화한 사람'), at: at('통화일시'), note: at('메모'), next: at('다음 연락일') };
+    /* 옛 양식(결과 칸 하나, 드롭다운 글자) / 새 양식(결과 열마다 1) — 머리글로 가른다 */
+    const old = at('결과') >= 0;
+    const rcIx = RESULT_COLS.map(([h, key]) => ({ i: at(h), key }));
+    const ix = { rid: at('차수 id'), mid: at('명단 줄 id'), org: at('기업 id'), res: old ? at('결과') : (rcIx.every(x => x.i >= 0) ? 0 : -1), who: at('통화한 사람'), at: at('통화일시'), note: at('메모'), next: at('다음 연락일') };
     if(Object.values(ix).some(i => i < 0)){ out.errors.push({ file: name, row: 1, why: '«입력» 시트 머리글이 양식과 다름 — CRM에서 받은 TM 작업 엑셀이 아님' }); return; }
     rows.slice(1).forEach((r, i) => {
       const row = i + 2;
       const v = (k) => (r[ix[k]] === undefined || r[ix[k]] === null ? '' : r[ix[k]]);
       const s = (k) => String(v(k)).trim();
-      if(!s('rid') && !s('mid') && !s('res')) return;   // 빈 줄
+      const marks = old ? [] : rcIx.map(x => ({ key: x.key, v: String(r[x.i] ?? '').trim() })).filter(x => x.v !== '');
+      const hasRes = old ? !!s('res') : marks.length > 0;
+      if(!s('rid') && !s('mid') && !hasRes) return;   // 빈 줄(점심·17:00 이후 구분줄 포함)
       out.rows++;
-      if(!s('res')){ out.skipped.push({ file: name, row, why: '결과 빔' }); return; }
       const bad = (why) => out.errors.push({ file: name, row, why });
-      const reaction = ctx.results.get(s('res'));
+      if(!old && marks.some(x => !/^1(\.0+)?$/.test(x.v))) return bad('결과 열에 1이 아닌 값');
+      if(!hasRes){ out.skipped.push({ file: name, row, why: '결과 빔' }); return; }
+      if(!old && marks.length > 1) return bad('결과 열에 1이 둘 이상');
+      const reaction = old ? ctx.results.get(s('res')) : marks[0].key;
       if(!reaction) return bad(`결과 «${s('res').slice(0, 10)}»는 목록 밖 값`);
       if(s('rid') !== ctx.roundId) return bad('다른 차수의 줄');
       const m = ctx.members.get(s('mid'));

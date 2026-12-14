@@ -5,18 +5,18 @@
    양식·판정은 domain/tm-sheet.js(node --test로 돈다). 여기는 화면 데이터를 이어 붙이고 창을 그린다.
      줄    지금 차수 명단 중 끝내지 않은 줄 — 담당 영업(정본 ownerOf) → 기업명 순서
      칸    기업명·대표 전화(repOf)·담당자(personCells, 현황표 엑셀과 같다)·1차 기록 요약(phaseAttempts.prev — «2차 TM» 줄)
-     결과  카드 TM 결과(REACTIONS) 글자 그대로 — 다섯 가지
+     결과  열마다 1 — 긍정(관심 상)·보류(관심 중)·부정·부재중(RESULT_COLS, 12-15 오너). 옛 «결과» 칸(REACTIONS 글자) 파일도 읽는다
      사람  영업담당 목록(code_lists sales_rep, repChoices — 담당 고르기와 같은 후보)
    올리기는 기존 «엑셀 기록 가져오기»(contact-import.js)와 같은 길 — addAttempts 한 번 + 명단 줄 saveRoundMember.
    연락처(contacts)는 건드리지 않는다. 미리보기에는 건수와 파일명·행 번호만 — 기업명·전화번호는 찍지 않는다.
 ══════════════════════════════════════════════════════════════ */
 import { CONTACT_ATTEMPTS, ROUND_MEMBERS, API_BASE_URL, currentUser } from '../../state.js';
-import { REACTIONS, renderRoundNav } from '../../modules/contact-tab.js';
+import { REACTIONS, renderRoundNav, interestOf } from '../../modules/contact-tab.js';
 import { personCells } from '../../modules/contact-grid.js';
 import { loadExcelJs } from '../../modules/exh-export.js';
-import { roundById, membersOf, evLabel, coOf, coName, repOf, ownerOf, callerOf, phaseAttempts, attemptsOf, peopleOf } from '../../domain/rounds.js';
+import { roundById, membersOf, evLabel, coOf, coName, repOf, ownerOf, callerOf, phaseAttempts, attemptsOf, peopleOf, isTm2, isTmAtt } from '../../domain/rounds.js';
 import { repChoices } from '../../domain/sales-reps.js';
-import { RESULT_KEYS, WRONGNUM_RULE, SOURCE_COL, sourceTag, SHEET_IN, buildTmWorkbook, planUpload, memberPatches, maxCallDay, freshPlan } from '../../domain/tm-sheet.js';
+import { RESULT_KEYS, WRONGNUM_RULE, SOURCE_COL, sourceTag, SHEET_IN, buildTmWorkbook, orderTmRows, DAY_QUOTA, planUpload, memberPatches, maxCallDay, freshPlan } from '../../domain/tm-sheet.js';
 import { addAttempts, saveRoundMember, deleteAttempt, reloadContactData } from '../../api/exh-save.js';
 import { showSaveErrorToast } from '../../api.js';
 import { escapeHtml, nowStamp } from '../../utils.js';
@@ -34,35 +34,52 @@ export function prevSummary(m){
   return L.join('\n');
 }
 
-export function tmSheetRows(r){
-  return membersOf(r.id).filter(m => !String(m.closed_at || '').trim())
+/* 줄 순서 — 화면 차수 명단과 같은 큰 묶음(contact-tab.js renderRound): «2차 TM» 줄은 처음 통화(0) → 재통화(1) → 부정(2),
+   전화 차수에서 대표 전화도 담당자 전화도 없는 곳은 맨 아래(noTel). 정렬은 domain/tm-sheet.js orderTmRows(담당 영업 → 묶음 → 기업명) */
+const callGrp = (m, r) => {
+  if(!isTm2(m)) return 0;
+  const { cur, prev } = phaseAttempts(m, attemptsOf(m.id));
+  const base = cur.length ? cur : prev;
+  return interestOf(base) === 'negative' ? 2 : base.some(a => isTmAtt(a, r)) ? 1 : 0;
+};
+export function tmSheetRows(r, owner = ''){
+  const telRound = (r.channel || 'TM') === 'TM';
+  return orderTmRows(membersOf(r.id).filter(m => !String(m.closed_at || '').trim())
     .map(m => {
       const [person, personTel] = personCells({ m });
-      return { rid: r.id, mid: m.id, org: String(m.org_id || ''), name: coName(coOf(m.org_id)) || m.org_name || '(이름 없음)',
-        repPhone: repOf(m.org_id).phone, person, personTel, owner: ownerOf(m), prev: prevSummary(m) };
+      const repPhone = repOf(m.org_id).phone;
+      return { rid: r.id, mid: m.id, org: String(m.org_id || ''), name: coName(coOf(m.org_id)) || m.org_name || '(이름 없음)', web: String(coOf(m.org_id)?.website || ''),
+        repPhone, person, personTel, owner: ownerOf(m), prev: prevSummary(m),
+        grp: callGrp(m, r), noTel: telRound && !repPhone && !peopleOf(m).some(p => p.phone1 || p.phone2) ? 1 : 0 };
     })
-    .sort((a, b) => a.owner.localeCompare(b.owner, 'ko') || a.name.localeCompare(b.name, 'ko'));
+    .filter(x => !owner || x.owner === owner));
 }
 const repList = (rows) => repChoices(rows.map(x => x.owner).filter(o => !o.startsWith('(')));
 
-export async function exportTmSheet(rid){
+/* 담당 영업 이름들 — 메뉴 «담당자별 받기»(이 차수 끝내지 않은 줄의 지금 담당) */
+export const tmSheetOwners = (r) => [...new Set(tmSheetRows(r).map(x => x.owner))];
+
+/* opts.owner = 그 담당 줄만(파일 하나 = 한 사람 몫), opts.quota = 오늘 할당 곳 수(기본 DAY_QUOTA) */
+export async function exportTmSheet(rid, opts = {}){
   const r = roundById(rid);
   if(!r) return showSaveErrorToast('차수를 먼저 고르세요');
-  const rows = tmSheetRows(r);
+  const owner = opts.owner || '';
+  const rows = tmSheetRows(r, owner);
   if(!rows.length) return showSaveErrorToast('끝내지 않은 명단이 없어요 — 파일을 만들지 않았어요');
   let ExcelJS;
   try { ExcelJS = await loadExcelJs(); } catch(e){ alert(e.message); return; }
   const day = nowStamp().slice(0, 10);
-  const title = `[${evLabel(r.event_id)}] ${r.channel || 'TM'} · ${r.name} — TM 작업 (${day} 받음)`;
-  const { wb, protect } = buildTmWorkbook(ExcelJS, { rows, results: results(), reps: repList(rows), title });
+  const title = `[${evLabel(r.event_id)}] ${r.channel || 'TM'} · ${r.name}${owner ? ` · ${owner}` : ''} — TM 작업 (${day} 받음)`;
+  const { wb, protect } = buildTmWorkbook(ExcelJS, { rows, results: results(), reps: repList(tmSheetRows(r)), title,
+    quota: opts.quota || DAY_QUOTA });
   await protect();
   const buf = await wb.xlsx.writeBuffer();
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-  a.download = `${evLabel(r.event_id)}_${r.name}_TM 작업_${day.replace(/-/g, '')}.xlsx`.replace(/[\\/:*?"<>|]/g, '');
+  a.download = `${evLabel(r.event_id)}_${r.name}${owner ? `_${owner}` : ''}_TM 작업_${day.replace(/-/g, '')}.xlsx`.replace(/[\\/:*?"<>|]/g, '');
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  trackAction('export', '컨택 TM 작업 엑셀', r.name, `${escapeHtml(evLabel(r.event_id))} «${escapeHtml(r.name)}» TM 작업 엑셀 ${rows.length}곳을 받았어요`);
+  trackAction('export', '컨택 TM 작업 엑셀', r.name, `${escapeHtml(evLabel(r.event_id))} «${escapeHtml(r.name)}» TM 작업 엑셀${owner ? `(${escapeHtml(owner)})` : ''} ${rows.length}곳을 받았어요`);
 }
 
 /* ── 엑셀 올리기 창 ── */
@@ -219,7 +236,7 @@ function render(){
       <span class="pill p-gray">${escapeHtml(r?.name || '')}</span>
       <button class="btn bs" style="margin-left:auto" onclick="closeTmUpload()">닫기</button>
     </div>
-    <div style="font-size:var(--fs-11_5);color:var(--i3);margin-bottom:10px">«TM 작업 엑셀 받기»로 받은 파일을 여러 개 한 번에 고르세요. 결과가 빈 줄은 건너뛰고, 같은 기록(기업·통화일시·통화한 사람·결과)은 한 번만 들어가요 — 메모만 달라도 건너뛰어요. <b>오류 줄은 올라가지 않아요</b> — 나머지만 올라가요. ${escapeHtml(WRONGNUM_RULE)}<br>엑셀로 올린 기록은 «통화한 사람» 이름으로만 남아 «오늘 TM 결과 › 내 기록만»·화면 «내 기록 N건»에는 안 잡혀요 — «전체 담당자»로 받으세요.</div>
+    <div style="font-size:var(--fs-11_5);color:var(--i3);margin-bottom:10px">«TM 작업 엑셀 받기»로 받은 파일을 여러 개 한 번에 고르세요. 결과 열(긍정·보류·부정·부재중) 중 하나에 1 — 비면 건너뛰고, 1이 둘 이상이거나 1이 아닌 값은 오류예요(옛 «결과» 칸 파일도 올라가요). 같은 기록(기업·통화일시·통화한 사람·결과)은 한 번만 들어가요 — 메모만 달라도 건너뛰어요. <b>오류 줄은 올라가지 않아요</b> — 나머지만 올라가요. ${escapeHtml(WRONGNUM_RULE)}<br>엑셀로 올린 기록은 «통화한 사람» 이름으로만 남아 «오늘 TM 결과 › 내 기록만»·화면 «내 기록 N건»에는 안 잡혀요 — «전체 담당자»로 받으세요.</div>
     ${SOURCE_COL && batches(up.rid).length ? `<div style="font-size:var(--fs-11_5);color:var(--i3);margin-bottom:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center"><b>올린 묶음</b>${batches(up.rid).map(([t, n]) => `<button class="btn bs" onclick="tmUploadUndo('${escapeHtml(t)}')" title="이 묶음 기록을 지워요">${escapeHtml(t.slice(5))} · ${n}건 되돌리기</button>`).join('')}</div>` : ''}
     <label class="btn bs bp">파일 고르기 (여러 개)<input type="file" accept=".xlsx" multiple style="display:none" onchange="tmUploadPick(this)"></label>
     ${up.msg && !p ? `<div style="margin-top:8px;font-size:var(--fs-11_5);color:var(--g)">${escapeHtml(up.msg)}</div>` : ''}
