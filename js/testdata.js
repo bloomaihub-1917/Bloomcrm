@@ -289,6 +289,11 @@ export function buildTestFixtures(){
       status: 'open', author_email: '', author_name: '자동 (받은메일함에서 가져옴)', read_at: null, read_by: null });
   }
 
+  /* 프로그램북만(scope='book') — 모기업(X-T01) 부스에 이름만 올린 자회사 2곳. «프로그램북만 숨기기» 필터를 시험한다 */
+  ['자회사 바이오랩', '자회사 진단'].forEach((nm, i) => exhibitors.push({ ...exhibitors[0], id: `X-B${i + 1}`,
+    company_key: `subsidiary${i + 1}`, company_name: nm, org_id: null, scope: 'book', booth_no: exhibitors[0].booth_no,
+    booth_qty: '0', grade: 'Exhibitor', settled: null, created_at: null }));
+
   /* 지난 BIO KOREA 2025 — 4곳, 전부 끝나고 정산까지 마쳤다 */
   exhibitors.slice(0, 4).forEach((x, i) => {
     const id = `X-P${String(i + 1).padStart(2, '0')}`;

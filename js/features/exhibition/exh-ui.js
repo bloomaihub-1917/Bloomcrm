@@ -18,6 +18,7 @@ export const exhUi = {
   baseFil: '',
   boothTypeFil: '',
   qtyDiffFil: false,   // 청구 부스 수 ≠ 실제 부스 수인 기업만
+  hideBook: false,   // «프로그램북만»(exhibitors.scope='book') 기업을 기업리스트·부스·요약 목록에서 숨김 — 금액·요약 숫자는 그대로
   boothShown: { rows: [], dupBooth: new Set(), typeFil: '' },
   equipOpen: new Set(),
   equipScope: 'all',

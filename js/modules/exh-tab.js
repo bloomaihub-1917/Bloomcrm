@@ -15,7 +15,8 @@
 import { unent } from './audit-describe.js';
 import { ffButtonHtml, ffChipsHtml, ffPanelHtml, ffGroup } from '../shared/filter-fold.js';
 import { fitOverflow } from '../shared/overflow-more.js';
-import { seoulDay } from '../domain/today-tm.js';   // 오늘 = 서울 날짜 YYYY-MM-DD
+import { seoulDay } from '../domain/today-tm.js';
+import { isBookOnly, withoutBookOnly } from '../domain/exh-scope.js';   // «프로그램북만 숨기기» 필터   // 오늘 = 서울 날짜 YYYY-MM-DD
 import {
   EXHIBITORS, EXH_ITEMS, EXH_INVOICES, EXH_TAX, EXH_PAYMENTS, EXH_LOGS, EXH_CFG,
   exhEvent, setExhEvent,
@@ -696,8 +697,17 @@ function addedToday(x, day = seoulDay()){
   const t = new Date(x.created_at || '');
   return !isNaN(t) && seoulDay(t) === day;
 }
-function exhFilterChipsHtml(withSteps, shown){
+function exhFilterChipsHtml(withSteps, shown, bookOnlyBar = false){
   const list = activeExhibitors(exhEvent);
+  /* «프로그램북만 숨기기»(12-15 오너) — 다른 필터와 함께 걸리는 켜고 끄는 단추. 기업리스트·부스·요약이 같은 값(exhUi.hideBook)을 본다 */
+  const bookN = list.filter(isBookOnly).length;
+  const bookBtn = (bookN || exhUi.hideBook) ? `<button class="btn bs${exhUi.hideBook ? ' bp' : ''}" style="font-size:var(--fs-11);padding:3px 10px;gap:5px"
+      title="모기업 부스에 이름만 올린 «프로그램북만» 기업을 목록에서 숨깁니다(금액·요약 숫자는 그대로)" onclick="toggleHideBook()">프로그램북만 숨기기<span style="${exhUi.hideBook ? '' : 'color:var(--i4);'}font-weight:700">${bookN}</span></button>` : '';
+  const bookChip = exhUi.hideBook && { label: `프로그램북만 ${bookN}곳 숨김`, clear: () => toggleHideBook() };
+  if(bookOnlyBar) return bookN || exhUi.hideBook
+    ? `<div class="sec sec-bar ff-bar" id="exh-ff">${ffButtonHtml('exh', bookChip ? 1 : 0)}${ffChipsHtml('exh', [bookChip])}
+    <span class="exh-ff-sub">요약 숫자·금액은 늘 전체 기준 — 숨김은 기업리스트·부스 목록에 걸립니다</span>
+    ${ffPanelHtml('exh', ffGroup('보기', bookBtn))}</div>` : '';
   const openInq = list.reduce((s, x) => s + openInquiriesFor(x.id).length, 0);
   const incomplete = list.filter(x => progressOf(x) < 100).length;
   const overdue = list.filter(x => isOverdue(settleState(x))).length;
@@ -725,6 +735,7 @@ function exhFilterChipsHtml(withSteps, shown){
     exhUi.exhFilter && exhUi.exhFilter !== 'all' && { label: STAT_LABEL[exhUi.exhFilter] || exhUi.exhFilter, clear: () => setExhFilter('all') },
     step && { label: `${step.label.replace(/<br>/g, '')} ${exhUi.stepFil.mode === 'done' ? '완료' : '미완료'}`, clear: () => { exhUi.stepFil = null; renderExh(); } },
     withSteps && exhUi.qtyDiffFil && { label: '청구≠실제', clear: () => toggleQtyDiffFil() },
+    bookChip,
   ].filter(Boolean);
   /* 돈(입금·환불·정산)은 «먼저 챙길 것»에서 빼고 여기 «돈» 묶음에만 둔다(12-06 오너: 돈은 나중에 개별로 청구하면 된다).
      단추·조건·숫자는 그대로, 자리만 나눴다 */
@@ -742,7 +753,7 @@ function exhFilterChipsHtml(withSteps, shown){
       f('refund', '환불 확인 필요', refund, '참가 취소했는데 낸 돈이 남아 있는 기업')}`;
   return `<div class="sec sec-bar ff-bar" id="exh-ff">${ffButtonHtml('exh', chips.length)}${ffChipsHtml('exh', chips)}
     ${withSteps && shown ? exhListCountHtml(list, shown) + (window.exhListActionsHtml?.(shown) || '') : ''}
-    ${ffPanelHtml('exh', ffGroup('상태', stat) + ffGroup('확인할 것', check) + ffGroup('돈', money)
+    ${ffPanelHtml('exh', ffGroup('상태', stat) + (bookBtn ? ffGroup('보기', bookBtn) : '') + ffGroup('확인할 것', check) + ffGroup('돈', money)
       + (withSteps ? ffGroup('진행', window.stepFilterPillsHtml?.(list) || '') : ''))}</div>`;
 }
 
@@ -778,6 +789,8 @@ export function setExhEvent2(key){
      행사를 바꿀 때 다시 읽어야 한다(exh-invoice.js가 소유, window 경유). */
   window.initInvoiceFolder?.(key);
 }
+export function toggleHideBook(){ exhUi.hideBook = !exhUi.hideBook; renderExh(); }
+window.toggleHideBook = toggleHideBook;
 export function setExhFilter(k){ exhUi.exhFilter = k; exhUi.stepFil = null; buildExhFilters(); renderExh(); }
 
 /* ══════════════════════════════════════════
@@ -847,6 +860,7 @@ export function visibleList(){
       return exhUi.stepFil.mode === 'done' ? st === 'done' : st !== 'done';
     });
   }
+  list = withoutBookOnly(list, exhUi.hideBook);
   if(q) list = list.filter(x => matchExhName(x, q));
   return list.sort((a, b) => String(a.company_name || '').localeCompare(String(b.company_name || ''), 'ko'));
 }
@@ -939,7 +953,7 @@ export function renderExh(){
 
   const bodyHtml = searchOverride ? searchNote + renderChecklist(list, all)
     /* 요약 = 대시보드. 기업리스트 위에 있던 참가 구성 요약(renderExhSummary)을 여기 맨 위로 옮겼다(안 A) */
-    : exhUi.exhView === 'dash'    ? `<div class="sec">${renderExhSummary(all)}</div>` + window.renderDashboard(all)
+    : exhUi.exhView === 'dash'    ? `<div class="sec">${renderExhSummary(all)}</div>` + window.renderDashboard(all)   /* 요약 숫자·금액은 필터와 상관없이 늘 전체(12-15 오너) */
     : exhUi.exhView === 'booth'   ? window.renderBoothView(list)
     : exhUi.exhView === 'floor'   ? window.renderFloorView(list)
     : exhUi.exhView === 'equip'   ? window.renderEquipView(list)
@@ -953,7 +967,8 @@ export function renderExh(){
   // 거를 목록이 없는 화면(대시보드·파일 감시)에는 필터 칩도 두지 않는다
   const isList = searchOverride || exhUi.exhView === 'list';
   const chips = (searchOverride || !['dash', 'watch'].includes(exhUi.exhView))
-    ? exhFilterChipsHtml(isList, list) : '';
+    ? exhFilterChipsHtml(isList, list)
+    : exhUi.exhView === 'dash' ? exhFilterChipsHtml(false, list, true) : '';   // 요약에는 «프로그램북만 숨기기»만
   /* 기업리스트(필터 정리, 12-06 오너 의견): 보기 줄 → «먼저 챙길 것»(급한 순서, 누르면 그 기업만) → 필터 줄
      (필터 ▾ · 고른 칩 · 몇 곳 보는 중 · 열/엑셀/메일 단추 한 줄 — 기업DB 화면과 같은 모양) → 명단 */
   el.innerHTML = seg + (isList ? banner + exhTodoHtml() + chips : chips + banner)
@@ -1174,7 +1189,7 @@ export const isSharedBooth = (x) => x.booth_shared === 'yes';
    비운다 — 지우는 게 아니라 분모에서 빼는 것이라, 유형을 되돌리면 그대로 살아난다.
 
    부스도 세지 않는다. 부스는 모기업 것 하나뿐이다. */
-export const isBookOnly = (x) => x.scope === 'book';
+export { isBookOnly };   // 판별 정본은 domain/exh-scope.js — 필터·요약이 같은 함수를 쓴다
 
 /* 부스 없이 참가하는 기업 — 세미나·상담회만 하거나 모기업 부스에 얹힌 곳.
    부스 타입 고르는 칸에서 함께 고르게 한다(따로 칸을 두면 «타입 미지정»과
