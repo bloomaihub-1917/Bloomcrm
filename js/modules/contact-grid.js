@@ -16,13 +16,14 @@
 import { CONTACT_ROUNDS, CONTACT_ATTEMPTS, ROUND_MEMBERS } from '../state.js';
 import { saveRoundMember } from '../api/exh-save.js';
 import { REACTIONS, memberState, currentRoundId, isGoal, interestOf, INTEREST } from './contact-tab.js';
-import { roundById, membersOf, attemptsOf, memberName, peopleOf, coOf, fullContacts, evLabel, repOf, mailListAoa, MAIL_LIST_COLS, DEAL, isDeal, ownerOf, callerOf, isDmAtt, isDmAtt as isMailLine, isTmAtt, statCell, orgStats, callerCounts, NO_OWNER, canonicalSector } from '../domain/rounds.js';   // 담당·건 사람·채널·숫자 정본(domain/contact-stats.js)
+import { roundById, membersOf, attemptsOf, memberName, peopleOf, coOf, fullContacts, evLabel, repOf, mailListAoa, MAIL_LIST_COLS, DEAL, isDeal, ownerOf, callerOf, isDmAtt, isDmAtt as isMailLine, isTmAtt, statCell, orgStats, callerCounts, NO_OWNER, canonicalSector, isTm2, phaseAttempts, coName } from '../domain/rounds.js';   // 담당·건 사람·채널·숫자 정본(domain/contact-stats.js)
 import { loadExcelJs } from './exh-export.js';
 import { showSaveErrorToast } from '../api.js';
 import { escapeHtml, escAttr } from '../utils.js';
 import { repLabel } from '../domain/sales-reps.js';   // 담당은 보이는 이름으로 묶는다 — 설정에서 이름을 바꿔도 한 사람이 한 줄
 import { trackAction } from '../core/audit-log.js';
 import { STATUS_BASE_COLS, statusBaseValues } from '../domain/status-xlsx-cols.js';   // 현황표 시트 기본 칸(카테고리·직함)
+import { dayOf, weekOf, weekdayOf, periodCounts, sumCounts, NO_DATE } from '../domain/tm-period.js';   // 주차별·일자별 요약(월요일 시작, 건수는 callerCounts)
 import { hasTmRecord } from '../domain/contact-stats.js';   // TM 기록 판정 정본 — «오늘 TM 결과 내려받기»·비교 요약과 같은 것
 
 /* 반응을 보고서 칸으로 묶는다 — TM 관심 상·중·하에 맞춰 관심 상 / 관심 중·하 / 부정 / 미연결 (DM 회신은 관심 상) */
@@ -943,6 +944,12 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
     headCell(ws.getCell(3, c0), C_GROUP, `${r.channel || 'TM'} · ${r.name}${r.goal ? ` (목표: ${r.goal})` : ''}`);
     ROUND_COLS.forEach(([h, w], j) => { headCell(ws.getCell(4, c0 + j), C_HEAD, h); ws.getColumn(c0 + j).width = w; });
   });
+  /* 맨 뒤 «1차 TM 기록(참고)» — «2차 TM» 줄은 차수 칸에 2차 기록만 나와, 1차에 통화한 결과가 통째로 빈칸이었다(12-15).
+     숫자 기준(2차만)은 그대로 두고 1차 통화만 따로 적는다. 1차 기록이 하나도 없으면 열을 만들지 않는다 */
+  const prevOf = (row) => rounds.flatMap(r => (row.cells[r.id]?.sc?.prev || []).filter(a => isTmAtt(a, r)))
+    .sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+  const prevCol = rows.some(row => prevOf(row).length) ? nBase + rounds.length * ROUND_COLS.length + 1 : 0;
+  if(prevCol){ headCell(ws.getCell(3, prevCol), C_GROUP, '1차 TM'); headCell(ws.getCell(4, prevCol), C_HEAD, '1차 TM 기록(참고)'); ws.getColumn(prevCol).width = 46; }
   ws.getRow(3).height = 22; ws.getRow(4).height = 18;
 
   rows.forEach((row, i) => {
@@ -962,15 +969,16 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
         // 엑셀에 손으로 적던 순서대로 — 오래된 것이 위
         cur.slice().reverse().filter(a => !isMailLine(a, r)).map(attLine).join('\n'));
     });
+    if(prevCol) vals.push(prevOf(row).map(attLine).join('\n'));
     const xr = ws.getRow(5 + i);
     xr.values = vals;
     xr.eachCell({ includeEmpty: true }, (cell, col) => {
       cell.font = FONT;
       cell.border = { top: BORDER, left: BORDER, bottom: BORDER, right: BORDER };
-      cell.alignment = { vertical: 'top', wrapText: col > nBase && (col - nBase) % ROUND_COLS.length === 0 };
+      cell.alignment = { vertical: 'top', wrapText: col === prevCol || col > nBase && (col - nBase) % ROUND_COLS.length === 0 };
     });
   });
-  ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: nBase + rounds.length * ROUND_COLS.length } };
+  ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: prevCol || nBase + rounds.length * ROUND_COLS.length } };
 
   /* ── 차수별 합계 ── 보고 첫 장에 붙여 넣는 숫자 */
   const ss = wb.addWorksheet('차수별 합계');
@@ -989,7 +997,7 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
   /* ── 기록 ── TM 통화 중 관심·부정 같은 의미 있는 기록 한 줄씩. 뺄 줄: DM·메일 줄(isMailLine) + 부재중·번호 오류(SIMPLE_REACTIONS).
      기업 담당자 성명·연락처·이메일은 둔다(그 줄을 건 번호·통화자 칸만 없앴다). 마지막 칸 «팔로업»은 그 기업·차수의 지금 상태 한 줄 — 마지막 기록 줄에만 */
   const ls = wb.addWorksheet('기록', { views: [{ state: 'frozen', ySplit: 1 }] });
-  const LH = [['차수', 22], ['기업명', 24], ['담당자', 10], ['연락처', 20], ['이메일', 26], ['대표 전화', 14], ['대표 메일', 24], ['일시', 15], ['통화한 사람', 10], ['줄 담당', 10], ['채널', 6], ['반응', 8], ['메모', 50], ['팔로업', 44]];
+  const LH = [['차수', 22], ['기업명', 24], ['담당자', 10], ['연락처', 20], ['이메일', 26], ['대표 전화', 14], ['대표 메일', 24], ['일시', 15], ['통화한 사람', 10], ['줄 담당', 10], ['채널', 6], ['반응', 8], ['메모', 50], ['팔로업', 44], ['통화일', 11], ['주차', 14]];   // 통화일·주차는 맨 뒤에 — 앞 칸 순서는 그대로(12-15)
   LH.forEach(([h, w], i) => { headCell(ls.getCell(1, i + 1), C_HEAD, h); ls.getColumn(i + 1).width = w; });
   const rIds = new Set(rounds.map(r => r.id));
   const nameOf = new Map(rows.map(r => [r.org_id, r.name]));
@@ -1005,14 +1013,86 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
     const xr = ls.getRow(2 + i);
     const c = cellOf.get(a.member_id);
     xr.values = [roundById(a.round_id)?.name || '', nameOf.get(a.org_id) || '', ...(c ? personCells(c) : ['', '', '']), repOf(a.org_id).phone, repOf(a.org_id).email, a.at || '', callerOf(a), c ? ownerOf(c.m) : '', a.channel || '',   // 통화한 사람 = 건 사람 정본, 줄 담당 = 담당 정본(12-14 점검 3·4)
-      REACTIONS[a.reaction]?.label || a.reaction || '', a.note || '', c && lastOf.get(a.member_id) === a ? followUpLine(c, roundById(a.round_id)) : ''];
+      REACTIONS[a.reaction]?.label || a.reaction || '', a.note || '', c && lastOf.get(a.member_id) === a ? followUpLine(c, roundById(a.round_id)) : '',
+      ymdDate(dayOf(a)), weekOf(dayOf(a)).label];
     xr.eachCell({ includeEmpty: true }, (cell) => { cell.font = FONT; cell.border = { top: BORDER, left: BORDER, bottom: BORDER, right: BORDER }; });
+    xr.getCell(LH.length - 1).numFmt = 'yyyy-mm-dd';
   });
   ls.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: LH.length } };
 
   /* ── 메일 명단 ── 메일 받을 사람 한 줄씩(담당자 + 대표 메일) — 맨 뒤에 덧붙여 위 시트들의 순서·줄은 그대로 */
   addMailSheet(wb, rows.map(row => mailItem(row, Object.values(row.cells))));
+
+  addPeriodSheets(wb, { evKey, owner, title });
   return { wb, rounds, rows, all };
+}
+
+/* ── «주차별 요약»·«일자별 요약»·«통화 전체» (12-15 오너 «진행한 일자별, 주차별로 구분», «전체로 받으면 다 안 보인다») ──
+   세는 기록 = 이 행사 모든 차수의 기록(1차·2차 모두), 담당자 = 건 사람 — 화면 «주간누적·오늘 TM»(staffData)과 같은 기록·같은 함수(callerCounts).
+   «통화 전체»는 TM 통화 한 건이 한 줄(부재중·번호 오류 포함) — 줄 수가 두 요약의 TM 건수 합계와 같다.
+   담당자별 받기(owner)면 그 사람이 건 것만. 기준일은 적용하지 않는다(기간을 견주는 시트라 늘 전체). 맨 뒤에 덧붙여 위 시트 순서는 그대로 */
+const PERIOD_HEAD = { '관심 상': '긍정(관심 상)', '관심 중·하': '보류(관심 중·하)', '부정': '부정', '미연결': '부재중·번호 오류' };
+function addPeriodSheets(wb, { evKey, owner, title }){
+  const chOf = new Map(CONTACT_ROUNDS.filter(r => r.event_id === evKey).map(r => [r.id, r.channel || '']));
+  const atts = CONTACT_ATTEMPTS.filter(a => chOf.has(a.round_id) && (!owner || callerOf(a) === owner)).map(a => ({ a, ch: chOf.get(a.round_id) }));
+  const opts = { caller: callerOf, bucketOf: (k) => BUCKET[k], buckets: SUM_B };
+  const nums = (s) => [s.tm, ...SUM_B.map(b => s[b]), s.dm];
+  const NUM_HEAD = [['TM 건수', 9], ...SUM_B.map(b => [PERIOD_HEAD[b], 15]), ['DM 건수', 9]];
+  const sheet = (name, note, heads, xSplit) => {
+    const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 4, xSplit }] });
+    ws.getCell(1, 1).value = `${title} — ${name}`; ws.getCell(1, 1).font = { ...FONT, size: 13, bold: true };
+    ws.getCell(2, 1).value = note; ws.getCell(2, 1).font = { ...FONT, color: { argb: 'FF6B6860' } };
+    heads.forEach(([h, w], i) => { headCell(ws.getCell(4, i + 1), C_HEAD, h); ws.getColumn(i + 1).width = w; });
+    ws.getRow(4).height = 18;
+    return ws;
+  };
+  const line = (ws, y, vals, { fill = '', numFrom = 99 } = {}) => {
+    const xr = ws.getRow(y);
+    xr.values = vals;
+    xr.eachCell({ includeEmpty: true }, (cell, col) => {
+      cell.font = { ...FONT, bold: !!fill }; cell.border = boxOf();
+      if(fill) cell.fill = fillOf(fill);
+      if(col >= numFrom) cell.alignment = { horizontal: 'center' };
+      if(cell.value instanceof Date) cell.numFmt = 'yyyy-mm-dd';
+    });
+  };
+  const basis = '담당자 = 건 사람 · 건수 = 기록 수(같은 곳에 두 번 걸면 2건) · 1차·2차 모두 · 기준일과 상관없이 전체 기간';
+
+  const weeks = periodCounts(atts, 'week', opts);
+  const total = sumCounts(weeks.map(w => w.sum), SUM_B);
+  const ws = sheet('주차별 요약', `주는 월요일~일요일 · ${basis}`, [['주차', 16], ['기간', 14], ['담당자', 14], ...NUM_HEAD], 3);
+  let y = 5;
+  weeks.forEach(w => {
+    w.people.forEach(([who, s]) => line(ws, y++, [w.week.label, w.week.range, who, ...nums(s)], { numFrom: 4 }));
+    line(ws, y++, [w.week.label, w.week.range, '주 합계', ...nums(w.sum)], { numFrom: 4, fill: C_CUR });
+  });
+  line(ws, y, ['전체', '', '합계', ...nums(total)], { numFrom: 4, fill: SUM_COLOR.tot.own });
+  if(weeks.length) ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: y - 1, column: 3 + NUM_HEAD.length } };
+
+  const days = periodCounts(atts, 'day', opts);
+  const ds = sheet('일자별 요약', basis, [['통화일', 12], ['요일', 6], ['주차', 16], ['담당자', 14], ...NUM_HEAD], 4);
+  y = 5;
+  days.forEach(d => {
+    const head = [ymdDate(d.day) || NO_DATE, weekdayOf(d.day), d.week.label];
+    d.people.forEach(([who, s]) => line(ds, y++, [...head, who, ...nums(s)], { numFrom: 5 }));
+    line(ds, y++, [...head, '일 합계', ...nums(d.sum)], { numFrom: 5, fill: C_CUR });
+  });
+  line(ds, y, ['전체', '', '', '합계', ...nums(total)], { numFrom: 5, fill: SUM_COLOR.tot.own });
+  if(days.length) ds.autoFilter = { from: { row: 4, column: 1 }, to: { row: y - 1, column: 4 + NUM_HEAD.length } };
+
+  const CH = [['통화일', 12], ['주차', 16], ['통화 시각', 9], ['통화한 사람', 12], ['줄 담당', 12], ['차수', 22], ['1차·2차', 8], ['기업명', 24], ['담당자', 10], ['연락처', 20], ['이메일', 26], ['대표 전화', 14], ['대표 메일', 24], ['반응', 9], ['메모', 50]];
+  const calls = atts.filter(x => isTmAtt(x.a, { channel: x.ch })).map(x => x.a)
+    .sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+  const cs = sheet('통화 전체', `TM 통화 ${calls.length}건 — 부재중·번호 오류까지 한 통화가 한 줄(«기록» 시트는 부재중·번호 오류를 뺀 것)`, CH, 4);
+  const memOf = new Map(ROUND_MEMBERS.filter(m => chOf.has(m.round_id)).map(m => [m.id, m]));   // 남의 줄에 건 통화도 줄 담당·기업이 나오게 명단 전체에서 찾는다
+  calls.forEach((a, i) => {
+    const m = memOf.get(a.member_id), d = dayOf(a), rep = repOf(a.org_id);
+    const phase = m && isTm2(m) ? (phaseAttempts(m, [a]).prev.length ? '1차' : '2차') : '';
+    line(cs, 5 + i, [ymdDate(d) || NO_DATE, weekOf(d).label, String(a.at || '').slice(11, 16), callerOf(a), m ? ownerOf(m) : '', roundById(a.round_id)?.name || '', phase,
+      m ? memberName(m) : (coName(coOf(a.org_id)) || ''), ...(m ? personCells({ m }) : ['', '', '']), rep.phone, rep.email, REACTIONS[a.reaction]?.label || a.reaction || '', a.note || '']);
+    cs.getCell(5 + i, CH.length).alignment = { vertical: 'top', wrapText: true };
+  });
+  cs.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4 + calls.length, column: CH.length } };
 }
 
 /* ── «메일 명단» 시트 (12-09) — 한 기업의 담당자 메일 줄 + 겹치지 않는 대표 메일 줄(domain/rounds.js mailListRows).
