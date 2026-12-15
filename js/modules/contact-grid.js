@@ -24,7 +24,7 @@ import { repLabel } from '../domain/sales-reps.js';   // 담당은 보이는 이
 import { trackAction } from '../core/audit-log.js';
 import { STATUS_BASE_COLS, statusBaseValues } from '../domain/status-xlsx-cols.js';   // 현황표 시트 기본 칸(카테고리·직함)
 import { dayOf, weekOf, weekdayOf, periodCounts, sumCounts, NO_DATE } from '../domain/tm-period.js';   // 주차별·일자별 요약(월요일 시작, 건수는 callerCounts)
-import { emptyFilter, withOwner, withPick, syncFilter } from '../domain/grid-filter.js';   // 담당자 고르기·숫자 거르기 상태 하나
+import { emptyFilter, ownerChoices, withOwner, withPick, syncFilter } from '../domain/grid-filter.js';   // 담당자 고르기·숫자 거르기 상태 하나
 import { hasTmRecord } from '../domain/contact-stats.js';   // TM 기록 판정 정본 — «오늘 TM 결과 내려받기»·비교 요약과 같은 것
 
 /* 반응을 보고서 칸으로 묶는다 — TM 관심 상·중·하에 맞춰 관심 상 / 관심 중·하 / 부정 / 미연결 (DM 회신은 관심 상) */
@@ -267,9 +267,18 @@ export function toggleGridFold(owner){
   renderGrid();
 }
 
-/* 담당자 고르기 — 맨 위 이 칸 하나. 네 탭과 엑셀 받기가 모두 이 값을 쓴다 */
-const ownerSel = (owners) => `<label class="cg-own">담당자 <select id="grid-owner" class="${gF.owner ? 'on' : ''}" onchange="setGridStaff(this.value)" title="담당자 — 네 탭과 엑셀 받기에 모두 적용돼요">
-        <option value="">담당자 전체</option>${owners.map(o => `<option value="${escapeHtml(o)}"${gF.owner === o ? ' selected' : ''}>${escapeHtml(o)}</option>`).join('')}</select></label>`;
+/* 담당자 고르기 — 탭 바로 아래 이름 단추 한 줄뿐이다(12-15 오너). 네 탭과 엑셀 받기가 모두 이 값을 쓴다 */
+const ownerBar = (owners) => `<div class="tbar cg-own" id="grid-owner" role="group" aria-label="담당자" title="담당자 — 네 탭과 엑셀 받기에 모두 적용돼요">${ownerChoices(gF, owners).map(o =>
+  `<button class="cg-ob${o.on ? ' on' : ''}" aria-pressed="${o.on}" onclick="setGridStaff('${escAttr(o.v)}')">${escapeHtml(o.label)}</button>`).join('')}</div>`;
+
+/* 다시 그려도 이름 줄을 밀어 둔 자리를 지키고(휴대폰), 고른 이름이 가려져 있으면 보이게 민다 */
+function keepOwnerBar(bar, x){
+  bar.scrollLeft = x;
+  const on = bar.querySelector('.on'); if(!on) return;
+  const b = bar.getBoundingClientRect(), r = on.getBoundingClientRect();
+  if(r.left < b.left) bar.scrollLeft -= b.left - r.left + 12;
+  else if(r.right > b.right) bar.scrollLeft += r.right - b.right + 12;
+}
 
 export function renderGrid(){
   const el = document.getElementById('v-grid');
@@ -292,12 +301,15 @@ export function renderGrid(){
   gQ = q;
   const ctx = { cur, full, sd, q, shown: sd.list.filter(g => !gF.owner || g.owner === gF.owner) };
   const was = el.querySelector('.cg-body'), y = was && was.dataset.tab === gTab ? was.scrollTop : 0, x = was && was.dataset.tab === gTab ? was.scrollLeft : 0;
+  const ox = el.querySelector('.cg-own')?.scrollLeft || 0;
   const body = { staff: staffTab, part: partTab, week: weekTab, list: listTab }[gTab](ctx);
   el.innerHTML = `
-    <div class="tbar cg-bar"><b class="cg-ev">${escapeHtml(evLabel(cur.event_id))}</b>${ownerSel(owners)}
+    <div class="tbar cg-bar"><b class="cg-ev">${escapeHtml(evLabel(cur.event_id))}</b>
       <button class="btn bs cg-xl" onclick="exportStaffGrid()" title="담당자별 요약·현황·메일 명단 엑셀">담당자별 엑셀${gF.owner ? ` · ${escapeHtml(gF.owner)}` : ''}</button></div>
     <div class="tbar cg-tabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" aria-selected="${gTab === k}" class="cg-tab${gTab === k ? ' on' : ''}" onclick="setGridTab('${k}')">${l}</button>`).join('')}</div>
+    ${ownerBar(owners)}
     <div class="cg-body" data-tab="${gTab}">${body}</div>`;
+  keepOwnerBar(el.querySelector('.cg-own'), ox);
   const now = el.querySelector('.cg-body'); now.scrollTop = y; now.scrollLeft = x;
 }
 

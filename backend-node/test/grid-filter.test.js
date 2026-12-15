@@ -35,10 +35,21 @@ test('담당자를 바꾸면 앞사람에게 걸어 둔 숫자 조건이 남지 
   assert.deepStrictEqual(withOwner(withPick(emptyFilter(), '부정', '가담당', 'R1'), '나담당').pick, { b: '', owner: '', part: '', week: '' });
 });
 
+test('이름 단추 — 맨 앞 «전체», 켜진 것은 하나뿐', async () => {
+  const { emptyFilter, ownerChoices, withOwner } = await F();
+  assert.deepStrictEqual(ownerChoices(emptyFilter(), OWN).map(o => [o.v, o.label, o.on]), [['', '전체', true], ['가담당', '가담당', false], ['나담당', '나담당', false]]);
+  const f = withOwner(emptyFilter(), '나담당');
+  assert.deepStrictEqual(ownerChoices(f, OWN).filter(o => o.on).map(o => o.v), ['나담당']);
+  assert.deepStrictEqual(ownerChoices(withOwner(f, ''), OWN).filter(o => o.on).map(o => o.label), ['전체'], '«전체»를 누르면 풀린다');
+});
+
 test('담당자 칸은 화면에 하나 — 네 탭과 엑셀 둘이 같은 값', () => {
   const g = src('js/modules/contact-grid.js'), h = src('index.html');
   assert.ok(!h.includes('crm-xl-owner') && !g.includes('crm-xl-owner'), '엑셀 전용 담당자 칸 없음');
   assert.strictEqual(g.match(/id="grid-owner"/g).length, 1);
+  assert.ok(!/<select id="grid-owner"|담당자 전체</.test(g), '고르는 칸(select)은 없앴다 — 이름 단추 줄만');
+  assert.match(g, /onclick="setGridStaff\(/, '단추가 같은 상태를 바꾼다');
+  assert.ok(g.indexOf('class="tbar cg-tabs"') < g.indexOf('${ownerBar(owners)}') && g.indexOf('${ownerBar(owners)}') < g.indexOf('<div class="cg-body"'), '탭 아래·본문 위');
   assert.match(g, /opts\.owner \?\? gF\.owner/, '엑셀로 내려받기');
   assert.match(g, /gF\.owner \? onlyOwner\(full, gF\.owner\) : full/, '파트별');
 });

@@ -1175,9 +1175,11 @@ tr.row-sel{background:var(--ad)}
 /* ── 컨택 › 현황표 — 탭 넷(12-15, contact-grid.js 화면). 묶음 색은 tokens.css --sc-* (엑셀 «요약» 시트와 같은 값) ── */
 .cg-bar{flex-wrap:wrap}
 .cg-ev{font-size:var(--fs-13)}
-.cg-own{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-12);color:var(--i3)}
-.cg-own select,.cg-fil select{font-size:var(--fs-12);border:1px solid var(--i6);border-radius:var(--rs);padding:4px 6px;background:var(--W)}
-.cg-own select.on{border-color:var(--a);color:var(--a);font-weight:700}
+.cg-own{gap:6px;flex-wrap:wrap}
+.cg-ob{flex:none;border:1px solid var(--i6);border-radius:var(--rd-pill);background:var(--W);padding:5px 12px;font-size:var(--fs-12);font-weight:500;color:var(--i2);white-space:nowrap;cursor:pointer}
+.cg-ob:hover{border-color:var(--a);color:var(--a)}
+.cg-ob.on{background:var(--a);border-color:var(--a);color:var(--on);font-weight:700}
+.cg-fil select{font-size:var(--fs-12);border:1px solid var(--i6);border-radius:var(--rs);padding:4px 6px;background:var(--W)}
 .cg-xl{margin-left:auto}
 .cg-tabs{gap:4px;padding-top:0;padding-bottom:0}
 .cg-tab{border:0;background:none;padding:9px 14px;font-size:var(--fs-12_5);font-weight:600;color:var(--i3);cursor:pointer;border-bottom:2px solid transparent}
@@ -1237,6 +1239,7 @@ tr.row-sel{background:var(--ad)}
 @media(max-width:768px){
   .cg-xl{margin-left:0}
   .cg-tab{flex:1;padding:11px 4px}
+  .cg-own{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.cg-ob{min-height:36px;padding:6px 14px}   /* 이름 줄은 한 줄로 옆으로 민다 */
   .cg-hd{flex-wrap:wrap}.cg-hb{margin-left:0}
   .cg-num,.cg-num tbody,.cg-list,.cg-list tbody{display:block}
   .cg-num thead,.cg-list thead{display:none}
