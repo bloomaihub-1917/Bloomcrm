@@ -53,3 +53,17 @@ test('엑셀 — 새 시트는 맨 뒤, «기록» 새 열은 맨 뒤(앞 칸 �
   assert.match(g, /\['팔로업', 44\], \['통화일', 11\], \['주차', 14\]\];/);
   assert.ok(g.indexOf('addMailSheet(wb, rows.map') < g.indexOf('addPeriodSheets(wb, { evKey'), '메일 명단 다음');
 });
+
+test('기간 고르기 — 주(월요일)·하루·전체, 고를 수 있는 것은 기록에 있는 주·날짜만 최근 것부터', async () => {
+  const { inPeriod, periodLabel, periodChoices } = await esm('js/domain/tm-period.js');
+  assert.strictEqual(inPeriod('2026-12-20', 'w:2026-12-14'), true);
+  assert.strictEqual(inPeriod('2026-12-21', 'w:2026-12-14'), false);
+  assert.strictEqual(inPeriod('2026-12-15', 'd:2026-12-15'), true);
+  assert.strictEqual(inPeriod('2026-12-14', 'd:2026-12-15'), false);
+  assert.strictEqual(inPeriod('', ''), true);
+  assert.strictEqual(periodLabel('w:2026-12-14'), '2026-12 3주차 (12/14~12/20)');
+  assert.strictEqual(periodLabel('d:2026-12-15'), '2026-12-15 (화)');
+  const c = periodChoices([x('2026-12-07 10:00', '가', 'hold'), x('2026-12-15 10:00', '가', 'hold'), x('2026-12-14 09:00', '나', 'low'), x('', '가', 'low')]);
+  assert.deepStrictEqual(c.weeks.map(o => o.value), ['w:2026-12-14', 'w:2026-12-07']);
+  assert.deepStrictEqual(c.days.map(o => o.value), ['d:2026-12-15', 'd:2026-12-14', 'd:2026-12-07']);
+});

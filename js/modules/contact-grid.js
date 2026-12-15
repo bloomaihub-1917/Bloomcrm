@@ -23,7 +23,7 @@ import { escapeHtml, escAttr } from '../utils.js';
 import { repLabel } from '../domain/sales-reps.js';   // 담당은 보이는 이름으로 묶는다 — 설정에서 이름을 바꿔도 한 사람이 한 줄
 import { trackAction } from '../core/audit-log.js';
 import { STATUS_BASE_COLS, statusBaseValues } from '../domain/status-xlsx-cols.js';   // 현황표 시트 기본 칸(카테고리·직함)
-import { dayOf, weekOf, weekdayOf, periodCounts, sumCounts, NO_DATE } from '../domain/tm-period.js';   // 주차별·일자별 요약(월요일 시작, 건수는 callerCounts)
+import { dayOf, weekOf, weekdayOf, periodCounts, sumCounts, NO_DATE, inPeriod, periodLabel, periodChoices } from '../domain/tm-period.js';   // 주차별·일자별 요약(월요일 시작, 건수는 callerCounts)
 import { emptyFilter, ownerChoices, withOwner, withPick, syncFilter } from '../domain/grid-filter.js';   // 담당자 고르기·숫자 거르기 상태 하나
 import { hasTmRecord } from '../domain/contact-stats.js';   // TM 기록 판정 정본 — «오늘 TM 결과 내려받기»·비교 요약과 같은 것
 
@@ -267,6 +267,22 @@ export function toggleGridFold(owner){
   renderGrid();
 }
 
+/* 엑셀에 담을 기간 — «주차별 요약»·«일자별 요약»·«통화 전체» 시트에만 적용(다른 시트·화면 숫자는 전체).
+   칸은 «담당자별 엑셀» 옆 하나, «엑셀로 내려받기»도 같은 값을 쓴다(12-15 오너 «주차·일자를 골라서 받을 수 있게») */
+let gPeriod = '';
+export function setGridPeriod(v){ gPeriod = v || ''; }
+const evAttsOf = (evKey, owner = '') => {
+  const chOf = new Map(CONTACT_ROUNDS.filter(r => r.event_id === evKey).map(r => [r.id, r.channel || '']));
+  return CONTACT_ATTEMPTS.filter(a => chOf.has(a.round_id) && (!owner || callerOf(a) === owner)).map(a => ({ a, ch: chOf.get(a.round_id) }));
+};
+function periodSelect(evKey){
+  const { weeks, days } = periodChoices(evAttsOf(evKey));
+  if(![...weeks, ...days].some(o => o.value === gPeriod)) gPeriod = '';   // 행사를 바꿔 없는 기간이면 전체로
+  const group = (l, list) => list.length ? `<optgroup label="${l}">${list.map(o => `<option value="${o.value}"${o.value === gPeriod ? ' selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}</optgroup>` : '';
+  return `<select id="grid-period" aria-label="엑셀 기간" onchange="setGridPeriod(this.value)" title="엑셀 «주차별 요약·일자별 요약·통화 전체»에 담을 기간 — 다른 시트는 늘 전체" style="font-size:var(--fs-11_5);border:1px solid var(--i6);border-radius:5px;padding:3px 5px;max-width:190px"><option value="">엑셀 기간: 전체</option>${group('주차', weeks)}${group('일자', days)}</select>`;
+}
+const periodFile = () => gPeriod ? `_${gPeriod.slice(2).replace(/-/g, '')}${gPeriod[0] === 'w' ? '주' : ''}` : '';   // 파일 이름 — _20261207주 · _20261214
+
 /* 담당자 고르기 — 탭 바로 아래 이름 단추 한 줄뿐이다(12-15 오너). 네 탭과 엑셀 받기가 모두 이 값을 쓴다 */
 const ownerBar = (owners) => `<div class="tbar cg-own" id="grid-owner" role="group" aria-label="담당자" title="담당자 — 네 탭과 엑셀 받기에 모두 적용돼요">${ownerChoices(gF, owners).map(o =>
   `<button class="cg-ob${o.on ? ' on' : ''}" aria-pressed="${o.on}" onclick="setGridStaff('${escAttr(o.v)}')">${escapeHtml(o.label)}</button>`).join('')}</div>`;
@@ -305,7 +321,7 @@ export function renderGrid(){
   const body = { staff: staffTab, part: partTab, week: weekTab, list: listTab }[gTab](ctx);
   el.innerHTML = `
     <div class="tbar cg-bar"><b class="cg-ev">${escapeHtml(evLabel(cur.event_id))}</b>
-      <button class="btn bs cg-xl" onclick="exportStaffGrid()" title="담당자별 요약·현황·메일 명단 엑셀">담당자별 엑셀${gF.owner ? ` · ${escapeHtml(gF.owner)}` : ''}</button></div>
+      <span class="cg-xl" style="display:inline-flex;gap:4px">${periodSelect(cur.event_id)}<button class="btn bs" onclick="exportStaffGrid()" title="담당자별 요약·현황·메일 명단·주차별·일자별·통화 전체 엑셀">담당자별 엑셀${gF.owner ? ` · ${escapeHtml(gF.owner)}` : ''}</button></span></div>
     <div class="tbar cg-tabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" aria-selected="${gTab === k}" class="cg-tab${gTab === k ? ' on' : ''}" onclick="setGridTab('${k}')">${l}</button>`).join('')}</div>
     ${ownerBar(owners)}
     <div class="cg-body" data-tab="${gTab}">${body}</div>`;
@@ -933,18 +949,18 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
   /* ── 메일 명단 ── 메일 받을 사람 한 줄씩(담당자 + 대표 메일) — 맨 뒤에 덧붙여 위 시트들의 순서·줄은 그대로 */
   addMailSheet(wb, rows.map(row => mailItem(row, Object.values(row.cells))));
 
-  addPeriodSheets(wb, { evKey, owner, title });
+  addPeriodSheets(wb, { evKey, owner, title, period: opts.period || '' });
   return { wb, rounds, rows, all };
 }
 
 /* ── «주차별 요약»·«일자별 요약»·«통화 전체» (12-15 오너 «진행한 일자별, 주차별로 구분», «전체로 받으면 다 안 보인다») ──
    세는 기록 = 이 행사 모든 차수의 기록(1차·2차 모두), 담당자 = 건 사람 — 화면 «주간누적·오늘 TM»(staffData)과 같은 기록·같은 함수(callerCounts).
    «통화 전체»는 TM 통화 한 건이 한 줄(부재중·번호 오류 포함) — 줄 수가 두 요약의 TM 건수 합계와 같다.
-   담당자별 받기(owner)면 그 사람이 건 것만. 기준일은 적용하지 않는다(기간을 견주는 시트라 늘 전체). 맨 뒤에 덧붙여 위 시트 순서는 그대로 */
+   담당자별 받기(owner)면 그 사람이 건 것만. 기준일은 적용하지 않고 고른 기간(period, 기본 전체)만 따른다. 맨 뒤에 덧붙여 위 시트 순서는 그대로 */
 const PERIOD_HEAD = { '관심 상': '긍정(관심 상)', '관심 중·하': '보류(관심 중·하)', '부정': '부정', '미연결': '부재중·번호 오류' };
-function addPeriodSheets(wb, { evKey, owner, title }){
+function addPeriodSheets(wb, { evKey, owner, title, period = '' }){
   const chOf = new Map(CONTACT_ROUNDS.filter(r => r.event_id === evKey).map(r => [r.id, r.channel || '']));
-  const atts = CONTACT_ATTEMPTS.filter(a => chOf.has(a.round_id) && (!owner || callerOf(a) === owner)).map(a => ({ a, ch: chOf.get(a.round_id) }));
+  const atts = evAttsOf(evKey, owner).filter(x => inPeriod(dayOf(x.a), period));
   const opts = { caller: callerOf, bucketOf: (k) => BUCKET[k], buckets: SUM_B };
   const nums = (s) => [s.tm, ...SUM_B.map(b => s[b]), s.dm];
   const NUM_HEAD = [['TM 건수', 9], ...SUM_B.map(b => [PERIOD_HEAD[b], 15]), ['DM 건수', 9]];
@@ -966,7 +982,7 @@ function addPeriodSheets(wb, { evKey, owner, title }){
       if(cell.value instanceof Date) cell.numFmt = 'yyyy-mm-dd';
     });
   };
-  const basis = '담당자 = 건 사람 · 건수 = 기록 수(같은 곳에 두 번 걸면 2건) · 1차·2차 모두 · 기준일과 상관없이 전체 기간';
+  const basis = `${periodLabel(period)} · 담당자 = 건 사람 · 건수 = 기록 수(같은 곳에 두 번 걸면 2건) · 1차·2차 모두`;
 
   const weeks = periodCounts(atts, 'week', opts);
   const total = sumCounts(weeks.map(w => w.sum), SUM_B);
@@ -993,7 +1009,7 @@ function addPeriodSheets(wb, { evKey, owner, title }){
   const CH = [['통화일', 12], ['주차', 16], ['통화 시각', 9], ['통화한 사람', 12], ['줄 담당', 12], ['차수', 22], ['1차·2차', 8], ['기업명', 24], ['담당자', 10], ['연락처', 20], ['이메일', 26], ['대표 전화', 14], ['대표 메일', 24], ['반응', 9], ['메모', 50]];
   const calls = atts.filter(x => isTmAtt(x.a, { channel: x.ch })).map(x => x.a)
     .sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
-  const cs = sheet('통화 전체', `TM 통화 ${calls.length}건 — 부재중·번호 오류까지 한 통화가 한 줄(«기록» 시트는 부재중·번호 오류를 뺀 것)`, CH, 4);
+  const cs = sheet('통화 전체', `${periodLabel(period)} · TM 통화 ${calls.length}건 — 부재중·번호 오류까지 한 통화가 한 줄(«기록» 시트는 부재중·번호 오류를 뺀 것)`, CH, 4);
   const memOf = new Map(ROUND_MEMBERS.filter(m => chOf.has(m.round_id)).map(m => [m.id, m]));   // 남의 줄에 건 통화도 줄 담당·기업이 나오게 명단 전체에서 찾는다
   calls.forEach((a, i) => {
     const m = memOf.get(a.member_id), d = dayOf(a), rep = repOf(a.org_id);
@@ -1054,14 +1070,14 @@ export async function exportContactGrid(opts = {}){
     const stamp = stampNow();
     const owner = opts.owner ?? gF.owner;   // 화면 위 담당자 고르기를 그대로 — 따로 고르는 칸을 두지 않는다
     const asOf = exportDay();
-    const { wb, rows, all } = buildContactWorkbook(ExcelJS, cur.event_id, stamp, { owner, asOf });
+    const { wb, rows, all } = buildContactWorkbook(ExcelJS, cur.event_id, stamp, { owner, asOf, period: gPeriod });
     if(!all.length) return showSaveErrorToast('내보낼 명단이 없어요');
     if(!rows.length) return showSaveErrorToast('TM 기록이 있는 기업이 없어요 — 파일을 만들지 않았어요');
     const buf = await wb.xlsx.writeBuffer();
     const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `${evLabel(cur.event_id)}_TM DM 현황${owner ? '_' + owner : ''}${asOf ? '_기준일' + asOf.replace(/-/g, '') : ''}_${stamp.file}.xlsx`.replace(/[\\/:*?"<>|]/g, '');
+    a.download = `${evLabel(cur.event_id)}_TM DM 현황${owner ? '_' + owner : ''}${asOf ? '_기준일' + asOf.replace(/-/g, '') : ''}${periodFile()}_${stamp.file}.xlsx`.replace(/[\\/:*?"<>|]/g, '');
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
@@ -1101,11 +1117,12 @@ export async function exportStaffGrid(){
       byOrg.get(row.org_id).cells.push(c);
     })));
     addMailSheet(wb, [...byOrg.values()].sort((a, b) => a.row.name.localeCompare(b.row.name, 'ko')).map(x => mailItem(x.row, x.cells)));
+    addPeriodSheets(wb, { evKey: cur.event_id, owner: gF.owner, title, period: gPeriod });   // «엑셀로 내려받기»와 같은 함수·같은 기간
 
     const buf = await wb.xlsx.writeBuffer();
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    a.download = `${evLabel(cur.event_id)}_TM DM 현황_담당자별${gF.owner ? '_' + gF.owner : ''}_${stamp.file}.xlsx`.replace(/[\\/:*?"<>|]/g, '');
+    a.download = `${evLabel(cur.event_id)}_TM DM 현황_담당자별${gF.owner ? '_' + gF.owner : ''}${periodFile()}_${stamp.file}.xlsx`.replace(/[\\/:*?"<>|]/g, '');
     document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     trackAction('export', '컨택 현황표(담당자별)', cur.event_id, `${escapeHtml(evLabel(cur.event_id))} 담당자별 현황표(${no}곳)를 엑셀로 내려받았어요`);
@@ -1115,4 +1132,4 @@ export async function exportStaffGrid(){
   }
 }
 
-Object.assign(window, { renderGrid, setMemberInterest, setGridTab, gridBack, setGridStaff, setGridB, clearGridPick, setGridFil, setGridPart, setGridShape, toggleGridNeg, toggleGridFold, exportContactGrid, exportStaffGrid });
+Object.assign(window, { renderGrid, setMemberInterest, setGridTab, gridBack, setGridStaff, setGridB, clearGridPick, setGridFil, setGridPart, setGridShape, toggleGridNeg, toggleGridFold, setGridPeriod, exportContactGrid, exportStaffGrid });

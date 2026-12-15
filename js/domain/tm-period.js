@@ -47,3 +47,22 @@ export function periodCounts(atts, unit, opts){
 }
 export const sumCounts = (list, buckets = []) =>
   Object.fromEntries(['tm', 'dm', ...buckets].map(k => [k, list.reduce((n, s) => n + (s[k] || 0), 0)]));
+
+/* ── 받을 기간 고르기 (12-15 오너 «주차·일자를 골라서 받을 수 있게») ──
+   값: '' 전체 기간 · 'w:<그 주 월요일>' 한 주 · 'd:<YYYY-MM-DD>' 하루. 현황표 엑셀 두 받기 단추가 같은 값을 쓴다 */
+export function inPeriod(day, sel = ''){
+  const [k, v] = String(sel || '').split(':');
+  if(!v) return true;
+  return k === 'w' ? weekOf(day).mon === v : day === v;
+}
+export function periodLabel(sel = ''){
+  const [k, v] = String(sel || '').split(':');
+  if(!v) return '전체 기간';
+  return k === 'w' ? `${weekOf(v).label} (${weekOf(v).range})` : `${v} (${weekdayOf(v)})`;
+}
+/* 기록에 있는 주·날짜만, 최근 것부터 — [{ value, label }] */
+export function periodChoices(atts){
+  const days = [...new Set(atts.map(x => dayOf(x.a || x)).filter(Boolean))].sort().reverse();
+  const weeks = [...new Set(days.map(d => weekOf(d).mon))];
+  return { weeks: weeks.map(m => ({ value: `w:${m}`, label: periodLabel(`w:${m}`) })), days: days.map(d => ({ value: `d:${d}`, label: periodLabel(`d:${d}`) })) };
+}
