@@ -412,7 +412,6 @@ tr.row-sel{background:var(--ad)}
 .ct-ai-in{border-color:var(--a) !important;background:var(--ad)}
 @media(max-width:480px){.ct-ai-row{grid-template-columns:auto minmax(0,1fr)}.ct-ai-row>.ct-ai-v{grid-column:2}}
 /* 현황표 담당자 비교 «💬 상담 중» 칸 */
-.gs-deal{display:inline-block;padding:1px 7px;border-radius:var(--rd-pill);background:var(--pb);color:var(--pu);font-weight:700}
 /* 전시 진행관리 진행 탭 위 «💬 컨택 상담에서(읽기만)»(exh-dr-progress.js dealReadBox) — 컨택 명단 줄을 읽기만, 복사·부스 칸 채우기 없음 */
 .exh-deal{border:1.5px dashed var(--pu);border-radius:var(--r);background:var(--pb);padding:8px 12px;margin-bottom:12px;display:flex;flex-direction:column;gap:6px;font-size:var(--fs-12);color:var(--i2)}
 .exh-deal-h{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;font-weight:700;color:var(--i1)}
@@ -1173,91 +1172,101 @@ tr.row-sel{background:var(--ad)}
   .rm-right{display:block}
 }
 
-/* 현황표 › 담당자별 — «담당자 비교 요약»·«구분 요약» 표. 열 묶음 색은 tokens.css --sc-* (엑셀 «요약» 시트와 같은 값) */
-.gs-t th{color:var(--i1);font-weight:700}
-.gs-t td{color:var(--i1)}
-.gs-t th.g-sp{background:var(--i8)}
-.gs-t th.g-name{background:var(--sc-name-head)}
-.gs-t tr.k-own td.g-name{background:var(--sc-name-own)}
-.gs-t th.g-week{background:var(--sc-week-head)}
-.gs-t tr.k-own td.g-week{background:var(--sc-week-own)}
-.gs-t tr.k-part td.g-week{background:var(--sc-week-part)}
-.gs-t th.g-dtm{background:var(--sc-dtm-head)}
-.gs-t tr.k-own td.g-dtm{background:var(--sc-dtm-own)}
-.gs-t tr.k-part td.g-dtm{background:var(--sc-dtm-part)}
-.gs-t th.g-ddm{background:var(--sc-ddm-head)}
-.gs-t tr.k-own td.g-ddm{background:var(--sc-ddm-own)}
-.gs-t tr.k-part td.g-ddm{background:var(--sc-ddm-part)}
-.gs-t th.g-tot{background:var(--sc-tot-head)}
-.gs-t tr.k-own td.g-tot{background:var(--sc-tot-own)}
-.gs-t tr.k-part td.g-tot{background:var(--sc-tot-part)}
-.gs-t th.g-prog{background:var(--sc-prog-head)}
-.gs-t tr.k-own td.g-prog{background:var(--sc-prog-own)}
-.gs-t tr.k-part td.g-prog{background:var(--sc-prog-part)}
-/* 총계·진행은 엑셀처럼 굵게, 담당자 줄도 굵게 */
-.gs-t td.g-tot,.gs-t td.g-prog,.gs-t tr.k-own td{font-weight:700}
-.gs-t tr.k-own td.g-name{font-weight:400}
-.gs-t td.g-sp{background:var(--i9)}
-.gs-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-bottom:6px;font-size:var(--fs-12_5)}
-.gs-sub{font-size:var(--fs-10_5);color:var(--i4);font-weight:400}
-.gs-prev{color:var(--i3);font-size:var(--fs-10);font-weight:500}   /* 비교 요약 «1차 n곳» — 진행률에 안 드는 참고 숫자(12-14) */
-.gs-btns{margin-left:auto;display:inline-flex;gap:4px}
-.gs-own{cursor:pointer}
-.gs-own.sel td.g-name{outline:2px solid var(--a);outline-offset:-2px}
-.gs-car{display:inline-block;width:14px;color:var(--i3)}
-.gs-bar{display:inline-block;width:46px;height:6px;border-radius:var(--rd-pill);background:var(--W);border:1px solid var(--i6);vertical-align:middle;margin-right:5px;overflow:hidden}
-.gs-bar i{display:block;height:100%;background:var(--am)}
-.gs-spn{display:inline-block;padding:1px 7px;border-radius:var(--rd-pill);background:var(--rb);color:var(--re);font-weight:700}
-/* 특이사항 펼침 — 기업 · 마지막 반응 · 메모 한 줄 */
-.gs-spr>td{padding:0;background:var(--i9);border-bottom:1px solid var(--i7)}
-.gs-splist{padding:4px 12px 6px 28px;display:flex;flex-direction:column}
-.gs-spi{display:grid;grid-template-columns:minmax(120px,170px) minmax(100px,170px) 84px 1fr;gap:10px;align-items:baseline;padding:4px 0;border-bottom:1px dashed var(--i7);font-size:var(--fs-11_5);cursor:pointer}
-.gs-spi:last-child{border-bottom:0}
-.gs-spi:hover{background:var(--ad)}
-.gs-spi.gs-none{display:block;color:var(--i4);cursor:default}
-.gs-spi.gs-none:hover{background:none}
-.gs-spp{color:var(--i3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.gs-spc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.gs-spl{color:var(--a);font-weight:600;white-space:nowrap}
-.gs-spm{color:var(--i3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+/* ── 컨택 › 현황표 — 탭 넷(12-15, contact-grid.js 화면). 묶음 색은 tokens.css --sc-* (엑셀 «요약» 시트와 같은 값) ── */
+.cg-bar{flex-wrap:wrap}
+.cg-ev{font-size:var(--fs-13)}
+.cg-own{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-12);color:var(--i3)}
+.cg-own select,.cg-fil select{font-size:var(--fs-12);border:1px solid var(--i6);border-radius:var(--rs);padding:4px 6px;background:var(--W)}
+.cg-own select.on{border-color:var(--a);color:var(--a);font-weight:700}
+.cg-xl{margin-left:auto}
+.cg-tabs{gap:4px;padding-top:0;padding-bottom:0}
+.cg-tab{border:0;background:none;padding:9px 14px;font-size:var(--fs-12_5);font-weight:600;color:var(--i3);cursor:pointer;border-bottom:2px solid transparent}
+.cg-tab.on{color:var(--a);border-bottom-color:var(--a)}
+.cg-body{flex:1;min-height:0;overflow:auto;background:var(--W)}
+.cg-hd{display:flex;align-items:center;gap:8px;padding:var(--gap-sec) var(--pad-x)}
+.cg-hb{margin-left:auto;display:inline-flex;gap:4px;flex:none}
+.cg-note{font-size:var(--fs-11);color:var(--i3);margin:0}
+.cg-num,.cg-list{width:100%;border-collapse:separate;border-spacing:0}
+.cg-num thead,.cg-list thead{position:sticky;top:0;z-index:2}
+.cg-num th{font-size:var(--fs-11);font-weight:600;color:var(--i1);padding:6px 4px;text-align:center;white-space:nowrap;background:var(--i8);border-bottom:1px solid var(--i6);letter-spacing:0}
+.cg-num th small{display:block;font-weight:400;color:var(--i3);font-size:var(--fs-10)}
+.cg-num td{padding:4px 2px;text-align:center;font-size:var(--fs-12);white-space:nowrap;border-bottom:1px solid var(--i7)}
+.cg-num .cg-l{text-align:left;padding-left:var(--pad-x);padding-right:8px;cursor:pointer}
+.cg-num .cg-l small{color:var(--i3)}
+.cg-num td.cg-nc,.cg-num .cg-p .cg-l,.cg-num .cg-t .cg-l{cursor:default}
+.cg-l i{font-style:normal;display:inline-block;width:14px;color:var(--i3)}
+.cg-p .cg-l{padding-left:calc(var(--pad-x) + 14px) !important;color:var(--i3);font-size:var(--fs-11_5) !important}
+.cg-num th.c-r{background:var(--sc-tot-own)}.cg-num td.c-r{background:var(--sc-tot-part)}
+.cg-num th.c-p{background:var(--sc-prog-own)}.cg-num td.c-p{background:var(--sc-prog-part)}
+.cg-num th.c-w{background:var(--sc-week-own)}.cg-num td.c-w{background:var(--sc-week-part)}
+.cg-num th.c-d{background:var(--sc-dtm-own)}.cg-num td.c-d{background:var(--sc-dtm-part)}
+.cg-num th.c-e{background:var(--sc-ddm-own)}.cg-num td.c-e{background:var(--sc-ddm-part)}
+.cg-num .cg-t td{border-bottom:1px solid var(--i5)}
+.cg-num .cg-t .cg-l{background:var(--i7)}
+.cg-n{border:0;background:none;font:inherit;font-weight:600;color:var(--ak);cursor:pointer;min-width:30px;padding:4px 6px;border-radius:var(--rd-6)}
+.cg-n:hover{background:var(--W);text-decoration:underline}
+.cg-n.on{background:var(--a);color:var(--on)}
+.cg-n.sp{color:var(--re)}.cg-n.pv{font-weight:500;color:var(--i3)}.cg-n.sp.on,.cg-n.pv.on{color:var(--on)}
+.cg-t .cg-n,.cg-o .cg-n{font-weight:700}
+.cg-n small{font-weight:400;font-size:var(--fs-10_5);color:var(--i3);margin-left:4px}.cg-n.on small{color:var(--on)}
+.cg-bar1{display:inline-block;width:34px;height:6px;border-radius:var(--rd-pill);background:var(--W);border:1px solid var(--i6);vertical-align:middle;margin-right:5px;overflow:hidden}
+.cg-bar1 i{display:block;height:100%;background:var(--am)}
+.cg-0{color:var(--i5)}
+.cg-empty{text-align:center;color:var(--i4);padding:30px !important}
+/* 기업 목록 */
+.cg-lt{padding:var(--gap-sec) var(--pad-x);display:flex;flex-direction:column;gap:8px;position:sticky;left:0}
+.cg-ttl,.cg-fil{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cg-ttl{font-size:var(--fs-14)}
+.cg-cnt{color:var(--a);font-weight:700}
+.cg-q{font-size:var(--fs-11_5);color:var(--i3)}
+.cg-fil .cg-shape{margin-left:auto}
+.cg-list th{font-size:var(--fs-11);font-weight:600;color:var(--i3);text-align:left;padding:6px 6px;letter-spacing:0;background:var(--i8);border-bottom:1px solid var(--i6);white-space:nowrap}
+.cg-list td{padding:6px 6px;white-space:normal;max-width:none;font-size:var(--fs-11_5);border-bottom:1px solid var(--i7);vertical-align:top}
+.cg-list small{font-size:var(--fs-10_5);color:var(--i4)}
+.cg-list .l-no{color:var(--i4)}
+.cg-list .l-co{min-width:150px;cursor:pointer}.cg-list .l-ow{min-width:56px;max-width:110px}.cg-list .l-co small{display:block}
+.cg-list .l-pn,.cg-list .l-tel,.cg-list .l-re,.cg-list .l-d{white-space:nowrap}
+.cg-list .l-pt{color:var(--i3);white-space:nowrap}
+.cg-list .l-tel,.cg-list .l-em{color:var(--i3)}.cg-list .l-tel,.cg-list .l-em{font-size:var(--fs-10_5)}
+.cg-list .l-re .pill{margin-right:3px}
+.cg-list .l-goal{color:var(--g)}
+.cg-list .l-nt{color:var(--i2);min-width:180px}
+.cg-list .cg-deal{background:var(--pb);color:var(--pu)}
+.cg-neg td{background:var(--i8);color:var(--i3);font-weight:600;cursor:pointer}
+/* 휴대폰 — 표를 카드로. 옆으로 밀지 않고 모든 숫자가 보이게 네 칸씩 놓는다 */
 @media(max-width:768px){
-  .gs-spi{grid-template-columns:1fr auto;gap:2px 8px}
-  .gs-spp{grid-column:1 / -1}
-  .gs-spm{grid-column:1 / -1;white-space:normal}
+  .cg-xl{margin-left:0}
+  .cg-tab{flex:1;padding:11px 4px}
+  .cg-hd{flex-wrap:wrap}.cg-hb{margin-left:0}
+  .cg-num,.cg-num tbody,.cg-list,.cg-list tbody{display:block}
+  .cg-num thead,.cg-list thead{display:none}
+  .cg-num tr{display:grid;grid-template-columns:repeat(4,1fr);margin:0 var(--pad-x) 10px;border:1px solid var(--i6);border-radius:var(--r);overflow:hidden}
+  .cg-num td{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:5px 1px;min-width:0}
+  .cg-num td[data-l]::before{content:attr(data-l);font-size:var(--fs-10);color:var(--i3);font-weight:400}
+  .cg-num td.cg-l{grid-column:1 / -1;flex-direction:row;justify-content:flex-start;gap:4px;padding:8px 12px !important;background:var(--i8);font-size:var(--fs-13) !important}
+  .cg-num tr.cg-p{margin-left:calc(var(--pad-x) + 12px)}
+  .cg-num td.cg-empty{grid-column:1 / -1}
+  .cg-n{min-height:30px;min-width:44px}
+  .cg-bar1{display:none}.cg-n.pg small{display:block;margin:0}
+  .cg-fil .seg{flex-wrap:wrap !important;max-width:100%;overflow:visible}.cg-fil .seg-b{flex:0 0 auto}.cg-fil .cg-shape{margin-left:0}
+  .cg-list tr{display:grid;grid-template-columns:1fr auto;gap:3px 10px;padding:10px var(--pad-x);border-bottom:1px solid var(--i7)}
+  .cg-list td{display:block;padding:0 !important;min-width:0 !important;border:0;font-size:var(--fs-12)}
+  .cg-list td:empty,.cg-list .l-no,.cg-list .l-em{display:none !important}
+  .cg-list .l-co{font-size:var(--fs-14);grid-column:1}
+  .cg-list .l-ow{text-align:right;color:var(--i3)}
+  .cg-list .l-pt,.cg-list .l-nt{grid-column:1 / -1}
+  .cg-list.cg-base .l-re{text-align:right}
+  .cg-list.cg-base .l-d{grid-column:1 / -1;color:var(--i3)}
+  .cg-list.cg-base .l-d::before{content:attr(data-l) " ";color:var(--i4);font-size:var(--fs-10_5)}
+  .cg-list.cg-rounds td:nth-child(n+6),.cg-list.cg-cols td:nth-child(n+5){grid-column:1 / -1}
+  .cg-list.cg-rounds td{text-align:left !important}
+  .cg-list.cg-rounds td:nth-child(n+6)::before,.cg-list.cg-cols td[data-l]::before{color:var(--i4);font-size:var(--fs-10_5);margin-right:6px}
+  .cg-list.cg-cols td[data-l]::before{content:attr(data-l)}
+  .cg-list.cg-rounds td:nth-child(6)::before{content:"관심도"}.cg-list.cg-rounds td:nth-child(7)::before{content:"최근 반응"}
+  .cg-list.cg-rounds td:nth-child(8)::before{content:"횟수"}.cg-list.cg-rounds td:nth-child(9)::before{content:"최근 연락"}
+  .cg-list.cg-rounds td:nth-child(10)::before{content:"1회차"}.cg-list.cg-rounds td:nth-child(12)::before{content:"2회차"}.cg-list.cg-rounds td:nth-child(14)::before{content:"3회차"}
+  .cg-list tr.cg-neg{display:block;padding:0}.cg-list tr.cg-neg td{padding:10px var(--pad-x)}
 }
-/* «담당자 비교 요약» 높이 조절(12-07) — 칸은 flex에 눌리지 않고(높이는 contact-grid.js fitCmpBox가 정함), 아래 손잡이를 끌어 바꾼다 */
-.gs-cmpbox{flex:none;overflow:auto}
-.gs-rsz{flex:none;position:relative;height:10px;margin:0 var(--pad-x);cursor:row-resize;touch-action:none;border-bottom:1px solid var(--i6)}
-.gs-rsz::after{content:"";position:absolute;left:50%;top:3px;width:40px;height:4px;margin-left:-20px;border-radius:var(--rd-pill);background:var(--i5)}
-.gs-rsz:hover,.gs-rsz.dragging{border-bottom-color:var(--a)}
-.gs-rsz:hover::after,.gs-rsz.dragging::after{background:var(--a)}
-@media(max-width:768px){.gs-rsz{height:18px}.gs-rsz::after{top:7px}}
-/* 휴대폰 담당자별(12-06) — #v-grid는 높이가 정해진 세로 flex 상자(.view, overflow:hidden)인데 두 요약 표 단락(.sec)이
-   overflow-x:auto라 «스크롤 상자»가 되어 flex에 눌렸다(390px: 비교 표 320→151px·구분 표 832→14px·명단 .tw 0px).
-   눌린 단락마다 세로 스크롤이 생기고 thead th의 sticky가 그 안 맨 위에 붙어 특이사항 명단을 덮었다.
-   또 비교 표 min-width 760px 안에 특이사항이 들어 있어 줄이 764px까지 잘리고, 가로 스크롤 상자가 3개(비교·구분·명단)였다.
-   → 휴대폰에서는 #v-grid 하나만 세로로 내리고 단락은 눌리지 않게 둔다. 비교 표는 화면 폭에 맞추고(막대 숨김·칸 좁힘),
-     가로 스크롤은 열이 많은 «구분 (담당 › 파트)» 표 하나만. 명단 카드도 화면 폭으로. 데스크톱은 그대로 */
-@media(max-width:768px){
-  #v-grid.g-staff{overflow-y:auto;overflow-x:hidden}
-  #v-grid.g-staff>*{flex:none}
-  #v-grid.g-staff>.tw{overflow:visible}
-  #v-grid.g-staff>.tw>table{min-width:0 !important}
-  #v-grid.g-staff .gs-t thead th{position:static}
-  #v-grid.g-staff .gs-cmp{min-width:0 !important}
-  #v-grid.g-staff .gs-cmp th,#v-grid.g-staff .gs-cmp td{padding:4px 2px !important;font-size:var(--fs-10_5) !important}
-  #v-grid.g-staff .gs-cmp th,#v-grid.g-staff .gs-cmp td.g-name{white-space:normal !important;word-break:keep-all}
-  #v-grid.g-staff .gs-cmp .gs-bar{display:none}
-  #v-grid.g-staff .gs-cmp td.g-prog .gs-sub{display:block;font-size:var(--fs-9_5)}
-  #v-grid.g-staff .gs-cmp .gs-car{display:inline;margin-right:2px}
-  #v-grid.g-staff .gs-cmp .gs-spn{padding:1px 3px}
-  #v-grid.g-staff .gs-splist{padding:4px 8px 6px 10px}
-}
-/* 현황표 진행률 TM·DM 따로(12-06) — 파트별·행사 전체 보기 위 «행사 전체 TM 진행률 · DM 진행률» 한 줄(contact-grid.js progLine).
-   막대·작은 글씨는 담당자별 표와 같은 .gs-bar·.gs-sub를 쓴다 */
-.gp-sum{display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;font-size:var(--fs-12)}
-.gp-it{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-.gp-it .gs-bar{margin-right:0}
 
 /* ── 필터 접기(레이아웃 2단계, 12-06 · js/shared/filter-fold.js) ──
    화면마다 필터가 네 줄(DB 254px·휴대폰 388px)·칩 네 줄(행사 참가자)·진행 칩 한 줄(연사·전시)·사이드와 본문 두 벌(활동 로그)로
