@@ -5,6 +5,7 @@
     window에 거는 것은 맨 아래, 이 파일을 읽는 것은 app.js.)
 ═══════════════════════════════════════════════════════════════ */
 
+import { BOOK_ONLY_LABEL } from '../../domain/exh-scope.js';
 import { unent } from '../../modules/audit-describe.js';
 import { exhMailSteps } from '../../modules/exh-mail.js';
 import { isStale, isUnread, mailCardHtml } from '../../shared/mail/mail-mark.js';
@@ -562,7 +563,7 @@ function renderChecklistCards(list, all){
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
           <span class="pill p-gray">${escapeHtml(x.apply_order || '-')}</span>
           <span style="font-size:var(--fs-14);font-weight:700${off ? ';text-decoration:line-through' : ''}">${escapeHtml(exhNames(x).ko)}</span>${
-            isBookOnly(x) ? '<span class="pill p-teal">프로그램북만</span>' : ''}${
+            isBookOnly(x) ? `<span class="pill p-teal">${BOOK_ONLY_LABEL}</span>` : ''}${
             exhNames(x).en ? `<span style="font-size:var(--fs-11);color:var(--i4);font-weight:400">${escapeHtml(exhNames(x).en)}</span>` : ''}
           ${off ? '<span class="pill p-gray">참가 취소</span>' : ''}
           ${backBadge(x)}
@@ -729,7 +730,7 @@ function renderChecklistTable(list, all){
       name: () => `<td class="exh-c-name"><div class="exh-nm">
               <span class="exh-nm-ko"${off ? ' style="text-decoration:line-through"' : ''} title="${escAttr(exhNames(x).ko)}">${escapeHtml(exhNames(x).ko)}</span>
               ${off ? '<span class="pill p-gray">참가 취소</span>' : ''}
-              ${isBookOnly(x) ? `<span class="pill p-teal" title="${escapeHtml(bookOnlyTip(x))}">프로그램북만</span>` : ''}
+              ${isBookOnly(x) ? `<span class="pill p-teal" title="${escapeHtml(bookOnlyTip(x))}">${BOOK_ONLY_LABEL}</span>` : ''}
               ${backBadge(x)}
               ${x.grade && x.grade !== 'Exhibitor' ? `<span class="pill ${gradeCls(x.grade)}">${escapeHtml(x.grade)}</span>` : ''}
             </div>

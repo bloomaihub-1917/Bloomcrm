@@ -7,6 +7,7 @@
    기록 자체는 고치지 않는다. 되돌리기용으로 남겨 둔 이전 값·새 값(extra.before/after)이
    이미 있으니 그릴 때 풀어서 보여준다 — 그래서 지난 기록 2,900여 건도 같이 읽기 쉬워진다.
 ══════════════════════════════════════════════════════════════ */
+import { BOOK_ONLY_LABEL } from '../domain/exh-scope.js';
 import { EVENT_LIST, auditLog, EXHIBITORS, SPEAKERS, CONF_SESSIONS } from '../state.js';
 
 /* 칸 이름 → 사람이 부르는 이름. 모르는 칸은 칸 이름 그대로 둔다 */
@@ -102,6 +103,7 @@ const V = {
   booth_design_result: { ok: '적합', ng: '보완 필요' },
   cls: { '': '기본색' },
   graphic_type: { print: '출력', design: '제작', '': '없음' },
+  scope: { book: BOOK_ONLY_LABEL, '': '전체 진행' },
 };
 /* yes/no처럼 여러 칸이 같이 쓰는 값 */
 const COLOR = { blue: '파랑', amber: '주황', green: '초록', red: '빨강', gray: '회색', purple: '보라',

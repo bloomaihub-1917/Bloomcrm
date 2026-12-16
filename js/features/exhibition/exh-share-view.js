@@ -20,6 +20,7 @@
 
 import { CONTACT_ROUNDS, ROUND_MEMBERS, exhEvent, invoicesFor, taxInvoicesFor, openAppFor, openInquiriesFor, logsFor, liveItemsFor, appsFor } from '../../state.js';
 import { escAttr, escapeHtml, isMobile } from '../../utils.js';
+import { BOOK_ONLY_LABEL } from '../../domain/exh-scope.js';
 import { repLabel } from '../../domain/sales-reps.js';
 import { isPending, isInbound } from '../../shared/mail/mail-mark.js';
 import { CANCELLED, boothQtyInfo, fmtMoney, invoiceGap, liveInvoices, money, needsReissue, settleState, taxNeed } from './exh-calc.js';
@@ -379,7 +380,7 @@ function nameCell(x){
   const sp = x.grade && x.grade !== 'Exhibitor';
   return `<td class="xs-nm"><div class="xs-nm-h"><span class="xs-nm-ko${off ? ' off' : ''}" title="${escAttr(nm.ko)}">${escapeHtml(nm.ko)}</span>${
     off ? '<span class="xs-pill xs-pill-cx">취소</span>' : ''}${sp ? `<span class="xs-pill">${escapeHtml(x.grade)}</span>` : ''}${
-    isBookOnly(x) ? '<span class="xs-pill">프로그램북만</span>' : ''}</div>${
+    isBookOnly(x) ? `<span class="xs-pill">${BOOK_ONLY_LABEL}</span>` : ''}</div>${
     nm.en ? `<div class="xs-sub xs-ell">${escapeHtml(nm.en)}</div>` : ''}${followLine(x, true)}</td>`;
 }
 
@@ -429,7 +430,8 @@ function cardsHtml(g){
     const lbl = { app_received_at: '신청서', 'calc:invoice': '인보이스', 'calc:tax': '계산서', 'calc:payment': '입금' };
     return `<div class="xs-card${off ? ' xs-off' : ''}" onclick="openExhDr('${escAttr(x.id)}')">
       <div class="xs-card-h">${followMark(x)}<span class="xs-nm-ko${off ? ' off' : ''}">${escapeHtml(nm.ko)}</span>${
-        off ? '<span class="xs-pill xs-pill-cx">취소</span>' : ''}${x.grade && x.grade !== 'Exhibitor' ? `<span class="xs-pill">${escapeHtml(x.grade)}</span>` : ''}
+        off ? '<span class="xs-pill xs-pill-cx">취소</span>' : ''}${x.grade && x.grade !== 'Exhibitor' ? `<span class="xs-pill">${escapeHtml(x.grade)}</span>` : ''}${
+        isBookOnly(x) ? `<span class="xs-pill">${BOOK_ONLY_LABEL}</span>` : ''}
         <span class="xs-card-rep">${rep ? escapeHtml(rep) : '담당 —'}</span></div>
       <div class="xs-sub xs-ell">${meta}</div>${followLine(x)}
       <div class="xs-card-st">${SHARE_STEPS.map(k => `<div class="xs-card-s"${k === 'app_received_at' ? ` onclick="event.stopPropagation();openExhDr('${escAttr(x.id)}','apply')"` : ''}>

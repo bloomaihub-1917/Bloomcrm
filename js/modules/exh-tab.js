@@ -16,7 +16,7 @@ import { unent } from './audit-describe.js';
 import { ffButtonHtml, ffChipsHtml, ffPanelHtml, ffGroup } from '../shared/filter-fold.js';
 import { fitOverflow } from '../shared/overflow-more.js';
 import { seoulDay } from '../domain/today-tm.js';
-import { isBookOnly, withoutBookOnly } from '../domain/exh-scope.js';   // «프로그램북만 숨기기» 필터   // 오늘 = 서울 날짜 YYYY-MM-DD
+import { BOOK_ONLY_LABEL, isBookOnly, withoutBookOnly } from '../domain/exh-scope.js';   // 협력사(부스 없이 프로그램북에만) 이름·판별·숨기기 필터   // 오늘 = 서울 날짜 YYYY-MM-DD
 import {
   EXHIBITORS, EXH_ITEMS, EXH_INVOICES, EXH_TAX, EXH_PAYMENTS, EXH_LOGS, EXH_CFG,
   exhEvent, setExhEvent,
@@ -699,11 +699,11 @@ function addedToday(x, day = seoulDay()){
 }
 function exhFilterChipsHtml(withSteps, shown, bookOnlyBar = false){
   const list = activeExhibitors(exhEvent);
-  /* «프로그램북만 숨기기»(12-15 오너) — 다른 필터와 함께 걸리는 켜고 끄는 단추. 기업리스트·부스·요약이 같은 값(exhUi.hideBook)을 본다 */
+  /* «협력사 숨기기»(12-15 오너, 이름은 12-16) — 다른 필터와 함께 걸리는 켜고 끄는 단추. 기업리스트·부스·요약이 같은 값(exhUi.hideBook)을 본다 */
   const bookN = list.filter(isBookOnly).length;
   const bookBtn = (bookN || exhUi.hideBook) ? `<button class="btn bs${exhUi.hideBook ? ' bp' : ''}" style="font-size:var(--fs-11);padding:3px 10px;gap:5px"
-      title="모기업 부스에 이름만 올린 «프로그램북만» 기업을 목록에서 숨깁니다(금액·요약 숫자는 그대로)" onclick="toggleHideBook()">프로그램북만 숨기기<span style="${exhUi.hideBook ? '' : 'color:var(--i4);'}font-weight:700">${bookN}</span></button>` : '';
-  const bookChip = exhUi.hideBook && { label: `프로그램북만 ${bookN}곳 숨김`, clear: () => toggleHideBook() };
+      title="프로그램북에만 실리는 ${BOOK_ONLY_LABEL}를 목록에서 숨깁니다(금액·요약 숫자는 그대로)" onclick="toggleHideBook()">${BOOK_ONLY_LABEL} 숨기기<span style="${exhUi.hideBook ? '' : 'color:var(--i4);'}font-weight:700">${bookN}</span></button>` : '';
+  const bookChip = exhUi.hideBook && { label: `${BOOK_ONLY_LABEL} ${bookN}곳 숨김`, clear: () => toggleHideBook() };
   if(bookOnlyBar) return bookN || exhUi.hideBook
     ? `<div class="sec sec-bar ff-bar" id="exh-ff">${ffButtonHtml('exh', bookChip ? 1 : 0)}${ffChipsHtml('exh', [bookChip])}
     <span class="exh-ff-sub">요약 숫자·금액은 늘 전체 기준 — 숨김은 기업리스트·부스 목록에 걸립니다</span>
@@ -968,7 +968,7 @@ export function renderExh(){
   const isList = searchOverride || exhUi.exhView === 'list';
   const chips = (searchOverride || !['dash', 'watch'].includes(exhUi.exhView))
     ? exhFilterChipsHtml(isList, list)
-    : exhUi.exhView === 'dash' ? exhFilterChipsHtml(false, list, true) : '';   // 요약에는 «프로그램북만 숨기기»만
+    : exhUi.exhView === 'dash' ? exhFilterChipsHtml(false, list, true) : '';   // 요약에는 «협력사 숨기기»만
   /* 기업리스트(필터 정리, 12-06 오너 의견): 보기 줄 → «먼저 챙길 것»(급한 순서, 누르면 그 기업만) → 필터 줄
      (필터 ▾ · 고른 칩 · 몇 곳 보는 중 · 열/엑셀/메일 단추 한 줄 — 기업DB 화면과 같은 모양) → 명단 */
   el.innerHTML = seg + (isList ? banner + exhTodoHtml() + chips : chips + banner)
@@ -1240,14 +1240,14 @@ export function groupByHost(rows){
   return top.flatMap(x => [x, ...(kids.get(x.company_key) || [])]);
 }
 
-/* 누구의 부스에 얹혔는지까지 알려 준다 — "프로그램북만"이라는 말만으로는
+/* 누구의 부스에 얹혔는지까지 알려 준다 — "협력사"라는 말만으로는
    왜 이 회사가 부스도 없이 목록에 있는지 설명이 안 된다. */
 export function bookOnlyTip(x){
   const host = String(x.host_key || '').trim()
     ? exhibitorsForEvent(x.event_id).find(o => o.company_key === x.host_key) : null;
   return host
-    ? `프로그램북에만 오르는 참가예요 — ${exhNames(host).ko}의 부스를 함께 씁니다. 부스 수와 체크리스트에서는 빠집니다.`
-    : '프로그램북에만 오르는 참가예요 — 부스 수와 체크리스트에서 빠집니다.';
+    ? `프로그램북에만 실리는 ${BOOK_ONLY_LABEL}예요 — ${exhNames(host).ko}의 부스를 함께 씁니다. 부스 수와 체크리스트에서는 빠집니다.`
+    : `프로그램북에만 실리는 ${BOOK_ONLY_LABEL}예요 — 부스 수와 체크리스트에서 빠집니다.`;
 }
 
 function exhSummary(all){
@@ -1315,7 +1315,7 @@ export function renderExhSummary(all){
       ${block('부스', `${n(s.booth.total)}<span style="font-size:var(--fs-11);color:var(--i4)"> 부스</span>
         ${sub(`국내 ${s.booth.home} · 해외 ${s.booth.away}${s.booth.unknown ? ` · 미확인 ${s.booth.unknown}` : ''}`)}
         ${s.shared ? sub(`<span title="한 부스를 나눠 쓰는 기업이에요 — 기업 수에는 있고 부스 수에는 없습니다">공동 부스 ${s.shared}곳 제외</span>`) : ''}
-        ${s.bookOnly ? sub(`<span title="프로그램북에만 오르는 참가예요 — 부스도 체크리스트도 세지 않습니다">프로그램북만 ${s.bookOnly}곳 제외</span>`) : ''}`)}
+        ${s.bookOnly ? sub(`<span title="프로그램북에만 실리는 ${BOOK_ONLY_LABEL}예요 — 부스도 체크리스트도 세지 않습니다">${BOOK_ONLY_LABEL} ${s.bookOnly}곳 제외</span>`) : ''}`)}
 
       ${useFloor ? block('층', `<div style="display:flex;flex-wrap:wrap;gap:3px">${cnt(s.floor, 'p-gray')}</div>
         ${sub(noBoothSub)}`) : ''}

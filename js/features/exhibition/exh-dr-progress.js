@@ -17,6 +17,7 @@ import { builderBlock, dateRow, deleteExhApp, flagRow, grades, localId, saveExhA
 import { boothDesignBlock, catalogDatalist, catalogPickMissing, itemListId, pickCatalogItem } from './exh-dr-booth.js';
 import { DEAL, DEAL_FIELDS, dealMembersFor, isDeal, roundById } from '../../domain/rounds.js';
 import { repLabel } from '../../domain/sales-reps.js';
+import { BOOK_ONLY_LABEL } from '../../domain/exh-scope.js';
 
 /* ══════════════════════════════════════════
    1) 진행 — 매뉴얼 / 신청서 / 부스 / 도록 / 현장
@@ -543,10 +544,10 @@ function scopeBlock(x){
       <select class="fi" style="font-size:var(--fs-12)"
         onchange="setExhField('${escAttr(x.id)}','scope',this.value,'참가 범위')">
         <option value=""${book ? '' : ' selected'}>전체 진행 — 매뉴얼부터 현장까지</option>
-        <option value="book"${book ? ' selected' : ''}>프로그램북만 — 받을 것이 도록뿐</option>
+        <option value="book"${book ? ' selected' : ''}>${BOOK_ONLY_LABEL} — 받을 것이 도록뿐</option>
       </select>
       <div style="font-size:var(--fs-10_5);color:var(--i5);margin-top:3px">
-        «프로그램북만»으로 두면 도록 외 단계는 <b>해당 없음</b>이 되고 부스 수에서도 빠집니다.
+        «${BOOK_ONLY_LABEL}»로 두면 도록 외 단계는 <b>해당 없음</b>이 되고 부스 수에서도 빠집니다.
         지우는 게 아니라 집계에서 빼는 것이라, 유형을 되돌리면 적어 둔 값이 그대로 살아납니다.</div></div>`);
 }
 
