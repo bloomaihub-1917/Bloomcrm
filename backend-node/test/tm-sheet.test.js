@@ -550,3 +550,76 @@ test('열쇠 고침 — 보호가 없어 A~C를 고쳐도 올리기 판정이 �
   assert.deepStrictEqual(p.errors.map(e => [e.row, e.why]), [[2, '지금 명단에 없는 줄'], [3, '기업 id가 명단과 다름'], [4, '기업 id가 명단과 다름'], [5, '다른 차수의 줄'], [6, '지금 명단에 없는 줄']]);
   assert.deepStrictEqual(p.ok.map(x => x.member_id), ['RM-가담당-5'], '고치지 않은 줄만 올라감');
 });
+
+/* «1차 기록 요약»(prevSummaryText, 12-16 오너 — 결과취합과 같은 규칙). 이름·메일·제목은 가짜다 */
+test('1차 기록 요약 — 보냄·반송은 제목 빼고, 건 사람은 메일 대신 이름, 통화 메모는 그대로', async () => {
+  const { prevSummaryText, callerName } = await load();
+  const labelOf = (k) => SCREEN[k] || k;
+  const callerOf = (a) => a.by_name || a.by_email || '(이름 없음)';
+  const atts = [
+    { at: '2026-12-11 09:00', reaction: 'bounce', by_name: '반송 자동 확인', note: '반송 — x@ex.com 주소를 찾을 수 없음 (보낸 메일: [가짜행사] 참가 안내 [첨부] 안내.pdf)' },
+    { at: '2026-12-10 15:00', reaction: 'sent', by_email: 'kim.staff@ex.co.kr', note: '[가짜행사] 참가 안내 [첨부] 안내.pdf' },
+    { at: '2026-12-09 10:30', reaction: 'hold', by_name: '가담당', note: '  담당자 부재 [내부] — 다음 주 다시  ' },
+  ];
+  const s = prevSummaryText(atts, { labelOf, callerOf, nameByEmail: new Map([['kim.staff@ex.co.kr', '김직원']]) });
+  assert.strictEqual(s, ['12/11 반송(반송 자동 확인)', '12/10 보냄(김직원)', '12/09 관심 중(가담당) 담당자 부재 [내부] — 다음 주 다시'].join('\n'));
+  assert.ok(!/참가 안내|첨부|@/.test(s), '메일 제목·첨부·주소가 남지 않는다');
+  assert.ok(!/CRM에 있음|▶|다시 걸 차례/.test(s), '머리말 문구를 붙이지 않는다');
+  assert.strictEqual(callerName('lee@ex.com'), '(이름 없음)');
+  assert.strictEqual(callerName('나담당'), '나담당');
+});
+
+test('1차 기록 요약 — 최근 3건 + «… 외 N건», 기록 없으면 빈칸, 회신 메모는 그대로', async () => {
+  const { prevSummaryText } = await load();
+  const callerOf = (a) => a.by_name;
+  const nameByEmail = new Map([['park@ex.com', '박담당']]);
+  const atts = [1, 2, 3, 4, 5].map(i => ({ at: `2026-12-0${i} 10:00`, reaction: i === 1 ? 'reply' : 'noanswer', by_name: 'park@ex.com', note: i === 1 ? '자료 받음' : '' }));
+  const s = prevSummaryText(atts, { labelOf: (k) => SCREEN[k], callerOf, nameByEmail });
+  assert.strictEqual(s, ['12/01 회신(박담당) 자료 받음', '12/02 부재중(박담당)', '12/03 부재중(박담당)', '… 외 2건'].join('\n'));
+  assert.strictEqual(prevSummaryText([], { callerOf }), '');
+  assert.ok(!/\[[^\]]*\]/.test(s), '[..] 태그를 붙이지 않는다');
+});
+
+test('1차 기록 요약 — 화면(tm-sheet-io.js)은 규칙을 다시 쓰지 않고 prevSummaryText를 부른다', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'js/features/contact/tm-sheet-io.js'), 'utf8');
+  assert.ok(/prevSummaryText\(prev,/.test(src));
+  assert.ok(/nameByEmail:\s*callerNames\(\)/.test(src), 'callerOf가 쓰는 메일 → 이름 표를 그대로 넘긴다');
+  const rounds = fs.readFileSync(path.join(ROOT, 'js/domain/rounds.js'), 'utf8');
+  assert.ok(/CS\.callerOf\(a, callerNames\(\), repLabel\)/.test(rounds), 'callerOf와 같은 표');
+  assert.ok(!/CRM에 있음|▶ 다시 걸 차례/.test(src));
+});
+
+test('1차 기록 요약 — 건 사람이 «(이름 없음)»이면 괄호 한 겹(보냄·반송·통화·부재중), @가 섞인 이름은 자르지 않음', async () => {
+  const { prevSummaryText, callerName } = await load();
+  const callerOf = () => '(이름 없음)';
+  const atts = ['sent', 'bounce', 'hold', 'noanswer'].map((r, i) => ({ at: `2026-12-0${9 - i} 10:00`, reaction: r, note: r === 'hold' ? '메모' : '' }));
+  const s = prevSummaryText(atts, { labelOf: (k) => SCREEN[k], callerOf, max: 4 });
+  assert.strictEqual(s, ['12/09 보냄(이름 없음)', '12/08 반송(이름 없음)', '12/07 관심 중(이름 없음) 메모', '12/06 부재중(이름 없음)'].join('\n'));
+  assert.ok(!s.includes('(('), '괄호가 두 겹이 아니다');
+  assert.strictEqual(callerName('가담당@본사 팀'), '가담당@본사 팀', '메일 주소 꼴이 아니면 그대로');
+  assert.strictEqual(callerName('A@B'), 'A@B', '점 없는 도메인은 메일로 보지 않음');
+  assert.strictEqual(callerName(' lee.k@ex.co.kr '), '(이름 없음)', '표 없이 메일 주소면 이름 없음 — 아이디를 남기지 않는다');
+});
+
+test('1차 기록 요약 — 건 사람이 메일 주소면 정본 메일→이름 표의 이름, 표에 없으면 «(이름 없음)»', async () => {
+  const { prevSummaryText, callerName } = await load();
+  const nameByEmail = new Map([['kim.a@ex.com', '김담당']]);   // contact-stats callerNameIndex 꼴(열쇠 = 소문자 메일)
+  assert.strictEqual(callerName('Kim.A@Ex.com', nameByEmail), '김담당', '대소문자 무시');
+  assert.strictEqual(callerName('nobody@ex.com', nameByEmail), '(이름 없음)', '표에 없는 메일');
+  assert.strictEqual(callerName('이담당', nameByEmail), '이담당', '이름은 그대로');
+  /* callerOf를 안 넘기면 정본 callerOf(contact-stats)가 by_name → by_email(표) 순으로 찾는다 */
+  const atts = [
+    { at: '2026-12-11 09:00', reaction: 'sent', by_name: '', by_email: 'kim.a@ex.com', note: '가짜 제목 [첨부] x.pdf' },
+    { at: '2026-12-10 09:00', reaction: 'bounce', by_name: '', by_email: 'nobody@ex.com', note: '반송 — a@b.c' },
+    { at: '2026-12-09 09:00', reaction: 'hold', by_name: 'kim.a@ex.com', note: '통화 메모 그대로' },
+  ];
+  const s = prevSummaryText(atts, { labelOf: (k) => SCREEN[k], nameByEmail });
+  assert.strictEqual(s, ['12/11 보냄(김담당)', '12/10 반송(이름 없음)', '12/09 관심 중(김담당) 통화 메모 그대로'].join('\n'));
+  assert.ok(!/@/.test(s), '메일 주소·아이디가 남지 않는다');
+  /* 화면처럼 callerOf가 표를 이미 거쳐 못 찾은 메일을 돌려줘도 «(이름 없음)» */
+  const s2 = prevSummaryText([atts[1]], { labelOf: (k) => SCREEN[k], callerOf: (a) => a.by_email });
+  assert.strictEqual(s2, '12/10 반송(이름 없음)');
+  /* by_name 칸에 메일이 적힌 기록 — 화면 callerOf는 by_name을 그대로 돌려주지만, 같은 표를 넘기면 이름이 나온다 */
+  const s3 = prevSummaryText([atts[2]], { labelOf: (k) => SCREEN[k], callerOf: (a) => a.by_name || a.by_email, nameByEmail });
+  assert.strictEqual(s3, '12/09 관심 중(김담당) 통화 메모 그대로');
+});

@@ -14,9 +14,9 @@ import { CONTACT_ATTEMPTS, ROUND_MEMBERS, API_BASE_URL, currentUser } from '../.
 import { REACTIONS, renderRoundNav, interestOf } from '../../modules/contact-tab.js';
 import { personCells } from '../../modules/contact-grid.js';
 import { loadExcelJs } from '../../modules/exh-export.js';
-import { roundById, membersOf, evLabel, coOf, coName, repOf, ownerOf, callerOf, phaseAttempts, attemptsOf, peopleOf, isTm2, isTmAtt } from '../../domain/rounds.js';
+import { roundById, membersOf, evLabel, coOf, coName, repOf, ownerOf, callerOf, callerNames, phaseAttempts, attemptsOf, peopleOf, isTm2, isTmAtt } from '../../domain/rounds.js';
 import { repChoices } from '../../domain/sales-reps.js';
-import { RESULT_KEYS, WRONGNUM_RULE, SOURCE_COL, sourceTag, SHEET_IN, buildTmWorkbook, orderTmRows, DAY_QUOTA, planUpload, memberPatches, maxCallDay, freshPlan } from '../../domain/tm-sheet.js';
+import { RESULT_KEYS, WRONGNUM_RULE, SOURCE_COL, sourceTag, SHEET_IN, buildTmWorkbook, orderTmRows, DAY_QUOTA, planUpload, memberPatches, maxCallDay, freshPlan, prevSummaryText } from '../../domain/tm-sheet.js';
 import { addAttempts, saveRoundMember, deleteAttempt, reloadContactData } from '../../api/exh-save.js';
 import { showSaveErrorToast } from '../../api.js';
 import { escapeHtml, nowStamp } from '../../utils.js';
@@ -24,14 +24,11 @@ import { trackAction } from '../../core/audit-log.js';
 import { seoulDay } from '../../domain/today-tm.js';   // 오늘 = 서울 날짜(«오늘 TM 결과»와 같은 기준)
 
 const results = () => RESULT_KEYS.map(key => ({ key, label: REACTIONS[key].label }));
-const md = (at) => String(at || '').slice(5, 10).replace('-', '/');
 
-/* 1차 기록 요약 — «2차 TM» 줄의 1차 기록, 최근 3건. 날짜 결과(건 사람) 메모 */
+/* 1차 기록 요약 — «2차 TM» 줄의 1차 기록, 최근 3건. 글 규칙(메일 제목 빼기·건 사람은 이름·메모 그대로)은 domain/tm-sheet.js prevSummaryText */
 export function prevSummary(m){
   const { prev } = phaseAttempts(m, attemptsOf(m.id));
-  const L = prev.slice(0, 3).map(a => `${md(a.at)} ${REACTIONS[a.reaction]?.label || a.reaction || ''}(${callerOf(a)})${a.note ? ` ${a.note}` : ''}`);
-  if(prev.length > 3) L.push(`… 외 ${prev.length - 3}건`);
-  return L.join('\n');
+  return prevSummaryText(prev, { labelOf: (k) => REACTIONS[k]?.label || k || '', callerOf, nameByEmail: callerNames() });
 }
 
 /* 줄 순서 — 화면 차수 명단과 같은 큰 묶음(contact-tab.js renderRound): «2차 TM» 줄은 처음 통화(0) → 재통화(1) → 부정(2),

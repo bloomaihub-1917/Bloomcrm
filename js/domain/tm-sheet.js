@@ -10,6 +10,38 @@
    DOM·state를 읽지 않는다(node --test로 돈다). ExcelJS는 부르는 쪽이 넘긴다(화면은 CDN, 시험은 npm).
    화면 이어 붙이기는 features/contact/tm-sheet-io.js.
 ══════════════════════════════════════════════════════════════ */
+import { NO_CALLER, callerOf as callerOfStat } from './contact-stats.js';
+
+/* «1차 기록 요약» 칸 글(12-16 오너 — 결과취합과 같은 규칙). 한 줄 = «월/일 결과(건 사람) 메모», 최근 3건 + «… 외 N건».
+     보냄·반송   메일 제목·주소·[첨부] 꼬리를 남기지 않는다 — 날짜·결과·건 사람만
+     건 사람     메일 주소 꼴이면 이름으로 — 정본 메일→이름 표(contact-stats callerNameIndex, callerOf가 쓰는 것)에서 찾고,
+                 표에 없으면 «(이름 없음)». 주소·아이디는 남기지 않는다(12-16 오너)
+     통화 메모   그대로(고치거나 자르지 않는다)
+   «CRM에 있음 —»·«▶ 다시 걸 차례 ·…» 같은 머리말, [..] 안내 태그는 붙이지 않는다.
+   atts는 최근 것부터. labelOf(reaction) = 화면 결과 이름, callerOf(a) = 정본 건 사람(domain/rounds.js),
+   nameByEmail = 정본 메일→이름 표(Map, 열쇠는 소문자 메일) — callerOf가 이미 표를 거쳤으면 안 넘겨도 된다 */
+export const MAIL_NOTE_DROP = new Set(['sent', 'bounce']);
+/* 글 전체가 메일 주소 꼴일 때만 이름으로 바꾼다 — 이름 중간에 @가 섞인 글은 그대로 */
+const MAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const callerName = (s, nameByEmail = null) => {
+  const v = String(s || '').trim();
+  if(!MAIL_RE.test(v)) return v;
+  const hit = String((nameByEmail && nameByEmail.get(v.toLowerCase())) || '').trim();
+  return hit && !MAIL_RE.test(hit) ? hit : NO_CALLER;
+};
+/* 괄호 한 겹 — 정본 callerOf가 이름 없을 때 «(이름 없음)»처럼 이미 괄호를 씌워 돌려주면 겉 괄호를 벗겨 다시 한 번만 감싼다 */
+const paren = (who) => { const v = String(who || '').trim().replace(/^\(([^()]*)\)$/, '$1').trim(); return v ? `(${v})` : ''; };
+export function prevSummaryText(atts, { labelOf = (k) => k, nameByEmail = null, callerOf = (a) => callerOfStat(a, nameByEmail), max = 3 } = {}){
+  const list = atts || [];
+  const md = (at) => String(at || '').slice(5, 10).replace('-', '/');
+  const L = list.slice(0, max).map(a => {
+    const note = MAIL_NOTE_DROP.has(a.reaction) ? '' : String(a.note || '').trim();
+    const who = callerName(callerOf(a), nameByEmail);
+    return `${md(a.at)} ${labelOf(a.reaction) || a.reaction || ''}${paren(who)}${note ? ` ${note}` : ''}`;
+  });
+  if(list.length > max) L.push(`… 외 ${list.length - max}건`);
+  return L.join('\n');
+}
 
 /* 드롭다운 결과 — 카드 TM 단추 순서(부재중 먼저). 번호 오류는 지시대로 뺐다(plan.md 열린 질문 1) */
 export const RESULT_KEYS = ['noanswer', 'positive', 'hold', 'low', 'negative'];

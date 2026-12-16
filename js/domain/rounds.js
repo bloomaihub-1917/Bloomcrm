@@ -54,10 +54,14 @@ export function phaseAttempts(m, atts = attemptsOf(m.id)){
 export { orgStats, callerCounts, NO_OWNER } from './contact-stats.js';
 export const ownerOf = (m) => CS.ownerOf(m, roundById(m?.round_id), repLabel);
 let nameIdx = null, nameSig = '';
-export function callerOf(a){
+/* callerNames() = callerOf가 쓰는 메일 → 이름 표 그대로(Map, 열쇠 = 소문자 메일) — 1차 기록 요약(tm-sheet.js)에 넘긴다 */
+export function callerNames(){
   const sig = `${CONTACT_ATTEMPTS.length}|${Object.keys(STAFF_EXT).length}`;
   if(!nameIdx || sig !== nameSig){ nameIdx = CS.callerNameIndex(CONTACT_ATTEMPTS, STAFF_EXT); nameSig = sig; }
-  return CS.callerOf(a, nameIdx, repLabel);
+  return nameIdx;
+}
+export function callerOf(a){
+  return CS.callerOf(a, callerNames(), repLabel);
 }
 const chOfRound = (a, r) => r?.channel || roundById(a?.round_id)?.channel || '';
 export const isDmAtt = (a, r) => CS.isDmAtt(a, chOfRound(a, r));
