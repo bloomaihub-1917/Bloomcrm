@@ -5,7 +5,8 @@
    보내는 일이다. 한 통에 모두를 수신으로 넣으면 서로의 주소가 보이고, 기록도
    기업마다 남지 않는다. 그래서 기업마다 따로 한 통씩 보내고 그 기업 기록에 남긴다.
 
-   - 받는 곳: 지금 전시 목록에서 걸러 보고 있는 기업(visibleList) 중 체크한 곳.
+   - 받는 곳: 지금 전시 목록에서 걸러 보고 있는 기업(visibleList) 중 체크한 곳. 협력사는 어느 보기에서 열어도
+     기본으로 빼고, «보기»를 켠 때만 넣는다(기업리스트의 «보기» 또는 이 창의 «보기», 오너 12-16 — mailList)
      보낼 차례인 곳이 미리 골라진다(exhMailState). 부스 변경 안내는 알린 부스와 지금
      부스가 다른 곳만 잡힌다(exh-mail.js boothChange)
    - 다시 보내기(개정판): «↻ 이미 받은 곳에 다시 보내기»로 발송 묶음(EXH_CFG.exhMailRounds)을
@@ -25,8 +26,9 @@ import { sendMail, eventMailFrom, loadMailFiles, mailFilesOf } from '../api/mail
 import { pendingMarkMsg } from '../shared/mail/pending-mark.js';
 import { escapeHtml, escAttr, nowStamp } from '../utils.js';
 import { normalizeCompanyKey } from '../domain/org-names.js';
+import { BOOK_ONLY_LABEL, isBookOnly, withoutBookOnly } from '../domain/exh-scope.js';
 /* exhFollowOf(리마인더 차례)는 진행 단계(STEPS·cellState)로 정해져 전시 탭에 둔다 — 전시 탭이 이 파일을 import하지 않게 */
-import { visibleList, hiddenBookCount, exhNames, exhContacts, exhMailCtx, exhLocked, exhLockNotice, STEPS, recordState, exhFollowOf } from './exh-tab.js';
+import { visibleList, mailWithBook, exhNames, exhContacts, exhMailCtx, exhLocked, exhLockNotice, STEPS, recordState, exhFollowOf } from './exh-tab.js';
 import { exhMailSteps, exhIsEnglish, fillExhTemplate, exhMailFileStep, boothChange, exhStepVariants } from './exh-mail.js';
 import { exhLibItems, libItem } from '../shared/mail/mail-templates.js';
 import { followState } from '../shared/mail/follow-up.js';
@@ -38,7 +40,7 @@ import { cleanHtml, htmlToText, looksHtml } from '../shared/mail/html-body.js';
 import { aiDraftHtml, registerAiDraft } from '../shared/mail/ai-mail-draft.js';
 import './exh-mail-editor.js';
 
-let bm = null;   // { evKey, ids:Set, step, variant, lang, who, tpl, sending, pi, failed:Set, photos }
+let bm = null;   // { withBook(협력사도 넣나), evKey, ids:Set, step, variant, lang, who, tpl, sending, pi, failed:Set, photos }
 const isLib = (key) => String(key || '').startsWith('lib:');
 
 /* ── 기업별 사진 폴더 ──
@@ -251,25 +253,38 @@ function pickTurn(){
 }
 const enOf = (x) => bm.lang === 'en' ? true : bm.lang === 'ko' ? false : exhIsEnglish(x);
 /* 목록 필터 — 국문으로 갈 곳 / 영문으로 갈 곳만 보기. «전체»·«보낼 차례만»·«사진 있는 곳만»도 보이는 곳 안에서 고른다 */
-const shownList = () => visibleList().filter(x => !bm.langF || (enOf(x) ? 'en' : 'ko') === bm.langF);
+const mailPool = () => visibleList({ withBook: true });   // 협력사까지 — 검색·필터는 화면 그대로
+const mailList = () => withoutBookOnly(mailPool(), !bm.withBook);
+const shownList = () => mailList().filter(x => !bm.langF || (enOf(x) ? 'en' : 'ko') === bm.langF);
+/* 협력사 넣기·빼기 — 넣으면 보낼 차례인 협력사만 더 고르고, 빼면 고른 것에서도 지운다(다른 기업 체크는 그대로) */
+export function bmBook(){
+  if(!bm || bm.sending) return;
+  bm.withBook = !bm.withBook;
+  const st = curStep(), free = !st || st.key === 'note' || st.lib;
+  mailPool().filter(isBookOnly).forEach(x => {
+    if(!bm.withBook) bm.ids.delete(x.id);
+    else if(mailsOf(x, bm.who).length && (free || isTurn(exhMailState(x, st)))) bm.ids.add(x.id);
+  });
+  render();
+}
+function bookBarHtml(){
+  const n = mailPool().filter(isBookOnly).length;
+  return n ? `<button class="btn bs" id="bm-book" aria-pressed="${!!bm.withBook}" onclick="bmBook()" ${bm.sending ? 'disabled' : ''}
+    title="프로그램북에만 실리는 ${BOOK_ONLY_LABEL}예요 — 기본으로 빼고 보냅니다">${bm.withBook
+      ? `${BOOK_ONLY_LABEL} ${n}곳 포함 · <b>빼기</b>` : `${BOOK_ONLY_LABEL} ${n}곳 뺌 · <b>보기</b>`}</button>` : '';
+}
 export function bmLangF(v){ if(!bm || bm.sending) return; bm.langF = v; render(); }
 
 /* stepKey를 주면 그 단계가 골라진 채로 연다(전시 메일 단계 편집 창의 «📨 여러 기업에») */
 export async function openExhBulkMail(stepKey){
   if(bm?.sending){ alert('여러 기업에 메일을 보내는 중이에요 — 다 보낸 뒤에 다시 열어 주세요.'); return; }
-  const list = visibleList();
-  if(!list.length){
-    /* 협력사만 숨겨서 빈 경우는 따로 알린다 — 행사를 안 연 것과 다르다 */
-    const hidN = hiddenBookCount();
-    alert(hidN ? `협력사 ${hidN}곳이 숨겨져 있어요. 기업리스트에서 «협력사 ${hidN}곳 숨김 · 보기»를 켜 주세요.`
-      : '지금 전시 목록에 기업이 없어요 — 전시 탭에서 행사를 열고 보내 주세요.');
-    return;
-  }
+  const list = mailPool();   // 협력사만 남은 목록이어도 창은 열고, 창 안 «협력사 N곳 뺌 · 보기»로 알린다
+  if(!list.length){ alert('지금 전시 목록에 기업이 없어요 — 전시 탭에서 행사를 열고 보내 주세요.'); return; }
   const evKey = list[0].event_id;
   const steps = exhMailSteps(evKey);
   if(!steps.length){ alert('이 행사에 켜진 메일 단계가 없어요.'); return; }
   const st = steps.find(s => s.key === stepKey) || steps[0];
-  bm = { evKey, ids: new Set(), step: st.key, variant: '', lang: 'auto', who: 'primary', tpl: pickTpl(evKey, st.key),
+  bm = { withBook: mailWithBook(), evKey, ids: new Set(), step: st.key, variant: '', lang: 'auto', who: 'primary', tpl: pickTpl(evKey, st.key),
     sending: false, pi: 0, failed: new Set() };
   pickTurn();
   await loadMailFiles(evKey);
@@ -447,7 +462,7 @@ const round = makeResendRound({
   resent: (x, key, since, before) => sentOf(x, key, since, before),
   before: (ids, key, since) => sameMinuteLogs(ids, key, since),
   /* 이미 받았거나 끝낸 곳 — 아직 안 받은 곳은 평소대로 «보낼 차례»라 묶음에 넣지 않는다 */
-  targets: (st) => eventExhibitors().filter(x => ['sent', 'late', 'done'].includes(baseState(x, st))).map(x => x.id),
+  targets: (st) => withoutBookOnly(eventExhibitors(), !bm.withBook).filter(x => ['sent', 'late', 'done'].includes(baseState(x, st))).map(x => x.id),
   pushRounds: (fn) => pushRounds(fn),
   track: '참가사 다시 보내기',
   count: (n) => `${n}곳`,
@@ -476,7 +491,7 @@ export const closeExhRound = (silent) => round.close(silent);
 
 function render(){
   if(!bm) return;
-  const list = visibleList();
+  const list = mailList();
   const steps = exhMailSteps(bm.evKey);
   const st = curStep();
   const libs = exhLibItems(bm.evKey);
@@ -526,9 +541,9 @@ function render(){
             <button class="btn" style="font-size:var(--fs-10)" onclick="bmAll(true)" title="보이는 기업을 모두 고릅니다">전체</button>
             <button class="btn" style="font-size:var(--fs-10)" onclick="bmAll(false)">해제</button></span>
         </div>
-        <div style="display:flex;gap:4px;margin-bottom:6px;font-size:var(--fs-11)">
+        <div style="display:flex;gap:4px;margin-bottom:6px;font-size:var(--fs-11);flex-wrap:wrap">
           ${[['', '전체', list.length], ['ko', '🇰🇷 국문으로 갈 곳', list.filter(x => !enOf(x)).length], ['en', '🌐 영문으로 갈 곳', list.filter(enOf).length]].map(([v, l, n]) =>
-            `<button class="btn" style="font-size:var(--fs-10_5);padding:3px 10px;${(bm.langF || '') === v ? 'background:var(--i1);color:var(--W);border-color:var(--i1)' : ''}" onclick="bmLangF('${v}')">${l} ${n}</button>`).join('')}
+            `<button class="btn" style="font-size:var(--fs-10_5);padding:3px 10px;${(bm.langF || '') === v ? 'background:var(--i1);color:var(--W);border-color:var(--i1)' : ''}" onclick="bmLangF('${v}')">${l} ${n}</button>`).join('')}${bookBarHtml()}
         </div>
         <div style="border:1px solid var(--i6);border-radius:var(--r);max-height:calc(94vh - 230px);min-height:300px;overflow:auto">
           ${shownList().map(x => { const ms = mailsOf(x, bm.who); const bc = st && st.key === 'booth_change' ? boothChange(x) : null;
@@ -537,13 +552,13 @@ function render(){
             <input type="checkbox" style="grid-row:span 2" ${bm.ids.has(x.id) ? 'checked' : ''} ${ms.length && !bm.sending ? '' : 'disabled'} onchange="bmPick('${escAttr(x.id)}',this.checked)">
             <div style="display:flex;gap:6px;align-items:center;min-width:0">
               <span style="font-size:var(--fs-9_5);font-weight:700;padding:0 5px;border-radius:var(--rd-4);flex:0 0 auto;${en ? 'background:#e8f0fe;color:#1a56c4' : 'background:var(--i8);color:var(--i3)'}">${en ? 'EN' : 'KO'}</span>
-              <b style="font-size:var(--fs-12);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(exhNames(x).ko)}</b>${
+              <b style="font-size:var(--fs-12);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(exhNames(x).ko)}</b>${isBookOnly(x) ? `<span class="pill p-teal" style="font-size:var(--fs-9_5);flex:0 0 auto">${BOOK_ONLY_LABEL}</span>` : ''}${
               bc && bc.changed ? `<span style="font-size:var(--fs-10);color:var(--am);flex:0 0 auto">${escapeHtml(bc.from)} → ${escapeHtml(bc.to)}</span>` : ''}</div>
             <div style="display:flex;gap:4px;align-items:center;justify-content:flex-end">${STATE_PILL[exhMailState(x, st)] || ''}${
               bm.photos ? (np ? `<span style="font-size:var(--fs-10);color:var(--i3)">📷 ${np}</span>` : '<span style="font-size:var(--fs-10);color:var(--am)">사진 없음</span>') : ''}${
               bm.failed.has(x.id) ? '<span class="pill p-red" style="font-size:var(--fs-9_5);background:var(--rb);color:var(--re)">실패</span>' : ''}</div>
             <div style="grid-column:2 / 4;font-size:var(--fs-10_5);color:var(--i4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${ms.length ? escapeHtml(ms.join(', ')) : '메일 있는 담당자 없음'}</div>
-          </label>`; }).join('') || '<div style="padding:14px;font-size:var(--fs-11);color:var(--i4)">이 필터에 맞는 기업이 없어요.</div>'}
+          </label>`; }).join('') || `<div style="padding:14px;font-size:var(--fs-11);color:var(--i4)">${!list.length && mailPool().length ? `${BOOK_ONLY_LABEL}만 남아 모두 뺐어요 — 위 «보기»를 누르면 나와요.` : '이 필터에 맞는 기업이 없어요.'}</div>`}
         </div>
       </div>
       <div>
@@ -613,7 +628,7 @@ function prevHtml(picked){
   </div>`;
 }
 const refreshPrev = () => {
-  const el = document.getElementById('bm-prev'); if(el) el.innerHTML = prevHtml(visibleList().filter(x => bm.ids.has(x.id)));
+  const el = document.getElementById('bm-prev'); if(el) el.innerHTML = prevHtml(mailList().filter(x => bm.ids.has(x.id)));
   // 문구를 고치다 태그로 시작하게 되면 체크 칸도 자동 상태로
   const c = document.getElementById('bm-html-chk'), a = document.getElementById('bm-html-auto');
   if(c){ c.checked = !!bm.html || autoHtml(); c.disabled = !!bm.sending || autoHtml(); }
@@ -626,7 +641,7 @@ export function bmSet(k, v){
   bm[k] = v;
   if(k === 'step'){ bm.variant = ''; bm.tpl = pickTpl(bm.evKey, v); bm.failed = new Set(); pickTurn(); }
   if(k === 'variant') bm.tpl = pickTpl(bm.evKey, bm.step, v);
-  if(k === 'who') visibleList().forEach(x => { if(!mailsOf(x, v).length) bm.ids.delete(x.id); });
+  if(k === 'who') mailList().forEach(x => { if(!mailsOf(x, v).length) bm.ids.delete(x.id); });
   render();
 }
 export function bmPick(id, on){ if(!bm || bm.sending) return; on ? bm.ids.add(id) : bm.ids.delete(id); render(); }
@@ -772,5 +787,5 @@ window.refreshExhBulkMail = () => {
   pickTurn();
   render();
 };
-Object.assign(window, { openExhBulkMail, closeExhBulkMail: close, bmSet, bmPick, bmAll, bmTpl, bmPrev,
+Object.assign(window, { openExhBulkMail, bmBook, closeExhBulkMail: close, bmSet, bmPick, bmAll, bmTpl, bmPrev,
   sendExhBulkMail, sendExhTestMail, startExhRound, closeExhRound, bmPhotoPick, bmPhotoAssign, bmPhotoClear, bmBannerPick, bmBannerClear, bmCcSave, bmLangF, bmToContact });

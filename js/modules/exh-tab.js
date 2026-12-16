@@ -37,7 +37,7 @@ import { postToSheet as _postToSheet } from '../api.js';
 import { saveExhCfgToSheet as _saveExhCfgToSheet } from '../api/settings-save.js';
 import { saveExhibitor as _saveExhibitor, saveExhItem as _saveExhItem, saveExhInvoice as _saveExhInvoice, saveExhPayment as _saveExhPayment, saveExhLog as _saveExhLog, deleteExhItem as _deleteExhItem, deleteExhInvoice as _deleteExhInvoice, deleteExhPayment as _deleteExhPayment, deleteExhLog as _deleteExhLog, batchCreateExhibitors as _batchCreateExhibitors } from '../api/exh-save.js';
 /* 화면 상태는 ../features/exhibition/exh-ui.js의 exhUi 한곳에 둔다 — 이 탭의 구획을 다른 파일로 떼어도 같은 값을 보게 */
-import { exhUi, hideBookKey } from '../features/exhibition/exh-ui.js';
+import { bookDropped, exhUi, hideBookKey } from '../features/exhibition/exh-ui.js';
 import { makePartLock } from '../core/part-lock.js';
 
 /* 진행 완료된 행사에서는 저장을 아예 보내지 않는다. 감싸는 자리를 하나로
@@ -710,8 +710,8 @@ function exhFilterChipsHtml(withSteps, shown, bookOnlyBar = false){
      기업리스트는 기본 숨김이라 판에 접지 않고 줄에 바로 둔다. 다른 보기는 «필터 ▾» 판 안 그대로(기본 보임) */
   const bookN = (withSteps ? exhPool() : list).filter(isBookOnly).length;
   const listBookBtn = withSteps && bookN && exhUi.exhFilter !== 'removed' ? `<button class="btn bs" id="exh-book-toggle" aria-pressed="${!hideBookNow()}"
-      title="프로그램북에만 실리는 ${BOOK_ONLY_LABEL}예요 — 기업리스트에서는 기본으로 숨깁니다(요약 숫자·금액은 그대로)" onclick="toggleHideBook()">${
-      hideBookNow() ? `${BOOK_ONLY_LABEL} ${bookN}곳 숨김 · <b>보기</b>` : `${BOOK_ONLY_LABEL} ${bookN}곳 <b>숨기기</b>`}</button>` : '';
+      title="프로그램북에만 실리는 ${BOOK_ONLY_LABEL}예요 — 기업리스트에서는 기본으로 숨기고 위쪽 숫자·카드에서도 뺍니다. 숨긴 동안에도 답 안 한 문의·메일과 검색에는 나와요(요약·정산 숫자는 그대로)" onclick="toggleHideBook()">${
+      hideBookNow() ? `${BOOK_ONLY_LABEL} ${bookN}곳 숨김${exhQuery() ? '(검색에는 나옴)' : REPLY_FILS.includes(exhUi.exhFilter) ? '(답 안 한 곳은 나옴)' : ''} · <b>보기</b>` : `${BOOK_ONLY_LABEL} ${bookN}곳 <b>숨기기</b>`}</button>` : '';
   const bookBtn = !withSteps && (bookN || exhUi.hideBook) ? `<button class="btn bs${exhUi.hideBook ? ' bp' : ''}" style="font-size:var(--fs-11);padding:3px 10px;gap:5px"
       title="프로그램북에만 실리는 ${BOOK_ONLY_LABEL}를 목록에서 숨깁니다(금액·요약 숫자는 그대로)" onclick="toggleHideBook()">${BOOK_ONLY_LABEL} 숨기기<span style="${exhUi.hideBook ? '' : 'color:var(--i4);'}font-weight:700">${bookN}</span></button>` : '';
   const bookChip = !withSteps && exhUi.hideBook && { label: `${BOOK_ONLY_LABEL} ${bookN}곳 숨김`, clear: () => toggleHideBook() };
@@ -720,12 +720,13 @@ function exhFilterChipsHtml(withSteps, shown, bookOnlyBar = false){
     <span class="exh-ff-sub">요약 숫자·금액은 늘 전체 기준 — 숨김은 부스·금액 등 다른 보기 목록에 걸립니다(기업리스트는 거기서 따로)</span>
     ${ffPanelHtml('exh', ffGroup('보기', bookBtn))}</div>` : '';
   /* 기업리스트에서 협력사를 숨긴 동안에는 칩 숫자도 숨긴 뒤로 센다 — 눌렀을 때 나오는 줄 수와 같게(리뷰 12-16).
-     위쪽 «전체 N곳·부스·미수금»(exhListCountHtml)은 그대로 전체 기준이라 full로 따로 넘긴다. 다른 보기는 전과 같다 */
+     위쪽 «전체 N곳·부스·미수금»(exhListCountHtml)도 숨긴 동안에는 빼고 센다(오너 12-16). 다른 보기는 전과 같다.
+     답 안 한 문의·메일 두 칩만 협력사를 넣어 센다 — 숨긴 동안에도 그 명단에는 나오기 때문(visibleList와 같은 규칙) */
   const full = list;
   const hideC = withSteps && hideBookNow();
   const cxList = withoutBookOnly(cancelledExhibitors(exhEvent), hideC);
   list = withoutBookOnly(list, hideC);
-  const openInq = list.reduce((s, x) => s + openInquiriesFor(x.id).length, 0);
+  const openInq = full.reduce((s, x) => s + openInquiriesFor(x.id).length, 0);
   const incomplete = list.filter(x => progressOf(x) < 100).length;
   const overdue = list.filter(x => isOverdue(settleState(x))).length;
   const waiting = list.filter(x => isWaiting(settleState(x))).length;
@@ -764,14 +765,14 @@ function exhFilterChipsHtml(withSteps, shown, bookOnlyBar = false){
       f('removed', REMOVED_LABEL, removedN, '참가기업으로 세지 않게 리스트에서 뺀 기업 — 열어서 «리스트로 되돌리기»를 누르면 돌아와요')}${
       f('today', '오늘 추가', addedN, '오늘(서울 날짜) 전시 진행관리에 새로 들어온 기업 — 참가 취소는 빼고 셉니다', true)}`;
   const check = `${f('appopen', '반영 안 한 접수', list.filter(hasOpenApp).length, '신청서 접수 이력에 적어 두고 «반영 끝»을 안 누른 접수(추가·변경 신청)가 있는 기업')}${
-      f('reply', '답 안 한 문의·메일', list.filter(needsReply).length, '답을 안 단 문의, 또는 받은 메일 중 «처리함»을 안 누른 것이 있는 기업')}${
+      f('reply', '답 안 한 문의·메일', full.filter(needsReply).length, '답을 안 단 문의, 또는 받은 메일 중 «처리함»을 안 누른 것이 있는 기업')}${
       f('inquiry', '미답변 문의', openInq)}`;
   const money = `${f('overdue', '입금 기한 지남', overdue, '입금 기한이 지났는데 잔액이 남은 기업')}${
       f('waiting', '입금 예정', waiting, '잔액이 남았지만 기한 전이거나(행사 후 납부 합의 포함) 기한이 없는 기업')}${
       f('billing', '정산 확인 필요', attention)}${
       f('refund', '환불 확인 필요', refund, '참가 취소했는데 낸 돈이 남아 있는 기업')}`;
   return `<div class="sec sec-bar ff-bar" id="exh-ff">${ffButtonHtml('exh', chips.length)}${ffChipsHtml('exh', chips)}${listBookBtn}
-    ${withSteps && shown ? exhListCountHtml(full, shown) + (window.exhListActionsHtml?.(shown) || '') : ''}
+    ${withSteps && shown ? exhListCountHtml(list, shown) + (window.exhListActionsHtml?.(shown) || '') : ''}
     ${ffPanelHtml('exh', ffGroup('상태', stat) + (bookBtn ? ffGroup('보기', bookBtn) : '') + ffGroup('확인할 것', check) + ffGroup('돈', money)
       + (withSteps ? ffGroup('진행', window.stepFilterPillsHtml?.(list) || '') : ''))}</div>`;
 }
@@ -809,6 +810,13 @@ export function setExhEvent2(key){
   window.initInvoiceFolder?.(key);
 }
 const hideBookNow = () => exhUi[hideBookKey(exhUi.exhView, !!exhQuery())];
+/* 숨긴 동안에도 협력사가 나오는 상태 필터 — 답을 기다리는 연락은 놓치면 안 된다(오너 12-16) */
+const REPLY_FILS = ['reply', 'inquiry'];
+/* 지금 명단에서 협력사를 빼나 — 기업리스트는 «답 안 한 문의·메일» 필터와 검색에서는 빼지 않는다(오너 12-16). 다른 보기는 손으로 켠 값 그대로 */
+const dropBookNow = () => exhUi.exhFilter !== 'removed' && bookDropped({ hide: hideBookNow(),
+  list: hideBookKey(exhUi.exhView, !!exhQuery()) === 'hideBookList', filter: exhUi.exhFilter, searching: !!exhQuery() }, REPLY_FILS);
+/* 메일 창(exh-bulkmail.js)을 열 때 협력사를 넣고 시작하나 — 기업리스트 «보기»를 켠 때만. 어느 보기에서 열어도 같다 */
+export const mailWithBook = () => !exhUi.hideBookList && !hideBookNow();
 export function toggleHideBook(){ const k = hideBookKey(exhUi.exhView, !!exhQuery()); exhUi[k] = !exhUi[k]; renderExh(); }
 window.toggleHideBook = toggleHideBook;
 export function setExhFilter(k){ exhUi.exhFilter = k; exhUi.stepFil = null; buildExhFilters(); renderExh(); }
@@ -861,9 +869,9 @@ const exhPool = () => exhUi.exhFilter === 'removed' ? removedExhibitors(exhEvent
   : ['cancelled', 'refund'].includes(exhUi.exhFilter) ? cancelledExhibitors(exhEvent) : activeExhibitors(exhEvent);
 
 /* 기업리스트에서 지금 숨겨 둔 협력사 수 — 다른 조건(필터·검색)은 그대로 둔 채 숨김만 풀었을 때와의 차이.
-   메일 창·엑셀이 «협력사 N곳 제외»를 알릴 때 쓴다 */
+   엑셀이 «협력사 N곳 제외»를 알릴 때 쓴다 */
 export function hiddenBookCount(){
-  return hideBookNow() && exhUi.exhFilter !== 'removed' ? visibleList({ withBook: true }).length - visibleList().length : 0;
+  return dropBookNow() ? visibleList({ withBook: true }).length - visibleList().length : 0;
 }
 
 export function visibleList({ withBook = false } = {}){
@@ -890,7 +898,7 @@ export function visibleList({ withBook = false } = {}){
       return exhUi.stepFil.mode === 'done' ? st === 'done' : st !== 'done';
     });
   }
-  list = withoutBookOnly(list, !withBook && hideBookNow() && exhUi.exhFilter !== 'removed');
+  list = withoutBookOnly(list, !withBook && dropBookNow());
   if(q) list = list.filter(x => matchExhName(x, q));
   return list.sort((a, b) => String(a.company_name || '').localeCompare(String(b.company_name || ''), 'ko'));
 }
@@ -935,6 +943,7 @@ export function renderExh(){
 
   const list = visibleList();
   const all = activeExhibitors(exhEvent);
+  const listAll = withoutBookOnly(all, hideBookNow());   // 기업리스트 숫자 카드의 분모 — 협력사를 숨긴 동안에는 빼고 센다(오너 12-16)
 
   const gone = removedExhibitors(exhEvent).length;   // 모두 뺐어도 되돌릴 길은 남긴다
   if(!all.length && !(gone && exhUi.exhFilter === 'removed')){
@@ -983,7 +992,7 @@ export function renderExh(){
     <span style="font-size:var(--fs-11_5);color:var(--i3)">«<b>${escapeHtml(q)}</b>» 검색 결과 ${list.length}곳 —
       검색어를 지우면 ${exhUi.exhView === 'dash' ? '요약' : '파일 감시'}으로 돌아갑니다</span></div>` : '';
 
-  const bodyHtml = searchOverride ? searchNote + renderChecklist(list, all)
+  const bodyHtml = searchOverride ? searchNote + renderChecklist(list, listAll)
     /* 요약 = 대시보드. 기업리스트 위에 있던 참가 구성 요약(renderExhSummary)을 여기 맨 위로 옮겼다(안 A) */
     : exhUi.exhView === 'dash'    ? `<div class="sec">${renderExhSummary(all)}</div>` + window.renderDashboard(all)   /* 요약 숫자·금액은 필터와 상관없이 늘 전체(12-15 오너) */
     : exhUi.exhView === 'booth'   ? window.renderBoothView(list)
@@ -995,7 +1004,7 @@ export function renderExh(){
     : exhUi.exhView === 'book'    ? window.renderBookView(list)
     : exhUi.exhView === 'onsite'  ? renderOnsiteView(list)
     : exhUi.exhView === 'watch'   ? `<div class="sec-rows">${renderWatchView(exhEvent)}</div>`
-    : renderChecklist(list, all);
+    : renderChecklist(list, listAll);
   // 거를 목록이 없는 화면(대시보드·파일 감시)에는 필터 칩도 두지 않는다
   const isList = searchOverride || exhUi.exhView === 'list';
   const chips = (searchOverride || !['dash', 'watch'].includes(exhUi.exhView))
@@ -1023,10 +1032,11 @@ function exhListCountHtml(all, shown){
   const due = {};
   all.forEach(x => Object.entries(settleByCurrency(x.id)).forEach(([c, v]) => { if(v.billed) due[c] = (due[c] || 0) + v.balance; }));
   const dueTxt = Object.keys(due).sort().filter(c => due[c] > 0).map(c => fmtMoney(due[c], c)).join(' · ');
-  /* 협력사만 숨긴 기본 상태는 «거른 것»이 아니다 — 전체 곳·부스·미수금을 그대로 보인다(몇 곳 숨겼는지는 옆 단추가 말한다) */
-  const filtered = shown.length !== withoutBookOnly(all, hideBookNow()).length || ['cancelled', 'refund', 'removed'].includes(exhUi.exhFilter);
+  /* all은 협력사를 숨긴 동안 이미 뺀 목록이다. 그래도 명단에 협력사가 나온 때(답 안 한 문의·검색)는 «그중 몇 곳»을 적는다 */
+  const bookN = hideBookNow() ? shown.filter(isBookOnly).length : 0;
+  const filtered = !!bookN || shown.length !== all.length || ['cancelled', 'refund', 'removed'].includes(exhUi.exhFilter);
   return `<span class="exh-ff-ct">${filtered
-      ? `<b>${shown.length}곳</b> 보는 중 <span class="exh-ff-sub">/ 전체 ${all.length}곳</span>`
+      ? `<b>${shown.length}곳</b> 보는 중${bookN ? ` (${BOOK_ONLY_LABEL} ${bookN}곳 포함)` : ''} <span class="exh-ff-sub">/ 전체 ${all.length}곳</span>`
       : `전체 <b>${all.length}곳</b> <span class="exh-ff-sub">· ${booths}부스${countries ? ` · ${countries}개국` : ''}${
           dueTxt ? ` · 미수금 <b class="am">${dueTxt}</b>` : ''}</span>`}
     <button class="exh-sum-go" onclick="setExhView('dash')" title="참가 구성·단계별 진행·정산·처리 필요를 한 화면에">요약 보기 ›</button></span>`;
@@ -1055,11 +1065,15 @@ export function pickExhTodo(k){
   setExhFilter(k);
 }
 function exhTodoHtml(){
-  const list = activeExhibitors(exhEvent);
+  /* 협력사를 숨긴 동안에는 빼고 센다. «답 안 한 요청·문의»만 협력사까지 센다(오너 12-16) — 눌렀을 때 나오는 명단과 같게 */
+  const full = activeExhibitors(exhEvent);
+  const list = withoutBookOnly(full, hideBookNow());
+  const reply = full.filter(needsReply);
+  const replyBook = hideBookNow() ? reply.filter(isBookOnly).length : 0;
   const inq = [];
-  list.forEach(x => openInquiriesFor(x.id).forEach(l => inq.push({ l, x })));
+  full.forEach(x => openInquiriesFor(x.id).forEach(l => inq.push({ l, x })));
   inq.sort((a, b) => String(a.l.ts || '').localeCompare(String(b.l.ts || '')));
-  const mailN = list.reduce((n, x) => n + logsFor(x.id).filter(l => isPending(l) && l.kind !== 'inquiry').length, 0);
+  const mailN = full.reduce((n, x) => n + logsFor(x.id).filter(l => isPending(l) && l.kind !== 'inquiry').length, 0);
   const appStep = STEPS.find(s => s.key === APP_STEP);
   const appTodo = appStep ? list.filter(x => { const st = cellState(x, appStep).state; return st !== 'na' && st !== 'done'; }) : [];
   const appWarn = appStep ? appTodo.filter(x => cellState(x, appStep).state === 'warn').length : 0;
@@ -1071,8 +1085,8 @@ function exhTodoHtml(){
       sub: appWarn ? `그중 ${appWarn}곳은 받았지만 빠진 정보가 있거나 반영 중이에요` : '받아야 부스·비품 준비를 시작할 수 있어요' },
     { k: 'appopen', lv: 're', n: open.length, label: '반영 안 한 추가·변경 신청',
       sub: `접수로 적어 두고 «반영 끝»을 안 누른 것 ${openApps.length}건${oldestApp ? ` · 가장 오래된 것 ${daysSince(oldestApp)}일 전` : ''}` },
-    { k: 'reply', lv: 'am', n: list.filter(needsReply).length, label: '답 안 한 요청·문의',
-      sub: `답 안 한 문의 ${inq.length}건 · «처리함» 안 누른 받은 메일 ${mailN}건`, inq: inq.length > 0 },
+    { k: 'reply', lv: 'am', n: reply.length, label: '답 안 한 요청·문의',
+      sub: `답 안 한 문의 ${inq.length}건 · «처리함» 안 누른 받은 메일 ${mailN}건${replyBook ? ` · ${BOOK_ONLY_LABEL} ${replyBook}곳 포함` : ''}`, inq: inq.length > 0 },
   ].filter(r => r.n);
   const inqOpen = !!exhUi.inqOpen && inq.length > 0;
   if(!rows.length) return `<div class="sec"><div class="exh-todo exh-todo-none"><b>먼저 챙길 것</b>
@@ -1109,7 +1123,7 @@ function inquiryListHtml(open){
         const d = daysSince(l.ts);
         return `<div onclick="openExhDr('${escAttr(x.id)}','logs')" style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--rd-6);cursor:pointer;background:var(--i9)">
           <span style="font-weight:700;font-size:var(--fs-12);min-width:120px">${escapeHtml(exhNames(x).ko)}${
-            exhNames(x).en ? `<span style="font-weight:400;color:var(--i4);font-size:var(--fs-10_5);margin-left:4px">${escapeHtml(exhNames(x).en)}</span>` : ''}</span>
+            exhNames(x).en ? `<span style="font-weight:400;color:var(--i4);font-size:var(--fs-10_5);margin-left:4px">${escapeHtml(exhNames(x).en)}</span>` : ''}${isBookOnly(x) ? ` <span class="pill p-teal">${BOOK_ONLY_LABEL}</span>` : ''}</span>
           <span style="font-size:var(--fs-12);color:var(--i2);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(l.subject || l.body || '(내용 없음)')}</span>
           ${l.status === 'hold' ? '<span class="pill p-gray">확인 중</span>' : ''}
           <span class="pill ${d >= 3 ? 'p-amber' : 'p-gray'}">${d === 0 ? '오늘' : d + '일 경과'}</span>

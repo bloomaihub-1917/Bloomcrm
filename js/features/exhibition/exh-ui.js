@@ -18,7 +18,7 @@ export const exhUi = {
   baseFil: '',
   boothTypeFil: '',
   qtyDiffFil: false,   // 청구 부스 수 ≠ 실제 부스 수인 기업만
-  hideBookList: true,   // 협력사(exhibitors.scope='book')를 «기업리스트»에서 숨김 — 기본 숨김(오너 12-16). 요약 숫자·금액은 그대로
+  hideBookList: true,   // 협력사(exhibitors.scope='book')를 «기업리스트»에서 숨김 — 기본 숨김(오너 12-16). 위쪽 숫자·카드도 같이 뺀다. 요약 탭·정산은 그대로
   hideBook: false,   // 협력사를 부스·금액·프로그램북 등 다른 보기 목록에서 숨김 — 기본은 보임(프로그램북은 협력사가 주인공이라 기업리스트 값과 나눈다)
   boothShown: { rows: [], dupBooth: new Set(), typeFil: '' },
   equipOpen: new Set(),
@@ -39,3 +39,8 @@ export const exhUi = {
 /* 지금 화면에서 협력사 숨김을 정하는 칸 — 기업리스트(요약·파일 감시에서 검색해 명단이 대신 뜬 때도)와 나머지 보기가 따로다 */
 export const hideBookKey = (view, searching = false) =>
   view === 'list' || (searching && ['dash', 'watch'].includes(view)) ? 'hideBookList' : 'hideBook';
+
+/* 명단에서 협력사를 빼나 — hide: 지금 숨김 값, list: 그 값이 기업리스트 것인가, filter: 상태 필터, searching: 검색 중.
+   기업리스트는 숨긴 동안에도 답 안 한 문의·메일(replyFils)과 검색 결과에는 협력사를 보인다(오너 12-16) */
+export const bookDropped = ({ hide, list, filter = 'all', searching = false }, replyFils = ['reply', 'inquiry']) =>
+  !!hide && !(list && (searching || replyFils.includes(filter)));
