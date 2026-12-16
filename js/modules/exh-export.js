@@ -38,7 +38,7 @@ import {
   EQUIP_CATALOG, catalogItem, liveItemsFor, getExhibitorById,
   exhEvent, EVENT_LIST,
 } from '../state.js';
-import { exhNames, exhContact, isBoothGiven, boothViewRows, parseBooth, isSharedBooth, boothDesignState, isSelfBuild, hostOf, boothTypeText, STEPS, cellState, progressOf, visibleList } from './exh-tab.js';
+import { exhNames, exhContact, isBoothGiven, boothViewRows, parseBooth, isSharedBooth, boothDesignState, isSelfBuild, hostOf, boothTypeText, STEPS, cellState, progressOf, visibleList, hiddenBookCount } from './exh-tab.js';
 import { activeExhibitors, eventUsesFloor } from '../features/exhibition/exh-calc.js';
 import { boothQtyInfo, isBillable, billedAmount, paidAmount, currencyOf, settleState, settleByCurrency } from '../features/exhibition/exh-calc.js';
 import { openInquiriesFor } from '../state.js';
@@ -757,6 +757,7 @@ function drawChecklistSheet(wb, exhs, meta){
     '※ 칸의 뜻 — ✓ 완료 / ◐ 진행 중 / ! 확인 필요 / — 아직 / · 해당 없음(그 기업에는 없는 단계입니다. 진행률 분모에서도 빠집니다).',
     '※ 진행률은 «해당 없음»을 뺀 단계 중 완료된 비율입니다.',
     '※ 잔액은 청구액 − 입금액 수식입니다(«완납 처리»한 기업은 0). 통화가 다른 기업이 섞여 있으므로 세로로 더하지 마세요 — 통화 열을 보고 갈라 세야 합니다.',
+    ...(meta.hiddenBook ? [`※ 협력사 ${meta.hiddenBook}곳 제외 — 화면에서 숨겨 둔 채 받았습니다. 넣으려면 기업리스트에서 «보기»를 켜고 다시 받으세요.`] : []),
   ];
   notes.forEach((t, i) => {
     const cell = ws.getRow(lastRow + 2 + i).getCell(1);
@@ -774,7 +775,8 @@ export async function exportChecklist(){
   const evKey = exhEvent;
   if(!evKey) return showSaveErrorToast('행사를 먼저 고르세요');
   const rows = visibleList();
-  if(!rows.length) return showSaveErrorToast('내보낼 기업이 없어요');
+  const hidN = hiddenBookCount();   // 기업리스트에서 숨긴 협력사 — 파일 아래 안내에 «N곳 제외»로 적는다
+  if(!rows.length) return showSaveErrorToast(hidN ? `협력사 ${hidN}곳이 숨겨져 있어요 — «보기»를 켜고 받아 주세요` : '내보낼 기업이 없어요');
 
   const btn = document.getElementById('exh-list-export-btn');
   const label = btn ? btn.innerHTML : '';
@@ -788,7 +790,7 @@ export async function exportChecklist(){
     const wb = new ExcelJS.Workbook();
     wb.creator = 'Bloom CRM';
     wb.created = new Date();
-    drawChecklistSheet(wb, rows, { eventLabel: evLabel, stamp: stamp.text });
+    drawChecklistSheet(wb, rows, { eventLabel: evLabel, stamp: stamp.text, hiddenBook: hidN });
 
     const buf = await wb.xlsx.writeBuffer();
     const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });

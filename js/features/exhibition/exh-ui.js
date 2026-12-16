@@ -18,7 +18,8 @@ export const exhUi = {
   baseFil: '',
   boothTypeFil: '',
   qtyDiffFil: false,   // 청구 부스 수 ≠ 실제 부스 수인 기업만
-  hideBook: false,   // 협력사(exhibitors.scope='book')를 기업리스트·부스·요약 목록에서 숨김 — 금액·요약 숫자는 그대로
+  hideBookList: true,   // 협력사(exhibitors.scope='book')를 «기업리스트»에서 숨김 — 기본 숨김(오너 12-16). 요약 숫자·금액은 그대로
+  hideBook: false,   // 협력사를 부스·금액·프로그램북 등 다른 보기 목록에서 숨김 — 기본은 보임(프로그램북은 협력사가 주인공이라 기업리스트 값과 나눈다)
   boothShown: { rows: [], dupBooth: new Set(), typeFil: '' },
   equipOpen: new Set(),
   equipScope: 'all',
@@ -34,3 +35,7 @@ export const exhUi = {
   shareRep: '',   // 담당 영업 (__none = 담당 없음)
   shareCat: '',   // 카테고리 (__none = 없음)
 };
+
+/* 지금 화면에서 협력사 숨김을 정하는 칸 — 기업리스트(요약·파일 감시에서 검색해 명단이 대신 뜬 때도)와 나머지 보기가 따로다 */
+export const hideBookKey = (view, searching = false) =>
+  view === 'list' || (searching && ['dash', 'watch'].includes(view)) ? 'hideBookList' : 'hideBook';

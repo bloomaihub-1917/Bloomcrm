@@ -26,7 +26,7 @@ import { pendingMarkMsg } from '../shared/mail/pending-mark.js';
 import { escapeHtml, escAttr, nowStamp } from '../utils.js';
 import { normalizeCompanyKey } from '../domain/org-names.js';
 /* exhFollowOf(리마인더 차례)는 진행 단계(STEPS·cellState)로 정해져 전시 탭에 둔다 — 전시 탭이 이 파일을 import하지 않게 */
-import { visibleList, exhNames, exhContacts, exhMailCtx, exhLocked, exhLockNotice, STEPS, recordState, exhFollowOf } from './exh-tab.js';
+import { visibleList, hiddenBookCount, exhNames, exhContacts, exhMailCtx, exhLocked, exhLockNotice, STEPS, recordState, exhFollowOf } from './exh-tab.js';
 import { exhMailSteps, exhIsEnglish, fillExhTemplate, exhMailFileStep, boothChange, exhStepVariants } from './exh-mail.js';
 import { exhLibItems, libItem } from '../shared/mail/mail-templates.js';
 import { followState } from '../shared/mail/follow-up.js';
@@ -258,7 +258,13 @@ export function bmLangF(v){ if(!bm || bm.sending) return; bm.langF = v; render()
 export async function openExhBulkMail(stepKey){
   if(bm?.sending){ alert('여러 기업에 메일을 보내는 중이에요 — 다 보낸 뒤에 다시 열어 주세요.'); return; }
   const list = visibleList();
-  if(!list.length){ alert('지금 전시 목록에 기업이 없어요 — 전시 탭에서 행사를 열고 보내 주세요.'); return; }
+  if(!list.length){
+    /* 협력사만 숨겨서 빈 경우는 따로 알린다 — 행사를 안 연 것과 다르다 */
+    const hidN = hiddenBookCount();
+    alert(hidN ? `협력사 ${hidN}곳이 숨겨져 있어요. 기업리스트에서 «협력사 ${hidN}곳 숨김 · 보기»를 켜 주세요.`
+      : '지금 전시 목록에 기업이 없어요 — 전시 탭에서 행사를 열고 보내 주세요.');
+    return;
+  }
   const evKey = list[0].event_id;
   const steps = exhMailSteps(evKey);
   if(!steps.length){ alert('이 행사에 켜진 메일 단계가 없어요.'); return; }
