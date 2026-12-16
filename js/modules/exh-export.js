@@ -45,6 +45,8 @@ import { openInquiriesFor } from '../state.js';
 import { showSaveErrorToast } from '../api.js';
 import { trackAction } from '../core/audit-log.js';
 import { isBoothRecord } from '../features/exhibition/exh-booth-price.js';
+import { exhCategory, exhCategoriesReady } from '../features/exhibition/exh-category.js';   // 참가기업 카테고리 정본 — 부스 표·요약·기업리스트와 같은 값
+import { boothStatusCols, boothCategoryCell, boothCategoryFailNote } from '../domain/booth-xlsx-cols.js';
 
 const EXCELJS_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
 
@@ -1097,6 +1099,9 @@ export async function exportBoothStatus(){
   if(btn){ btn.disabled = true; btn.textContent = '만드는 중…'; }
 
   try {
+    /* 카테고리 칸의 신청서 분야 — 받기가 끝날 때까지 기다린다(받기 전·받는 중에 눌러도 기업DB만 담기지 않게).
+       못 받았으면 아래 안내 줄에 적는다 */
+    const catReady = await exhCategoriesReady(evKey);
     const ExcelJS = await loadExcelJs();
     const ev = EVENT_LIST.find(e => e.key === evKey);
     const evLabel = (ev && (ev.short || ev.key)) || evKey;
@@ -1108,12 +1113,7 @@ export async function exportBoothStatus(){
     const ws = wb.addWorksheet('부스 현황', { views: [{ state: 'frozen', ySplit: 1, xSplit: 4 }] });
     /* 층 없는 행사(EVK 등)는 층 열을 뺀다 — 화면 부스 현황 표와 같은 기준(eventUsesFloor) */
     const useFloor = eventUsesFloor(evKey);
-    const COLS = [
-      ['신청순', 7], ['부스번호', 10], ['부스 정렬', 8], ['업체명(국문)', 24], ['업체명(영문)', 26],
-      ...(useFloor ? [['층', 6]] : []), ['부스 타입', 18], ['칸 수', 6], ['수량', 6], ['공동 부스', 9], ['등급', 9],
-      ['배정 확정', 9], ['시공사', 18], ['시공사 담당자', 12], ['시공사 연락처', 15],
-      ['부스 도면', 14], ['도면 받은 날', 12], ['모기업', 22],
-    ];
+    const COLS = boothStatusCols(useFloor);   // 칸 구성 정본 — domain/booth-xlsx-cols.js(«업체명(영문)» 뒤 «카테고리», 12-16)
     ws.columns = COLS.map(([, w]) => ({ width: w }));
     ws.getColumn(2).numFmt = '@';
     const head = ws.addRow(COLS.map(([h]) => h));
@@ -1130,6 +1130,7 @@ export async function exportBoothStatus(){
         String(x.booth_no ?? ''),
         b.first === Infinity ? null : b.first,
         n.ko || '', n.en || '',
+        boothCategoryCell(exhCategory(x).list),   // 화면 부스 표 «카테고리» 칸과 같은 값(신청서 참여분야, 없으면 기업DB 섹터)
         ...(useFloor ? [x.booth_floor || ''] : []),
         boothTypeText(x.booth_type),
         shared || b.kind === 'none' ? null : b.count,
@@ -1148,7 +1149,7 @@ export async function exportBoothStatus(){
         cell.font = FONT;
         cell.border = { bottom: BORDER, right: BORDER };
         const h = COLS[ci - 1]?.[0];   // 층 열이 빠지면 번호가 밀리므로 열 이름으로 본다
-        const wrap = h === '업체명(국문)' || h === '업체명(영문)';
+        const wrap = h === '업체명(국문)' || h === '업체명(영문)' || h === '카테고리';
         const left = wrap || h === '부스 타입' || h === '시공사';
         cell.alignment = { vertical: 'middle', horizontal: left ? 'left' : 'center', wrapText: wrap };
       });
@@ -1159,7 +1160,9 @@ export async function exportBoothStatus(){
       `※ ${evLabel} · CRM 「전시 → 부스 현황」을 ${stamp.text}에 받은 표입니다${typeFil ? ` (부스 타입 «${boothTypeText(typeFil)}»만)` : ''}.`,
       '※ 「부스 정렬」은 부스번호의 첫 숫자입니다 — 부스번호 열은 «44-46» 같은 값 때문에 텍스트라, 부스 순서로 정렬할 때는 이 열을 쓰세요.',
       '※ 「칸 수」는 부스번호에서 읽은 칸 수입니다. 공동 부스는 부스 수에서 빠지므로 비워 두었습니다.',
-    ];
+      '※ 「카테고리」는 참가신청서에 고른 참여 분야이고, 없으면 기업DB 섹터입니다(화면 부스 표 «카테고리» 칸과 같은 값). 여러 개면 « | »로 이었고, 둘 다 없으면 비워 두었습니다.',
+      boothCategoryFailNote(catReady),   // 신청서 분야를 못 받았으면 «신청서 분야 확인 못 함 — 기업DB 섹터만 담김 (사유)»
+    ].filter(Boolean);
     notes.forEach((t, i) => {
       const cell = ws.getRow(rows.length + 3 + i).getCell(1);
       cell.value = t;

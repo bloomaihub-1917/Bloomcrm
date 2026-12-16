@@ -27,18 +27,18 @@ const splitApp = (v) => String(v || '').split(/[,，](?![^(]*\))/).map(s => s.tr
 
 /* 행사마다 한 번 받아 둔다. { byOrg: org id → 분야[], byName: 소속 키 → 분야[], error } */
 const EMPTY = { byOrg: new Map(), byName: new Map(), error: '' };
-const cache = new Map();
+const cache = new Map();     // evKey → 받은 결과(받는 중이면 null)
+const loading = new Map();   // evKey → 받기가 끝나면 결과로 풀리는 Promise — exhCategoriesReady가 기다린다
 
-function appCategories(evKey){
-  if(!evKey) return EMPTY;
-  if(!cache.has(evKey)){
+function startLoad(evKey){
+  if(!loading.has(evKey)){
     cache.set(evKey, null);   // 받는 중
-    loadExhCategories(evKey).then(r => {
+    loading.set(evKey, loadExhCategories(evKey).then(r => {
       if(!r.ok){
-        // 테스트 로그인(offline)은 원래 못 받는다. 그 밖의 실패는 요약 표에 적어 둔다 — 기업DB만으로 채운 줄 모르고 믿지 않게
+        // 테스트 로그인(offline)은 원래 못 받는다. 그 밖의 실패는 요약 표·부스 현황 엑셀에 적어 둔다 — 기업DB만으로 채운 줄 모르고 믿지 않게
         cache.set(evKey, { ...EMPTY, error: r.offline ? '' : (r.error || '신청서 분야를 못 불러왔어요') });
         if(!r.offline){ console.warn('[exh-category]', r.error); rerender(evKey); }
-        return;
+        return cache.get(evKey);
       }
       const byOrg = new Map(), byName = new Map();
       /* 오래된 것부터 온다 — 같은 기업이 다시 내면 나중 신청서가 이긴다 */
@@ -52,9 +52,22 @@ function appCategories(evKey){
       });
       cache.set(evKey, { byOrg, byName, error: '' });
       rerender(evKey);
-    });
+      return cache.get(evKey);
+    }));
   }
+  return loading.get(evKey);
+}
+/* 화면(부스 표·요약·기업리스트)은 기다리지 않는다 — 받는 동안은 기업DB로 그리고, 받으면 다시 그린다 */
+function appCategories(evKey){
+  if(!evKey) return EMPTY;
+  startLoad(evKey);
   return cache.get(evKey) || EMPTY;
+}
+/* 신청서 분야 받기가 끝날 때까지 기다린다 — 아직 안 받았으면 받기 시작, 받는 중이면 그 받기를 같이 기다린다.
+   풀린 값의 error가 차 있으면 받기 실패(기업DB 섹터만으로 채워짐). 테스트 로그인(offline)은 error 없음.
+   부스 현황 엑셀(exh-export.js exportBoothStatus)이 내보내기 전에 부른다 — 받기 전에 눌러도 신청서 분야가 빠지지 않게(리뷰 12-16) */
+export function exhCategoriesReady(evKey){
+  return evKey ? startLoad(evKey) : Promise.resolve(EMPTY);
 }
 const rerender = (evKey) => { if(evKey === exhEvent && typeof window.renderExh === 'function') window.renderExh(); };
 
