@@ -51,7 +51,7 @@ const day = (n) => {                       // 오늘 + n일, YYYY-MM-DD (nowStam
 };
 const at = (n, hh = 10) => `${day(n)} ${String(hh).padStart(2, '0')}:00`;   // nowStamp()와 같은 꼴
 
-/* 기업 12곳 — 앞 8곳은 전시 참가, 뒤 4곳은 컨택(판촉) 대상 */
+/* 기업 13곳 — 앞 8곳은 전시 참가, 그다음 4곳은 컨택(판촉) 대상, 마지막은 담당자도 대표 연락처도 없는 곳 */
 const ORG_SRC = [
   ['그린셀바이오',   'GreenCell Bio',      '대한민국'],
   ['한빛제약',       'Hanbit Pharma',      '대한민국'],
@@ -65,9 +65,12 @@ const ORG_SRC = [
   ['별빛프린팅',     'Byeolbit Printing',  '대한민국'],
   ['초록기획',       'Chorok Planning',    '대한민국'],
   ['다온디자인',     'Daon Design',        '대한민국'],
+  ['새길상사',       'Saegil Trading',     '대한민국'],
 ];
 /* 전시 참가기업 8곳의 기업DB 섹터 — 부스·요약 탭의 «참가 카테고리»가 보이게. 둘은 비워 «카테고리 없음»도 보이게 */
 const ORG_SECTORS = ['세포·유전자치료', '바이오의약품|CDMO', '체외진단', '바이오의약품', '의료기기', '', '세포·유전자치료', ''];
+
+const NO_TEL = 12;   // 새길상사 — 컨택 «전화번호 없음» 묶음
 
 /* 사람 — [이름, 영문, 기업 번호, 직함] */
 const PEOPLE = [
@@ -107,7 +110,7 @@ export function buildTestFixtures(){
     kind: i < 8 ? '전시참가기업' : '벤더시공사', status: '활성', sectors: ORG_SECTORS[i] || '', country,
     hq: '', website: `www.${en.toLowerCase().replace(/[^a-z]/g, '')}.example.com`, biz_no: '',
     cat_code: '', notes: '', source: '테스트 데이터', created_at: at(-60), updated_at: at(-5),
-    products: '', phone: `02-0000-${String(1000 + i)}`, email: `info${i + 1}@example.com`,
+    products: '', phone: i === NO_TEL ? '' : `02-0000-${String(1000 + i)}`, email: i === NO_TEL ? '' : `info${i + 1}@example.com`,
     address: '서울시 가상구 예시로 ' + (i + 1), intro: `${ko}는 테스트용으로 지어낸 기업입니다.`,
   }));
 
@@ -321,30 +324,32 @@ export function buildTestFixtures(){
   ];
   const members = [];
   const attempts = [];
-  const addMember = (round, oi, next_at = '', closed = '') => {
+  const addMember = (round, oi, next_at = '', closed = '', assignee = '') => {
     const id = `RM-${round.id}-${oi}`;
     members.push({ id, round_id: round.id, org_id: orgs[oi].id, org_name: ORG_SRC[oi][0], source: '테스트 데이터',
       caution: '', hold_until: '', call_hours: '', next_at, goal_at: '', closed_at: closed ? day(-1) : '',
       closed_reason: closed, created_at: round.created_at, calling_by: '', calling_at: '',
-      tags: '', assignee: '', interest: '', want_booth: '', budget: '', decider: '', next_todo: '' });   // 상담 메모 4칸 — 화면에서 고치면 이 줄(메모리)에 남는다
+      tags: '', assignee, interest: '', want_booth: '', budget: '', decider: '', next_todo: '' });   // 상담 메모 4칸 — 화면에서 고치면 이 줄(메모리)에 남는다
     return id;
   };
   const addAttempt = (round, mid, oi, reaction, d, note = '') => attempts.push({
     id: `CA-${mid}-${attempts.length}`, round_id: round.id, member_id: mid, org_id: orgs[oi].id,
     contact_id: String(1001 + oi), contact_name: PEOPLE[oi][0], phone: `010-0000-${1001 + oi}`,
     channel: round.channel, at: at(d, 5), by_email: 'test@13100m.net', by_name: '테스트 사용자', reaction, note });
-  /* TM: 판촉 업체 4곳 + 참가사 2곳 — 처음 걸 곳, 다시 걸 곳, 끝난 곳을 섞는다 */
+  /* TM: 판촉 업체 4곳 + 참가사 2곳(DM 차수에도 있다) + 연락처 없는 1곳 — 처음 걸 곳, 다시 걸 곳, 끝난 곳을 섞는다 */
   const [tm, dm] = rounds;
   addMember(tm, 8);                                                     // 걸 차례
   addMember(tm, 9);                                                     // 걸 차례
   addAttempt(tm, addMember(tm, 10, day(0)), 10, 'noanswer', -1);        // 다시 걸 차례
   addAttempt(tm, addMember(tm, 11, day(3)), 11, 'hold', -2, '다음 주에 견적 보내 달라고 함');
   addAttempt(tm, addMember(tm, 6, '', '부정'), 6, 'negative', -2, '올해는 예산 없음');
-  addAttempt(tm, addMember(tm, 7, day(2)), 7, 'positive', -1, '회사소개서 메일로 요청');
+  addAttempt(tm, addMember(tm, 7, day(2), '', '테스트 사용자'), 7, 'positive', -1, '회사소개서 메일로 요청');
+  addMember(tm, NO_TEL);                                                // 전화번호 없음 — 맨 아래로
   /* DM: 참가사 8곳 — 절반은 보냄, 하나는 회신 */
   for(let i = 0; i < 8; i++){
-    const mid = addMember(dm, i, i < 4 ? day(3) : '');
+    const mid = addMember(dm, i, i < 4 ? day(3) : '', '', i === 7 ? '이담당' : '');
     if(i < 4) addAttempt(dm, mid, i, i === 0 ? 'reply' : 'sent', -1);
+    if(i === 7) addAttempt(dm, mid, i, 'sent', -3, '참가 안내문 1차');   // TM·DM 두 차수, 담당이 서로 다른 곳(오로라CRO)
   }
 
   return {

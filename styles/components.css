@@ -340,6 +340,37 @@ tr.row-sel{background:var(--ad)}
   .ct-ints>*{flex:none}
   .ct-keyhint{display:none}
 }
+/* 행사 전체 컨택 «전체 기업» — 한 기업 한 줄, 누르면 아래에 카드(contact-tab.js renderEvOrgs). 휴대폰은 한 줄을 세 줄로 접는다 */
+.ev-list{display:flex;flex-direction:column}
+.ev-hd,.ev-row{display:grid;grid-template-columns:minmax(170px,1.4fr) minmax(170px,1.5fr) minmax(64px,.6fr) minmax(170px,1.2fr) 64px 148px;gap:4px 12px;align-items:center}
+.ev-hd{position:sticky;top:0;z-index:2;padding:6px 10px 6px 14px;background:var(--i8);border-bottom:1px solid var(--i6);font-size:var(--fs-11);font-weight:600;color:var(--i3)}
+.ev-row{padding:7px 10px;background:var(--W);border-bottom:1px solid var(--i7);border-left:4px solid transparent;font-size:var(--fs-12);color:var(--i2);cursor:pointer}
+.ev-row:hover{background:var(--i9)}
+.ev-row.neg{border-left-color:var(--re)}
+.ev-row.on{background:var(--ad);border-left-color:var(--a)}
+.ev-nm{border:0;background:none;padding:0;font:inherit;font-size:var(--fs-13);font-weight:700;color:var(--i1);text-align:left;cursor:pointer;word-break:keep-all;overflow-wrap:anywhere}
+.ev-c-nm,.ev-c-rd,.ev-c-ow{display:flex;align-items:center;flex-wrap:wrap;gap:3px 6px;min-width:0}
+.ev-c-ow span{white-space:nowrap}
+.ev-dim{font-size:var(--fs-11);color:var(--i4)}.ev-call{font-size:var(--fs-11);font-weight:600;color:var(--am)}
+.ev-open{display:flex;flex-direction:column;gap:6px;padding:8px 10px 12px;background:var(--i8);border-left:4px solid var(--a);border-bottom:1px solid var(--i6);font-size:var(--fs-11)}
+.ev-lines{display:flex;align-items:center;flex-wrap:wrap;gap:5px 6px;color:var(--i2)}
+.ev-go{margin-left:auto;color:var(--a)}
+.ev-feed{display:flex;flex-direction:column;gap:3px}
+.ev-h{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 6px;color:var(--i3)}.ev-h b{color:var(--i2)}.ev-h a,.ev-more{font-size:var(--fs-11);color:var(--a)}
+.ev-h-r{font-weight:600;color:var(--i2)}.ev-h-n{flex:1 1 12rem;min-width:0;overflow-wrap:anywhere}
+.ev-fil{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px;font-size:var(--fs-11);color:var(--i4)}
+.ev-sel{max-width:220px;font-size:var(--fs-11);padding:3px 4px;border:1px solid var(--i6);border-radius:var(--rs);color:var(--i2)}.ev-sel.on{border-color:var(--a);color:var(--a)}
+.ev-list .ct-grp-div{margin:12px 0 4px}
+.ev-page{align-self:center;margin-top:12px}
+@media(max-width:768px){
+  .ev-hd,.ev-cnt{display:none}
+  .ev-row{grid-template-columns:minmax(0,1fr) auto;padding:10px}
+  .ev-c-nm{grid-area:1/1}.ev-c-st{grid-area:1/2}.ev-c-rd{grid-area:2/1/3/3}.ev-c-la{grid-area:3/1}.ev-c-in{grid-area:3/2;justify-self:end}.ev-c-ow{grid-area:4/1/5/3;color:var(--i3)}
+  .ev-nm{font-size:var(--fs-14)}
+  .ev-open{padding:8px 0 12px}.ev-lines,.ev-open>.ct-note-am{padding:0 10px}
+  .ev-lines .ct-chip{flex:1 1 100%;white-space:normal;padding:8px 12px}
+  .ev-sel{flex:1 1 30%;min-width:0;padding:7px 4px}
+}
 /* 컨택 «💬 상담 중»과 «상담 메모»(contact-tab.js dealForm, 12-13 B안) — «상담 중»인 줄에만 카드 아래에 붙는다.
    값이 있으면 한 줄 요약(.ct-deal-sum, 길면 줄 바꿈), [고치기]일 때만 4칸 입력. 보라 = 상담 중(카드 머리 pill p-purple과 같은 색) */
 .ct-deal-on{color:var(--pu) !important;font-weight:600}

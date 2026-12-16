@@ -40,6 +40,7 @@ import { markSalesTargets } from '../domain/sales-targets.js';
 import { openOrgAddModal } from '../features/companies/org-add.js';   // 공용 «기업 추가» 창
 import { aiContactPitch } from '../api/ai.js';
 import { upsertContact, otherOrgContact, otherOrgNote } from '../api/contacts.js';
+import { buildOrgRows, pickLine, orderRows, orgHit, emptyOrgFilter, attemptOrgKey } from '../domain/contact-org-rows.js';   // 행사 전체 «전체 기업» 묶기·상태·정렬
 /* 카드 «✨ AI에게 묻기»·«결과 고르기 도움»(TM 결과 규칙표) — 그 파일은 이 탭을 import하지 않는다(카드 상태는 setAiAskContext로 넘김) */
 import { aiAskHtml, ruleHintHtml, updateRuleHint, setAiAskContext, aiFillOf, clearAiFill } from '../features/contact/contact-ai-ask.js';   // 연락처 한 길(서버 contactUpserter) — «담당자로 바꾸기»·«담당자 추가»
 
@@ -228,8 +229,8 @@ export const isGoal = (m) => !!(m.goal_at || exhOf(m));
 
 /* 이 줄이 지금 무엇을 할 차례인가 — «2차 TM» 줄은 2차 기록만 본다(domain/rounds.js phaseAttempts, 이미 거른 기록이 와도 같다).
    2차 기록이 없으면 «처음 걸 곳». 다만 1차에 정해 둔 다음 연락일이 아직이면 그날까지 기다린다(2차 나누기 때 오늘 뒤 날짜만 남김) */
-export function memberState(m, atts = attemptsOf(m.id)){
-  if(isGoal(m) || m.closed_at) return 'done';
+export function memberState(m, atts = attemptsOf(m.id), goal = isGoal(m)){
+  if(goal || m.closed_at) return 'done';
   atts = phaseAttempts(m, atts).cur;
   const t = today();
   if(m.hold_until && m.hold_until > t) return 'wait';
@@ -327,9 +328,8 @@ export const currentRoundId = () => curRoundId;
 /* ══════════════════════════════════════════
    가운데 — 오늘 할 컨택
 ══════════════════════════════════════════ */
-function matchQ(m, q){
+function matchQ(m, q, co = coOf(m.org_id)){
   if(!q) return true;
-  const co = coOf(m.org_id);
   const hay = [memberName(m), co?.nameEn, m.source, m.caution,
     ...fullContacts(co).flatMap(c => [c.nameKo, c.nameEn, c.phone1, c.phone2, c.email1])]
     .filter(Boolean).join(' ').toLowerCase();
@@ -339,7 +339,16 @@ function matchQ(m, q){
 export function renderToday(){
   const el = document.getElementById('v-today');
   if(!el) return;
-  if(evAll){ renderEventAll(el); pruneDealDrafts(); return; }
+  if(evAll){
+    /* 펼친 줄(또는 방금 누른 줄)은 화면의 같은 높이에 둔다 — 위 카드가 접히거나 결과를 남겨도 보던 자리가 밀리지 않게 */
+    const hold = evAllTab === 'orgs' ? evAnchor || evOpen : '', y = hold ? evRowEl(hold)?.getBoundingClientRect().top : undefined, top = el.scrollTop;
+    evAnchor = '';
+    renderEventAll(el);
+    el.scrollTop = top;
+    const row = y === undefined ? null : evRowEl(hold);
+    if(row) el.scrollTop += row.getBoundingClientRect().top - y;
+    markCur(); pruneDealDrafts(); return;
+  }
   const r = roundById(curRoundId);
   const addLbl = document.getElementById('crm-add-lbl');
   if(addLbl && crmV === 'today') addLbl.textContent = r ? '명단 채우기' : '차수 만들기';
@@ -514,8 +523,9 @@ export function renderToday(){
 
 /* ══════════════════════════════════════════
    행사 전체 컨택 — 한 행사의 모든 차수를 한눈에
+   탭 «전체 기업»: 기업마다 한 줄(연락 전도), 누르면 그 자리에서 카드가 펼쳐져 결과를 남긴다(12-16 오너 «기록까지»)
    탭 «차수별»: 명단·연락함·지금 할 곳·목표 달성 / 탭 «연락 기록»: 모든 기록(최근 것부터).
-   기업을 누르면 그 차수 명단의 줄로 간다(openRoundMember).
+   «연락 기록»에서 기업을 누르면 그 차수 명단의 줄로 간다(openRoundMember).
 ══════════════════════════════════════════ */
 let evAll = null;                  // 보고 있는 행사 key — 있으면 차수 대신 행사 전체를 보인다
 let evAllRound = '';               // 기록 거르기 — 차수
@@ -528,13 +538,13 @@ let evAllLast = null;   // 마지막으로 그린 기업별 묶음 — 엑셀로
 export function exportEvAllCoXlsx(){
   if(!evAllLast || !window.XLSX){ alert('엑셀 도구를 불러오지 못했어요. 새로고침 후 다시 해 주세요.'); return; }
   const { k, coRows, mById } = evAllLast;
-  const line = (a) => `${String(a.at || '').slice(0, 10)} ${a.channel || ''} ${REACTIONS[a.reaction]?.label || a.reaction || ''}${a.by_name ? ` (${a.by_name})` : ''}${[a.contact_name, a.note].filter(Boolean).length ? ' — ' + [a.contact_name, a.note].filter(Boolean).join(' · ') : ''}`;
+  const line = (a, many) => `${String(a.at || '').slice(0, 10)} ${many ? `[${roundById(a.round_id)?.name || ''}] ` : ''}${a.channel || ''} ${REACTIONS[a.reaction]?.label || a.reaction || ''}${a.by_name ? ` (${a.by_name})` : ''}${[a.contact_name, a.note].filter(Boolean).length ? ' — ' + [a.contact_name, a.note].filter(Boolean).join(' · ') : ''}`;
   /* 기업 옆 기업DB 대표 전화·대표 메일(12-09) */
   const rows = [['기업', '대표 전화', '대표 메일', '차수', '건', '마지막 연락', '마지막 반응', '담당', '연락 내용(최근 먼저)']];
   coRows.forEach(xs => { const a0 = xs[0], m = mById.get(a0.member_id), rep = repOf(m ? m.org_id : a0.org_id);
     rows.push([m ? memberName(m) : coName(a0.org_id) || '', rep.phone, rep.email, [...new Set(xs.map(a => roundById(a.round_id)?.name).filter(Boolean))].join(', '),
       xs.length, String(a0.at || '').slice(0, 10), REACTIONS[a0.reaction]?.label || a0.reaction || '',
-      [...new Set(xs.map(a => a.by_name).filter(Boolean))].join(', '), xs.map(line).join(String.fromCharCode(10))]); });
+      [...new Set(xs.map(a => a.by_name).filter(Boolean))].join(', '), xs.map(a => line(a, manyRounds(xs))).join(String.fromCharCode(10))]); });
   const ws = XLSX.utils.aoa_to_sheet(rows);
   ws['!cols'] = [{ wch: 28 }, { wch: 14 }, { wch: 24 }, { wch: 22 }, { wch: 6 }, { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 90 }];
   const wb = XLSX.utils.book_new();
@@ -542,11 +552,14 @@ export function exportEvAllCoXlsx(){
   const name = [evLabel(k), '연락기록_기업별', evAllBy, evAllCh, today()].filter(Boolean).join('_').replace(/[<>:"|?*\/]/g, '');
   XLSX.writeFile(wb, `${name}.xlsx`);
 }
+const manyRounds = (xs) => new Set(xs.map(a => a.round_id)).size > 1;   // 한 기업의 기록이 여러 차수에 걸치면 줄마다 차수 이름을 붙인다
 export function setEvAllView(v){ evAllView = v === 'company' ? 'company' : 'list'; evAllLimit = 200; renderToday(); }
-let evAllTab = 'rounds';            // 'rounds' 차수별 | 'log' 연락 기록
-export function setEvAllTab(t){ evAllTab = t === 'log' ? 'log' : 'rounds'; renderToday(); }
+let evAllTab = 'orgs';              // 'orgs' 전체 기업 | 'rounds' 차수별 | 'log' 연락 기록
+export function setEvAllTab(t){ evAllTab = ['rounds', 'log'].includes(t) ? t : 'orgs'; renderToday(); }
+export const eventAllOn = () => !!evAll;   // 위쪽 + 단추(crm-tab.js crmAdd) — 행사 전체에서는 «명단 채우기»가 아니라 «차수 만들기»
 export function pickEventAll(k){
   evAll = k; evAllRound = ''; evAllReact = ''; evAllBy = ''; evAllCh = ''; evAllLimit = 200;
+  evAllTab = 'orgs'; evF = emptyOrgFilter(); closeEvOrg(); evLimit = EV_PAGE;
   window.switchCV?.('today');
   renderRoundNav(); renderToday();
 }
@@ -563,7 +576,7 @@ function renderEventAll(el){
   if(addLbl && crmV === 'today') addLbl.textContent = '차수 만들기';
   const rids = new Set(rounds.map(r => r.id));
   const q = ((document.getElementById('crm-q') || {}).value || '').toLowerCase().split(/\s+/).filter(Boolean);
-  const rows = rounds.map(r => {
+  const rows = evAllTab !== 'rounds' ? [] : rounds.map(r => {
     const all = membersOf(r.id).map(m => { const atts = attemptsOf(m.id); return { m, atts, cur: phaseAttempts(m, atts).cur, st: memberState(m, atts) }; });
     /* 연락함 = 이번 차수 기록이 있는 곳(«2차 TM» 줄은 2차) — 차수 머리 «연락함» 칩·담당자 비교 요약과 같은 기준(12-14) */
     return { r, n: all.length, contacted: all.filter(x => x.cur.length).length,
@@ -590,11 +603,12 @@ function renderEventAll(el){
   const reacts = [...new Set(evAtts.map(a => a.reaction).filter(Boolean))];
   const bys = [...new Set(evAtts.map(callerOf))].sort();
   const chs = [...new Set(evAtts.map(a => a.channel).filter(Boolean))].sort();
-  /* 기업별 — 거른 기록을 곳(명단 줄)마다 묶는다, 최근 연락한 곳 먼저 */
+  /* 기업별 — 거른 기록을 기업(org_id)마다 묶는다, 최근 연락한 곳 먼저. 전에는 명단 줄마다 묶어 두 차수에 든 기업이 두 줄이었다(12-16) */
   const byCo = new Map();
-  atts.forEach(a => { const key = a.member_id || ('o:' + a.org_id); if(!byCo.has(key)) byCo.set(key, []); byCo.get(key).push(a); });
+  atts.forEach(a => { const key = attemptOrgKey(a, mById); if(!byCo.has(key)) byCo.set(key, []); byCo.get(key).push(a); });
   const coRows = [...byCo.values()];
   evAllLast = { k, coRows, mById };
+  const evOrgs = evAllTab === 'orgs' ? renderEvOrgs(k, rounds) : null;
   const th = 'text-align:left;padding:5px 8px;font-size:var(--fs-11);color:var(--i4);font-weight:600;border-bottom:1px solid var(--i7);white-space:nowrap';
   const tdc = 'padding:5px 8px;font-size:var(--fs-12);border-bottom:1px solid var(--i8)';
   const num = (v, c) => `<td style="${tdc};text-align:right${c ? `;color:${c}` : ''}">${v}</td>`;
@@ -608,9 +622,9 @@ function renderEventAll(el){
         <span class="pill p-gray">${escapeHtml(evLabel(k))}</span>
         <span style="font-size:var(--fs-11);color:var(--i4)">차수 ${rounds.length} · 기업 ${orgN}곳 · 기록 ${evAtts.length}건</span>
       </div>
-      <div style="display:inline-flex;gap:4px;margin-top:10px">${[['rounds', `차수별 (${rounds.length})`], ['log', `연락 기록 (${evAtts.length})`]].map(([t, l]) =>
+      <div style="display:inline-flex;gap:4px;margin-top:10px">${[['orgs', `전체 기업 (${orgN})`], ['rounds', `차수별 (${rounds.length})`], ['log', `연락 기록 (${evAtts.length})`]].map(([t, l]) =>
         `<button class="btn bs${evAllTab === t ? ' bp' : ''}" onclick="setEvAllTab('${t}')">${l}</button>`).join('')}</div>
-      ${evAllTab === 'rounds' ? `<div style="overflow-x:auto;margin-top:10px">
+      ${evAllTab === 'orgs' ? evOrgs.head : evAllTab === 'rounds' ? `<div style="overflow-x:auto;margin-top:10px">
         <table style="width:100%;border-collapse:collapse">
           <thead><tr><th style="${th}">차수</th><th style="${th}">담당</th><th style="${th};text-align:right">명단</th><th style="${th};text-align:right">연락함</th>
             <th style="${th};text-align:right">지금 할 곳</th><th style="${th};text-align:right">목표 달성</th><th style="${th};text-align:right">기록</th></tr></thead>
@@ -632,7 +646,7 @@ function renderEventAll(el){
           ${evAllView === 'company' ? '<button class="btn bs" onclick="exportEvAllCoXlsx()">엑셀로 받기</button>' : ''}</span>
       </div>`}
     </div>
-    ${evAllTab !== 'log' ? '' : `<div class="sec-rows">
+    ${evAllTab === 'orgs' ? evOrgs.body : evAllTab !== 'log' ? '' : `<div class="sec-rows">
       ${!atts.length ? `<div class="empty" style="height:auto;padding:30px 10px"><p style="font-size:var(--fs-12)">${evAtts.length ? '해당하는 기록이 없어요' : '이 행사에 아직 연락 기록이 없어요'}</p></div>`
         : evAllView === 'company' ? `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;background:var(--W)">
           <thead><tr><th style="${th}">기업</th><th style="${th}">차수</th><th style="${th};text-align:right">건</th><th style="${th}">마지막</th><th style="${th}">마지막 반응</th><th style="${th}">담당</th><th style="${th}">연락 내용(최근 먼저)</th></tr></thead>
@@ -645,7 +659,7 @@ function renderEventAll(el){
               <td style="${tdc};color:var(--i4);white-space:nowrap;vertical-align:top">${escapeHtml(String(a0.at || '').slice(0, 10))}</td>
               <td style="${tdc};vertical-align:top"><span class="pill ${REACTIONS[a0.reaction]?.cls || 'p-gray'}">${escapeHtml(REACTIONS[a0.reaction]?.label || a0.reaction || '')}</span></td>
               <td style="${tdc};white-space:nowrap;vertical-align:top">${escapeHtml([...new Set(xs.map(a => a.by_name).filter(Boolean))].join(', '))}</td>
-              <td style="${tdc};color:var(--i3);line-height:1.6">${xs.map(a => escapeHtml(`${String(a.at || '').slice(5, 10)} ${a.channel || ''} ${REACTIONS[a.reaction]?.label || ''}${a.by_name ? ` (${a.by_name})` : ''}${[a.contact_name, a.note].filter(Boolean).length ? ' — ' + [a.contact_name, a.note].filter(Boolean).join(' · ') : ''}`)).join('<br>')}</td></tr>`;
+              <td style="${tdc};color:var(--i3);line-height:1.6">${xs.map(a => escapeHtml(`${String(a.at || '').slice(5, 10)} ${manyRounds(xs) ? `[${roundById(a.round_id)?.name || ''}] ` : ''}${a.channel || ''} ${REACTIONS[a.reaction]?.label || ''}${a.by_name ? ` (${a.by_name})` : ''}${[a.contact_name, a.note].filter(Boolean).length ? ' — ' + [a.contact_name, a.note].filter(Boolean).join(' · ') : ''}`)).join('<br>')}</td></tr>`;
           }).join('')}</tbody></table></div>
           ${coRows.length > evAllLimit ? `<div style="text-align:center;margin-top:8px"><button class="btn" onclick="evAllMore()">${coRows.length - evAllLimit}곳 더 보기</button></div>` : ''}`
         : `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;background:var(--W)">
@@ -666,14 +680,184 @@ function renderEventAll(el){
     </div>`}`;
 }
 
-/* 기다림이 언제 풀리나 — 연락 자제일 › 다음 연락일 › 부재중 다시 걸 시각 */
-function waitUntil(m, atts){
-  const t = today();
-  if(m.hold_until && m.hold_until > t) return m.hold_until.slice(5);
-  if(m.next_at && m.next_at > t) return m.next_at.slice(5);
-  const ra = retryAt(m, atts);
-  return ra ? (ra.slice(0, 10) === t ? ra.slice(11) : ra.slice(5)) : '';
+/* ══════════════════════════════════════════
+   행사 전체 컨택 › 전체 기업 — 기업마다 한 줄, 누르면 그 자리에서 카드(12-16 C안)
+   묶기·상태·정렬은 domain/contact-org-rows.js. 카드는 차수 화면과 같은 card() — 기록은 고른 명단 줄 하나에만 남는다.
+   한꺼번에 하는 단추(메일 보내기·명단 채우기)는 두지 않는다 — 수천 곳에 한 번에 나가는 사고를 막는다.
+══════════════════════════════════════════ */
+const EV_PAGE = 150;
+let evF = emptyOrgFilter();        // 거르기 { st, round, owner, int }
+let evOpen = '';                   // 펼친 기업(org_id) — 한 번에 하나
+let evPicked = '';                 // 펼친 기업에서 결과를 남길 명단 줄 id
+let evKeep = null;                 // 마지막으로 그린 순서 — 카드를 펼친 동안 이 자리를 지킨다
+let evLimit = EV_PAGE;
+let evAnchor = '';                 // 다시 그릴 때 화면 높이를 지킬 줄
+let evQ = '';                      // 마지막 검색어 — 바뀌면 접고 다시 세운다
+let evRowsNow = [];                // 마지막으로 만든 기업 줄(거르기 전)
+const evRowEl = (org) => document.getElementById('ev-' + org);
+
+/* 이 행사의 명단 줄 → 기업 줄 */
+function evOrgRows(rounds){
+  const ri = new Map(rounds.map((r, i) => [r.id, { r, i }]));
+  const attsBy = new Map();
+  CONTACT_ATTEMPTS.forEach(a => { if(!attsBy.has(a.member_id)) attsBy.set(a.member_id, []); attsBy.get(a.member_id).push(a); });
+  const coBy = new Map(coList().map(c => [String(c.key), c]));
+  const cells = ROUND_MEMBERS.filter(m => ri.has(m.round_id)).sort((a, b) => ri.get(a.round_id).i - ri.get(b.round_id).i).map(m => {
+    const { r } = ri.get(m.round_id), { cur, prev } = phaseAttempts(m, newestFirst(attsBy.get(m.id) || []));
+    const goal = isGoal(m), st = memberState(m, cur, goal);
+    return { m, r, cur, prev, st, goal, dnc: isDnc(m), owner: ownerOf(m), mine: isMeRep(m.assignee || r.owner, currentUser), until: st === 'wait' ? waitKey(m, cur) : '' };
+  });
+  const rows = buildOrgRows(cells, {
+    interestOf,
+    nameOf: (org, list) => coName(coBy.get(org)) || list[0].m.org_name || '(이름 없음)',
+    /* 차수 명단의 «전화번호 없음»과 같은 기준 — 전화 차수에 든 곳인데 대표 전화도 담당자 전화도 없다 */
+    noTelOf: (org, list) => list.some(c => (c.r.channel || 'TM') === 'TM') && !String(coBy.get(org)?.phone || '').trim()
+      && !fullContacts(coBy.get(org)).some(p => !hasLeft(p) && !isWalkInOnly(p) && (p.phone1 || p.phone2)),
+  });
+  rows.forEach(x => {
+    x.co = coBy.get(x.org) || null;
+    x.deal = x.cells.some(c => isDeal(c.m));
+    x.calling = x.cells.map(c => ({ c, call: callingOf(c.m) })).find(y => y.call && !y.call.me) || null;
+  });
+  return rows;
 }
+
+/* 펼친 카드를 접는다 — 담당자 칸·안 고친 «담당·표시» 칸은 닫아 둔다(열린 채면 팀원 기록 받기가 멈춘다). 쓰던 메모는 남는다 */
+function closeEvOrg(){
+  if(evPicked){
+    delete personForm[evPicked];
+    if(editOpen.has(evPicked) && !editDirty(evPicked)) editOpen.delete(evPicked);
+  }
+  evOpen = ''; evPicked = '';
+}
+function openEvOrg(org, mid = ''){
+  const x = evRowsNow.find(y => y.org === org);
+  if(!x) return;
+  const was = activeMid;
+  if(evOpen !== org) closeEvOrg();
+  evOpen = evAnchor = org;
+  evPicked = activeMid = pickLine(x.cells, mid).m.id;   // 펼친 동안 고정 — 결과를 남겨 그 줄이 끝나도 카드가 다른 차수로 바뀌지 않게
+  renderToday();
+  if(was && was !== activeMid) noteLeftDraft(was);
+}
+export function toggleEvOrg(org, e){
+  if(evOpen !== org) openEvOrg(org);
+  else { const was = evPicked; closeEvOrg(); renderToday(); noteLeftDraft(was); }
+  if(e && e.detail === 0) evRowEl(org)?.querySelector('button')?.focus();   // 키보드로 눌렀으면 손이 있던 자리로
+}
+export function pickEvLine(org, mid){ openEvOrg(org, mid); }
+/* «쓰던 글로 가기» — 접은 카드를 다시 펼친다. 거르기에 가려졌거나 «더 보기» 아래여도 펼친 줄은 늘 그린다 */
+function openEvLine(mid){
+  const m = ROUND_MEMBERS.find(x => x.id === mid);
+  if(m) openEvOrg(String(m.org_id), mid);
+}
+export function setEvOrgFil(kind, v){
+  evF = { ...evF, [kind]: v }; evLimit = EV_PAGE;
+  closeEvOrg(); renderToday();
+}
+export function evOrgsMore(){ evLimit += EV_PAGE; renderToday(); }
+
+const EV_ST = { todo: '처음 걸 차례', again: '다시 걸 차례', wait: '기다림', done: '끝남' };
+const evRound = (r) => `${r.channel || 'TM'} · ${r.name || '(이름 없음)'}`;
+function evRow(x){
+  const on = evOpen === x.org, l = x.last, o = escAttr(x.org);
+  const st = x.dnc ? ['p-red', `🚫 ${DNC}`] : x.goal ? ['p-green', '끝남 · 목표 달성'] : [STATES[x.st].cls, EV_ST[x.st] + (x.until ? ` · ${waitLabel(x.until)}부터` : '')];
+  return `<div class="ev-row${on ? ' on' : ''}${x.neg ? ' neg' : ''}" id="ev-${escapeHtml(x.org)}" onclick="toggleEvOrg('${o}',event)">
+    <div class="ev-c-nm"><button type="button" class="ev-nm" aria-expanded="${on}">${on ? '▾' : '▸'} ${escapeHtml(x.name)}</button>
+      ${x.deal ? `<span class="pill p-purple">💬 ${DEAL}</span>` : ''}${x.noTel ? '<span class="ev-dim">번호 없음</span>' : ''}${x.calling ? `<span class="ev-call">📞 ${escapeHtml(x.calling.call.by)} 거는 중</span>` : ''}</div>
+    <div class="ev-c-rd">${x.cells.map(c => `<span class="pill p-gray">${escapeHtml(evRound(c.r))}</span>`).join('')}</div>
+    <div class="ev-c-ow">${x.owners.map(n => `<span>${escapeHtml(n)}</span>`).join('')}</div>
+    <div class="ev-c-la">${l ? `${escapeHtml(String(l.at || '').slice(5, 10))} ${escapeHtml(l.channel || '')} ${escapeHtml(REACTIONS[l.reaction]?.label || l.reaction || '')} <span class="ev-dim">${escapeHtml(callerOf(l))}</span>`
+      : `<span class="ev-dim">${x.prev.length ? '2차 연락 전' : '연락 전'}</span>`}</div>
+    <div class="ev-c-in">${x.int ? `<span class="pill ${REACTIONS[x.int].cls}">${INTEREST[x.int]}</span>` : ''}</div>
+    <div class="ev-c-st"><span class="pill ${st[0]}">${escapeHtml(st[1])}</span></div>
+  </div>${on ? evCard(x) : ''}`;
+}
+/* 펼친 자리 — 차수 칩(여러 차수일 때 고르기) + 그 명단 줄의 카드 */
+function evCard(x){
+  const c = pickLine(x.cells, evPicked);
+  evPicked = c.m.id;   // 고른 줄이 명단에서 빠졌으면 남은 줄로
+  const mid = escAttr(c.m.id), o = escAttr(x.org), many = x.cells.length > 1;
+  const l = x.last, other = x.calling && x.calling.c !== c ? x.calling : null;
+  /* 다른 차수에서 방금(30분 안) 팀원이 연락했으면 — 카드는 그 줄의 기록만 보므로 여기서 알린다 */
+  const recent = l && l.member_id !== c.m.id && l.by_email && l.by_email !== currentUser?.email
+    && Date.now() - new Date(String(l.at).replace(' ', 'T')).getTime() < 30 * 60000;
+  return `<div class="ev-open">
+    <div class="ev-lines">${many ? `<b>결과를 남길 차수</b>${x.cells.map(y => `<button type="button" class="ct-chip${y === c ? ' on' : ''}" aria-pressed="${y === c}" onclick="pickEvLine('${o}','${escAttr(y.m.id)}')">${escapeHtml(evRound(y.r))}<span class="ct-chip-of">${escapeHtml(y.owner)} · ${EV_ST[y.st]}</span></button>`).join('')}`
+      : `<span class="ev-dim">${escapeHtml(evRound(c.r))} · ${escapeHtml(c.owner)}</span>`}
+      <a href="javascript:void(0)" class="ev-go" onclick="openRoundMember('${mid}')">차수 명단에서 보기</a></div>
+    ${other ? `<div class="ct-note-am">📞 ${escapeHtml(other.call.by)} 님이 «${escapeHtml(other.c.r.name || '')}» 차수로 거는 중이에요</div>` : ''}
+    ${recent ? `<div class="ct-note-am">${escapeHtml(callerOf(l))} 님이 «${escapeHtml(roundById(l.round_id)?.name || '')}» 차수로 ${escapeHtml(String(l.at).slice(11, 16))}에 연락했어요</div>` : ''}
+    ${isDeal(c.m) ? ownerList(c.r) : ''}
+    ${card(c.r, { m: c.m, atts: c.cur, prev: c.prev, st: c.st, dncElse: x.dnc && !c.dnc, feed: evFeed(x, c) })}
+  </div>`;
+}
+/* 통화·메일 이력 한 줄기 — 이 행사·이 기업의 모든 차수, 최근 것부터. «2차 TM» 줄의 1차 기록은 카드처럼 접어 둔다 */
+const EV_FEED = 5;
+function evFeed(x, c){
+  const key = 'ev:' + x.org, k = escAttr(key), me = currentUser?.email;
+  const undoable = new Set(x.cells.map(y => y.cur[0]).filter(a => a && a.by_email === me).map(a => a.id));   // 줄마다 내가 남긴 마지막 기록
+  const line = (a, live) => `<div class="ev-h">
+      <b>${escapeHtml(String(a.at || '').slice(5, 16))}</b><span class="ev-h-r">${escapeHtml(roundById(a.round_id)?.name || '')}</span>
+      <span>${escapeHtml(callerOf(a))} · ${escapeHtml(a.channel || '')}</span>
+      <span class="pill ${REACTIONS[a.reaction]?.cls || 'p-gray'}">${escapeHtml(REACTIONS[a.reaction]?.label || a.reaction || '')}</span>
+      <span class="ev-h-n">${escapeHtml([a.contact_name, a.note].filter(Boolean).join(' · '))}</span>
+      ${live && a.member_id === c.m.id && a.by_email && a.by_email === me && savedEdit[c.m.id] !== a.id ? `<a href="javascript:void(0)" onclick="editContactSavedMemo('${escAttr(c.m.id)}','${escAttr(a.id)}')">메모 수정</a>` : ''}
+      ${live && undoable.has(a.id) ? `<a href="javascript:void(0)" onclick="undoContactAttempt('${escAttr(a.id)}')">되돌리기</a>` : ''}</div>`;
+  const all = histOpen.has(key), cur = all ? x.cur : x.cur.slice(0, EV_FEED);
+  return `<div class="ev-feed">
+    ${x.cur.length ? `<div class="ct-sub">통화·메일 이력 ${x.cur.length}건</div>${cur.map(a => line(a, true)).join('')}
+      ${x.cur.length > EV_FEED ? `<a href="javascript:void(0)" class="ev-more" onclick="toggleContactHist('${k}')">${all ? '이력 접기' : `이력 ${x.cur.length - EV_FEED}건 더`}</a>` : ''}`
+      : `<div class="ct-last ct-last-none">${x.prev.length ? '2차 연락 전 — 2차 기록이 아직 없어요' : '연락 전 — 아직 기록이 없어요'}</div>`}
+    ${x.prev.length ? `<a href="javascript:void(0)" class="ct-prev" onclick="toggleContactPrev('${k}')">${prevOpen.has(key) ? '▴ 1차 기록 접기' : `▸ 1차 기록 ${x.prev.length}건`}</a>${prevOpen.has(key) ? x.prev.map(a => line(a, false)).join('') : ''}` : ''}
+  </div>`;
+}
+
+function renderEvOrgs(k, rounds){
+  const q = ((document.getElementById('crm-q') || {}).value || '').trim();
+  if(q !== evQ){ evQ = q; evLimit = EV_PAGE; closeEvOrg(); }
+  const rows = evRowsNow = evOrgRows(rounds);
+  if(evOpen && !rows.some(x => x.org === evOpen)) closeEvOrg();
+  /* 칩 숫자 = 차수·담당·관심도·검색으로 거른 뒤의 수 — 누른 칩과 목록이 어긋나지 않게 */
+  const base = rows.filter(x => orgHit(x, { ...evF, st: 'all' }) && (!q || x.cells.some(c => matchQ(c.m, q, x.co))));
+  const n = (st) => base.filter(x => orgHit(x, { ...evF, st })).length;
+  const shown = new Set(base.filter(x => orgHit(x, evF)));
+  const { list, keep } = orderRows(rows.filter(x => shown.has(x) || x.org === evOpen), evOpen ? evKeep : null);
+  evKeep = keep;
+  const chip = (st, label, color = '') => `<button type="button" class="ct-chip${evF.st === st ? ' on' : ''}" aria-pressed="${evF.st === st}" onclick="setEvOrgFil('st','${st}')">${label} <b${color ? ` style="color:${color}"` : ''}>${n(st)}</b></button>`;
+  const sel = (kind, all, opts) => `<select class="ev-sel${evF[kind] ? ' on' : ''}" aria-label="${all}" onchange="setEvOrgFil('${kind}',this.value)"><option value="">${all}</option>${opts.map(([v, l]) => `<option value="${escapeHtml(v)}"${v === evF[kind] ? ' selected' : ''}>${escapeHtml(l)}</option>`).join('')}</select>`;
+  const owners = [...new Set(rows.flatMap(x => x.owners))].sort((a, b) => a.localeCompare(b, 'ko'));
+  const ownN = (o) => rows.filter(x => (o === '__me' ? x.mine : x.owners.includes(o))).length;
+  const at = list.findIndex(x => x.org === evOpen), lim = Math.max(evLimit, at + 1);
+  const g = (i) => keep.get(list[i].org).g;
+  const cnt = (v) => list.filter((x, i) => g(i) === v).length;
+  const DIV = { 1: ['', '부정'], 2: [' ct-grp-tel', '전화번호 없음'] };
+  const body = list.slice(0, lim).map((x, i) => (g(i) && (!i || g(i - 1) !== g(i)) ? `<div class="ct-grp-div${DIV[g(i)][0]}">${DIV[g(i)][1]} ${cnt(g(i))}곳 — 아래</div>` : '') + evRow(x)).join('');
+  return {
+    head: `<div class="ct-chips">${chip('all', '전체')}${chip('now', '지금 걸 곳')}${chip('todo', '처음 걸 차례', 'var(--a)')}${chip('again', '다시 걸 차례', 'var(--am)')}${chip('wait', '기다림')}${chip('done', '끝남')}${chip('goal', '목표 달성', 'var(--g)')}
+        <span class="ct-sync"><span class="ct-keyhint">단축키 1~5 = 펼친 카드</span>
+          <span title="팀원이 남긴 기록을 30초마다 받아 와요">${lastSync ? `${escapeHtml(lastSync)} 받아 옴` : ''}
+            <a href="javascript:void(0)" onclick="syncContactNow()" style="color:var(--a)">지금 받기</a></span></span></div>
+      <div class="ev-fil">${sel('round', '차수 전체', rounds.map(r => [r.id, evRound(r) + (r.status === 'closed' ? ' (종료)' : '')]))}
+        ${sel('owner', '담당 전체', [['__me', `내 담당 (${ownN('__me')})`], ...owners.map(o => [o, `${o} (${ownN(o)})`])])}
+        ${sel('int', '관심도 전체', [...Object.entries(INTEREST), ['none', '관심 기록 없음'], ['noanswer', REACTIONS.noanswer.label], ['deal', DEAL], ['dnc', DNC]])}
+        <span class="ev-cnt">${shown.size}곳</span></div>`,
+    body: `<div class="sec-rows ev-list">
+      <div class="ev-hd"><span>기업</span><span>차수</span><span>담당</span><span>마지막 컨택</span><span>관심도</span><span>상태</span></div>
+      ${body || `<div class="empty" style="height:auto;padding:30px 10px"><p style="font-size:var(--fs-12)">${rows.length ? '해당하는 기업이 없어요' : '이 행사 차수에 아직 명단이 없어요'}</p></div>`}
+      ${list.length > lim ? `<button type="button" class="btn ev-page" onclick="evOrgsMore()">${list.length - lim}곳 더 보기</button>` : ''}</div>`,
+  };
+}
+
+/* 기다림이 언제 풀리나 — 연락 자제일 › 다음 연락일 › 부재중 다시 걸 시각 */
+function waitKey(m, atts){
+  const t = today();
+  if(m.hold_until && m.hold_until > t) return m.hold_until;
+  if(m.next_at && m.next_at > t) return m.next_at;
+  return retryAt(m, atts);
+}
+const waitLabel = (u) => (!u ? '' : u.length > 10 && u.slice(0, 10) === today() ? u.slice(11) : u.slice(5));
+const waitUntil = (m, atts) => waitLabel(waitKey(m, atts));
 
 /* «AI에게 묻기»·«결과 고르기 도움»이 읽는 카드 상태(contact-ai-ask.js) — 그 파일이 이 탭을 import하지 않게 여기서 넘긴다 */
 function aiCtx(mid){
@@ -689,7 +873,7 @@ function aiCtx(mid){
 }
 setAiAskContext(aiCtx);
 
-function card(r, { m, atts, prev = [], st, int = interestOf(atts), dnc = isDnc(m), dncElse = false }){
+function card(r, { m, atts, prev = [], st, int = interestOf(atts), dnc = isDnc(m), dncElse = false, feed = null }){
   const verb = verbOf(r.channel);
   const ch = pickedChannel[m.id] || r.channel || 'TM';
   const people = peopleOf(m);
@@ -763,7 +947,7 @@ function card(r, { m, atts, prev = [], st, int = interestOf(atts), dnc = isDnc(m
             : `<a href="javascript:void(0)" class="ct-sub ct-add" onclick="openPersonForm('${escAttr(m.id)}','new')">+ 담당자 추가</a>`}
           ${personNote[m.id] ? `<div class="ct-pnote${personNote[m.id].warn ? ' warn' : ''}">${escapeHtml(personNote[m.id].text)}</div>` : ''}
         </div>
-        ${last ? `${atts.slice(0, 2).map((a, i) => `<div class="ct-last">
+        ${feed ?? `${last ? `${atts.slice(0, 2).map((a, i) => `<div class="ct-last">
           <b>${escapeHtml(String(a.at || '').slice(5))}</b> ${escapeHtml(a.by_name || '')} · ${escapeHtml(a.channel || '')}
           <span class="pill ${REACTIONS[a.reaction]?.cls || 'p-gray'}">${escapeHtml(REACTIONS[a.reaction]?.label || a.reaction || '')}</span>
           ${a.contact_name ? `· ${escapeHtml(a.contact_name)}` : ''} ${a.note ? `<span class="ct-last-n" title="${escAttr(a.note)}">· ${escapeHtml(a.note)}</span>` : ''}
@@ -772,7 +956,7 @@ function card(r, { m, atts, prev = [], st, int = interestOf(atts), dnc = isDnc(m
         </div>`).join('')}` : `<div class="ct-last ct-last-none">${prev.length ? '2차 연락 전 — 2차 기록이 아직 없어요' : '연락 전 — 아직 기록이 없어요'}</div>`}
         ${histOpen.has(m.id) ? hist(m, atts) : ''}
         ${prev.length ? `<a href="javascript:void(0)" class="ct-prev" onclick="toggleContactPrev('${escAttr(m.id)}')" title="1차 TM 때 남긴 기록 — 2차는 처음 거는 것처럼 묻도록 접어 뒀어요(오너 12-14). 상태·색·결과 칩은 2차 기록만 봐요">${prevOpen.has(m.id) ? '▴ 1차 기록 접기' : `▸ 1차 기록 ${prev.length}건`}</a>
-          ${prevOpen.has(m.id) ? hist(m, prev, false) : ''}` : ''}
+          ${prevOpen.has(m.id) ? hist(m, prev, false) : ''}` : ''}`}
         <div class="ct-meta">
           ${histLine(co)}
           ${co ? `<a href="javascript:void(0)" onclick="toggleContactCoSum('${escAttr(m.id)}')" class="ct-sum-tg">${coSumOpen.has(m.id) ? '▴ 기업 요약 접기' : '▾ 기업 요약'}</a>` : ''}
@@ -1923,6 +2107,7 @@ function noteLeftDraft(mid){
 }
 export function goContactCard(mid){
   document.getElementById('contact-toast')?.remove();
+  if(evAll && evAllTab === 'orgs' && !cardOf(mid)) openEvLine(mid);
   const c = cardOf(mid);
   if(!c){ contactToast('그 카드가 지금 목록에 없어요 — 거르기를 풀면 보여요. 쓰던 글은 그대로 있어요'); return; }
   activeMid = mid; markCur();
@@ -2035,7 +2220,7 @@ function markCur(){
    overlay-nav.js anyOverlayOpen으로 막는다 — 기업명 → 기업 정보 → 담당자를 누르면 연락처 서랍이 떠 있는데
    숫자 키가 서랍 뒤 카드에 기록됐다(12-02 리뷰) */
 const OVERLAYS = ['round-ed', 'round-fill', 'round-import', 'round-assign', 'round-move', 'round-remove', 'round-send', 'round-mail', 'co-peek'];
-const shortcutsOn = () => curApp === 'crm' && crmV === 'today' && !evAll && !!document.getElementById('v-today')?.offsetParent
+const shortcutsOn = () => curApp === 'crm' && crmV === 'today' && (!evAll || (evAllTab === 'orgs' && !!evOpen)) && !!document.getElementById('v-today')?.offsetParent
   && !OVERLAYS.some(id => document.getElementById(id)) && !anyOverlayOpen();
 document.addEventListener('mousedown', (e) => {
   const c = e.target.closest?.('#v-today [id^="rm-"]');
@@ -2921,6 +3106,7 @@ Object.assign(window, {
   toggleContactDeal, contactDealInput, saveContactDeal, setContactDealFil, restoreDealDraft, editContactDeal, closeContactDeal, dropContactDeal, keepContactDeal,
   editContactSavedMemo, contactSavedMemoInput, saveContactSavedMemo, closeContactSavedMemo, dropContactSavedMemo, keepContactSavedMemo, goContactCard,
   contactToastMemoInput, closeContactToastMemo, keepContactToastMemo, contactEditInput, dropContactEdit, keepContactEdit, closeRoundEditor, keepRoundEditor,
+  toggleEvOrg, pickEvLine, setEvOrgFil, evOrgsMore,
   pickRound, pickEventAll, setEvAllFil, evAllMore, setEvAllTab, setEvAllView, toggleNavClosed, exportRoundList, exportEvAllCoXlsx, setRoundNavMine, renderToday, setContactFil, contactShowMore, toggleContactHist, toggleContactPrev, toggleContactEdit, askContactPitch, closeContactPitch,
   pickContactPerson, pickContactChannel, recordContact, undoContactAttempt, setContactNext,
   toggleContactGoal, closeContactMember, reopenContactMember, saveContactMemberEdit, removeContactMember,

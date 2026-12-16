@@ -46,7 +46,7 @@ import { pendingMarkMsg } from '../shared/mail/pending-mark.js';
 import { varChipsHtml, registerVarResolver } from '../shared/mail/var-chips.js';
 import { eventVarValues } from '../shared/mail/mail-vars.js';
 import '../shared/mail/mail-original.js';   // window.openMailOriginal — 받은 메일 원문 보기
-import { renderToday, renderRoundNav, openFillRound, openRoundEditor } from './contact-tab.js';
+import { renderToday, renderRoundNav, openFillRound, openRoundEditor, eventAllOn } from './contact-tab.js';
 import { renderGrid, exportContactGrid } from './contact-grid.js';
 import { renderReport, copyDailyReport } from './contact-report.js';
 import './contact-mail.js';     // 차수 «메일 보내기» 창 (window.openRoundMail)
@@ -199,7 +199,7 @@ export function crmAdd() {
   if (crmV === 'grid') return exportContactGrid();
   if (crmV === 'report') return copyDailyReport();
   if (crmV !== 'today') return openModal();
-  if (!document.querySelector('#round-nav .nr.on')) return openRoundEditor();
+  if (eventAllOn() || !document.querySelector('#round-nav .nr.on')) return openRoundEditor();
   openFillRound();
 }
 
