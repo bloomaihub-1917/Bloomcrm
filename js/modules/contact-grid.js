@@ -15,7 +15,7 @@
 ══════════════════════════════════════════════════════════════ */
 import { CONTACT_ROUNDS, CONTACT_ATTEMPTS, ROUND_MEMBERS, crmV } from '../state.js';
 import { saveRoundMember } from '../api/exh-save.js';
-import { REACTIONS, memberState, currentRoundId, isGoal, interestOf, INTEREST } from './contact-tab.js';
+import { REACTIONS, memberState, currentRoundId, isGoal, goalOf, interestOf, INTEREST } from './contact-tab.js';
 import { roundById, membersOf, attemptsOf, memberName, peopleOf, coOf, fullContacts, evLabel, repOf, mailListAoa, MAIL_LIST_COLS, DEAL, isDeal, ownerOf, callerOf, isDmAtt, isDmAtt as isMailLine, isTmAtt, statCell, orgStats, callerCounts, NO_OWNER, canonicalSector, isTm2, phaseAttempts, coName } from '../domain/rounds.js';   // 담당·건 사람·채널·숫자 정본(domain/contact-stats.js)
 import { loadExcelJs } from './exh-export.js';
 import { showSaveErrorToast } from '../api.js';
@@ -216,7 +216,7 @@ function excelCells(c, r){
   const dm = asc.filter(a => isDmAtt(a, r)), tm = asc.filter(a => isTmAtt(a, r));
   const a0 = cur[0];
   return { dm1: md(dm[0]), dm2: md(dm[1]), tm1: md(tm[0]), tm2: md(tm[1]), tm3: md(tm[2]), tmN: tm.length,
-    b: a0 ? BUCKET[a0.reaction] : '', goal: c.m.goal_at || '', note: (cur.find(a => a.note && !isMailLine(a, r)) || {}).note || '' };
+    b: a0 ? BUCKET[a0.reaction] : '', goal: goalOf(c.m).day, note: (cur.find(a => a.note && !isMailLine(a, r)) || {}).note || '' };
 }
 /* «연락 x/y곳» 옆에 붙이는 TM·DM 진행 — « (TM 전화 a/b · DM 메일 c/b)», b는 대상(끝냄·부정 뺀 기업) */
 const progText = (s) => {
@@ -473,7 +473,7 @@ function listRow(x, no, rounds){
   const person = `<td class="l-pn">${who}${p?.titleKo ? ` <small>${escapeHtml(p.titleKo)}</small>` : ''}`;
   if(gShape === 'cols') return `<tr>${first}${person} <small>${tel}</small></td>${rounds.map(r => cellHtml(cs.find(y => y.r?.id === r.id)?.c, r, false, '').replace('<td ', `<td data-l="${escapeHtml(r.name)}" `)).join('')}</tr>`;
   if(gShape === 'rounds') return `<tr>${first}<td class="l-pt">${escapeHtml(`${at.r?.channel || 'TM'} · ${at.r?.name || ''}`)}</td>${person} <small>${tel}</small></td>${partCells(at.c, at.r, '')}</tr>`;
-  const e = excelCells({ m: cs.find(y => y.c.m.goal_at)?.c.m || at.c.m, sc: { cur } });
+  const e = excelCells({ m: cs.find(y => isGoal(y.c.m))?.c.m || at.c.m, sc: { cur } });
   const note = x.notes ? x.notes.flat().join(' · ') : e.note;
   const pill = (R ? `<span class="pill ${R.cls || 'p-gray'}">${escapeHtml(R.label)}</span>` : '<span class="cg-0">연락 전</span>')
     + (cs.some(y => isGoal(y.c.m)) ? '<span class="pill p-green">✓ 목표</span>' : cs.every(y => y.c.m.closed_at) ? '<span class="pill p-gray">끝냄</span>' : '') + (cs.some(y => isDeal(y.c.m)) ? `<span class="pill cg-deal">${DEAL}</span>` : '');
@@ -532,7 +532,7 @@ function reportRow(row, rounds){
   const sent = dm.filter(a => a.reaction !== 'bounce');
   const recv = dm.find(a => a.reaction === 'reply' || a.reaction === 'positive');
   const last = items.length ? BUCKET[items[items.length - 1].a.reaction] : '';
-  const goal = Object.values(row.cells).map(c => c.m.goal_at).filter(Boolean).sort()[0] || '';
+  const gs = Object.values(row.cells).map(c => goalOf(c.m)).filter(g => g.goal), goal = gs.map(g => g.day).filter(Boolean).sort()[0] || '';   // 확정일이 빈 곳은 O만
   const sector = co?.sector && co.sector !== '미분류' ? co.sector : '';
   return [
     null, [...row.sources].join(' · '), co?.country || '', sector, row.name, co?.nameEn || '',
@@ -543,11 +543,13 @@ function reportRow(row, rounds){
     toDate(dm[0]), toDate(dm[1]), sent.length ? 'O' : '', toDate(recv), recv ? 'O' : '',
     toDate(tm[0]), toDate(tm[1]), toDate(tm[2]), tm.length || '',
     last === '관심 상' ? 'O' : '', last === '관심 중·하' ? 'O' : '', last === '부정' ? 'O' : '',
-    goal ? 'O' : '', ymdDate(goal),
+    gs.length ? 'O' : '', ymdDate(goal),
     items.filter(x => x.a.note && !isMailLine(x.a)).map(x => `${String(x.a.at || '').slice(5, 10).replace('-', '/')} ${x.a.note}`).join('\n'),
   ];
 }
 
+/* 엑셀 머리 한 줄 — 달성·확정 날짜가 무엇인지(보고 탭 contact-report.js와 같은 기준) */
+const GOAL_DAY_NOTE = '목표 달성·확정 날짜는 전시 배정 확정일 — 확정일이 빈 곳은 달성(O)으로 세고 날짜 칸은 비워 둠';
 function addReportSheet(wb, name, rows, rounds){
   const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 4, xSplit: 6 }] });
   const box = { top: BORDER, left: BORDER, bottom: BORDER, right: BORDER };
@@ -612,7 +614,7 @@ export function followUpLine(c, r){
   const parts = [];
   const st = memberState(m, c.atts);
   const dm = r?.channel === 'DM';
-  if(isGoal(m)) parts.push(`목표 달성${m.goal_at ? ' ' + mdOf(m.goal_at) : ''}`);
+  if(isGoal(m)){ const day = goalOf(m).day; parts.push(`목표 달성${day ? ' ' + mdOf(day) : ''}`); }
   else if(m.closed_at) parts.push(`끝냄${m.closed_reason ? `(${m.closed_reason})` : ''}`);
   else parts.push(st === 'todo' ? (dm ? '보낼 차례' : '걸 차례') : st === 'again' ? (dm ? '다시 보낼 차례' : '다시 걸 차례') : '기다림');
   const next = !isGoal(m) && !m.closed_at ? (m.next_at || m.hold_until || '') : '';
@@ -804,7 +806,7 @@ function addSummarySheet(wb, { rounds, rows, listRows = rows, title, stamp, asOf
   const box = boxOf();
   ws.getCell(1, 1).value = title;
   ws.getCell(1, 1).font = { ...FONT, size: 13, bold: true };
-  ws.getCell(2, 1).value = `${stamp.text} 기준${asOf ? ` · 기준일 ${asOf}(주간·오늘 칸과 아래 특이사항은 그날 기준)` : ''} · 기업 목록은 TM 한 곳만(숫자는 명단 전체)`;
+  ws.getCell(2, 1).value = `${stamp.text} 기준${asOf ? ` · 기준일 ${asOf}(주간·오늘 칸과 아래 특이사항은 그날 기준)` : ''} · 기업 목록은 TM 한 곳만(숫자는 명단 전체) · ${GOAL_DAY_NOTE}`;
   ws.getCell(2, 1).font = { ...FONT, color: { argb: 'FF6B6860' } };
   const sd = staffData({ rounds, rows }, asOf);
   let y = writeStaffSummary(ws, 4, { shown: sd.list, today: sd.today, mon: sd.mon, dayLabel: asOf ? '기준일' : '오늘' });
@@ -858,7 +860,7 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
   const ws = wb.addWorksheet('현황표', { views: [{ state: 'frozen', ySplit: 4, xSplit: 4 }] });
   ws.getCell(1, 1).value = title;
   ws.getCell(1, 1).font = { ...FONT, size: 13, bold: true };
-  ws.getCell(2, 1).value = `${stamp.text} 기준 · TM 한 ${rows.length}곳 (명단 ${all.length}곳 중)`;
+  ws.getCell(2, 1).value = `${stamp.text} 기준 · TM 한 ${rows.length}곳 (명단 ${all.length}곳 중) · ${GOAL_DAY_NOTE}`;
   ws.getCell(2, 1).font = { ...FONT, color: { argb: 'FF6B6860' } };
   const nBase = BASE_COLS.length;
   ws.mergeCells(3, 1, 3, nBase);
@@ -891,7 +893,7 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
       vals.push(a ? String(a.at).slice(0, 10) : '',
         c.m.closed_at && !c.m.goal_at ? `끝냄${c.m.closed_reason ? `(${c.m.closed_reason})` : ''}` : a ? (REACTIONS[a.reaction]?.label || a.reaction) : '',
         (String(r.channel || 'TM').toUpperCase() === 'TM' ? excelCells(c, r).tmN : cur.length) || '',
-        c.m.goal_at ? `달성 ${c.m.goal_at}` : '',
+        (g => g.goal ? `달성${g.day ? ` ${g.day}` : ''}` : '')(goalOf(c.m)),
         // 엑셀에 손으로 적던 순서대로 — 오래된 것이 위
         cur.slice().reverse().filter(a => !isMailLine(a, r)).map(attLine).join('\n'));
     });

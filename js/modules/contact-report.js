@@ -12,10 +12,11 @@
    반응은 그날까지의 마지막 반응으로 본다. 지난 보고를 다시 만들 때 쓴다.
 ══════════════════════════════════════════════════════════════ */
 import { CONTACT_ROUNDS, CONTACT_ATTEMPTS } from '../state.js';
-import { REACTIONS, currentRoundId, tagsOf } from './contact-tab.js';
+import { REACTIONS, currentRoundId, tagsOf, goalOf, withGoalIndex } from './contact-tab.js';
 import { peopleOf } from '../domain/rounds.js';
 import { roundById, membersOf, attemptsOf, memberName, evLabel, repOf, ownerOf, callerOf, statCell, chKey, CHANNEL_KEYS } from '../domain/rounds.js';   // 담당·건 사람 정본
 import { orgStats } from '../domain/contact-stats.js';   // 기업 수·대상(분모 규칙 BASE_RULE) 정본
+import { goalBy } from '../domain/contact-org-rows.js';   // 목표 달성 기준 정본(lineGoal) — 전시표에 있으면 배정 확정, 날짜는 확정일
 import { BUCKET } from './contact-grid.js';
 import { escapeHtml, escAttr, td } from '../utils.js';
 import { trackAction } from '../core/audit-log.js';
@@ -35,10 +36,14 @@ function shift(d, n){
 const mondayOf = (d) => { const w = new Date(d + 'T00:00').getDay(); return shift(d, -((w + 6) % 7)); };
 const pct = (a, b) => (b ? Math.round(a / b * 100) : 0);
 
+/* 이 기간(from ≤ 달성일 ≤ d)에 달성한 줄 — 달성일을 모르는 곳은 어느 주인지 몰라 넣지 않는다 */
+const goalsIn = (ms, from, d) => ms.filter(m => { const { day } = goalOf(m); return day && day >= from && day <= d; });
+
 /* ── 한 차수를 기준일 저녁 기준으로 센다 ── */
-export function roundReport(r, d){
+export function roundReport(r, d){ return withGoalIndex(() => roundReportIn(r, d)); }   // 줄마다 전시표를 다시 훑지 않게 한 번 묶어 쓴다
+function roundReportIn(r, d){
   const mon = mondayOf(d);
-  const blank = () => ({ total: 0, touched: 0, goal: 0, day: 0, week: 0, dayOrgs: 0, ...Object.fromEntries(BUCKETS.map(b => [b, 0])) });
+  const blank = () => ({ total: 0, touched: 0, goal: 0, goalNoDay: 0, day: 0, week: 0, dayOrgs: 0, ...Object.fromEntries(BUCKETS.map(b => [b, 0])) });
   const sum = blank();
   const bySrc = new Map();
   membersOf(r.id).forEach(m => {
@@ -48,12 +53,13 @@ export function roundReport(r, d){
     const src = m.source || '(명단 이름 없음)';
     if(!bySrc.has(src)) bySrc.set(src, blank());
     const day = atts.filter(a => dayOf(a) === d).length;
+    const g = goalOf(m), got = goalBy(g, d);
     [sum, bySrc.get(src)].forEach(s => {
       s.total++;
       if(atts.length) s.touched++;
       const b = atts.length && BUCKET[atts[0].reaction];
       if(b && s[b] !== undefined) s[b]++;
-      if(m.goal_at && m.goal_at <= d) s.goal++;
+      if(got){ s.goal++; if(!g.day) s.goalNoDay++; }   // 확정일이 빈 곳은 언제인지 몰라 누계에만 든다
       s.day += day;
       if(day) s.dayOrgs++;
       s.week += atts.filter(a => dayOf(a) >= mon).length;
@@ -126,7 +132,8 @@ export function dailyText(r, d, rep = roundReport(r, d)){
 }
 
 /* ── 주간보고 — 모든 행사의 모든 차수를 행사별로 묶는다(명단이 있는 차수만) ── */
-export function weeklyText(_r, d, ev = 'all'){
+export function weeklyText(_r, d, ev = 'all'){ return withGoalIndex(() => weeklyTextIn(d, ev)); }
+function weeklyTextIn(d, ev){
   const mon = mondayOf(d);
   const byEv = new Map();
   CONTACT_ROUNDS.filter(x => membersOf(x.id).length && (ev === 'all' || x.event_id === ev))
@@ -159,7 +166,7 @@ function weekRows(d, ev){
         wk.length, new Set(wk.map(a => a.member_id)).size, prev, x > 0 ? `+${x}` : x < 0 ? `${x}` : '±0',
         ...BUCKETS.map(b => wk.filter(a => BUCKET[a.reaction] === b).length),
         [...first.values()].filter(v => v >= mon).length,
-        membersOf(r.id).filter(m => m.goal_at && m.goal_at >= mon && m.goal_at <= d).length,
+        goalsIn(membersOf(r.id), mon, d).length,
         all.length, ...BUCKETS.map(b => sum[b]),
         `${sum.touched}/${sum.total}`, `${pct(sum.touched, sum.total)}%`, sum.goal] };
     });
@@ -199,7 +206,7 @@ function roundWeekText(r, d){
   const firstDay = new Map();
   all.forEach(a => { const f = firstDay.get(a.member_id); if(!f || dayOf(a) < f) firstDay.set(a.member_id, dayOf(a)); });
   const newOrgs = [...firstDay.values()].filter(x => x >= mon).length;
-  const goalWk = members.filter(m => m.goal_at && m.goal_at >= mon && m.goal_at <= d);
+  const goalWk = goalsIn(members, mon, d);
   const sum = roundReport(r, d).sum;
 
   const L = [];
@@ -321,7 +328,8 @@ const reportName = () => repKind === 'weekly' ? '주간보고' : repKind === 'co
 /* ══════════════════════════════════════════
    화면
 ══════════════════════════════════════════ */
-export function renderReport(){
+export function renderReport(){ withGoalIndex(renderReportIn); }   // 화면 한 번 = 묶음 한 번(차수 표·주간 표까지)
+function renderReportIn(){
   const el = document.getElementById('v-report');
   if(!el) return;
   const r = roundById(currentRoundId());
@@ -360,7 +368,7 @@ export function renderReport(){
       ${[[`${fmtDay(d)} 진행`, `${sum.day}건`, `${sum.dayOrgs}곳`],
          ['이번 주', `${sum.week}건`, `${fmtDay(rep.mon)}부터`],
          ['연락한 곳', `${sum.touched}/${sum.total}`, `진행률 ${pct(sum.touched, sum.total)}%`],
-         [`${goal} 달성`, `${sum.goal}곳`, `명단의 ${pct(sum.goal, sum.total)}%`]].map(([l, v, s]) => `
+         [`${goal} 달성`, `${sum.goal}곳`, `명단의 ${pct(sum.goal, sum.total)}%${sum.goalNoDay ? ` · 확정일 빈칸 ${sum.goalNoDay}곳(이번 주 수에는 안 듦)` : ''}`]].map(([l, v, s]) => `
         <div style="background:var(--W);border:1px solid var(--i6);border-radius:var(--r);padding:9px 12px">
           <div style="font-size:10.5px;color:var(--i4)">${l}</div><div style="font-size:18px;font-weight:700">${v}</div>
           <div style="font-size:10.5px;color:var(--i4)">${s}</div></div>`).join('')}

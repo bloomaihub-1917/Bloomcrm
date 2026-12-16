@@ -10,8 +10,37 @@
      부정    이번 기록(없으면 접어 둔 1차 기록)의 관심도가 부정, 또는 연락 안 함. 목표 달성이면 부정이 아니다
      정렬    연락처 없음은 맨 아래, 부정은 그 위. 나머지는 차수 명단과 같은 순서
    차수 하나의 상태·순서는 contact-tab.js memberState·renderToday가 정본 — 여기서는 그 결과(cell.st)를 받아 쓴다.
+   «목표 달성(끝남)» 기준은 아래 lineGoal 하나 — 차수 화면·전체 기업·사이드바·현황표가 모두 contact-tab.js isGoal을 거쳐 이 기준을 쓴다.
    DOM·state를 읽지 않는다(node --test로 돈다).
 ══════════════════════════════════════════════════════════════ */
+import { boothConfirmed } from './exh-done.js';
+import { isBookOnly } from './exh-scope.js';
+
+/* 전시표 줄이 «확정 전»인가 — 배정 확정(booth_confirmed 또는 확정일)이 없다. 협력사(프로그램북만)는 부스가 없어 확정을 따지지 않는다 */
+export const exhPending = (x) => !!x && !isBookOnly(x) && !boothConfirmed(x);
+/* 이 기업의 전시표 줄이 여럿이면 대표 하나 — 확정된 줄 › 확정 전 줄 › 협력사 줄 */
+export const pickExh = (list) => list.find(x => !isBookOnly(x) && boothConfirmed(x)) || list.find(exhPending) || list[0] || null;
+/* 명단 줄이 목표 달성인가 — exh = 목표가 «전시 참가기업 등록»인 차수에서 찾은 전시표 줄(취소·리스트에서 뺌은 부르는 쪽이 거른다).
+   전시표에 있으면 확정됐을 때만 달성이다. 확정 전이면 «등록» 단추로 적힌 목표 달성일(goal_at)이 있어도 전화 차례에 남긴다(오너 12-16).
+   전시표에 없으면 손으로 누른 목표 달성일을 따른다 */
+export const lineGoal = (m, exh) => (exh ? !exhPending(exh) : !!m.goal_at);
+/* 한국 날짜(YYYY-MM-DD) — 확정일은 화면이 td()(서울 날짜)로 적어 «2026-12-10» 꼴이다(운영 57건 모두, 12-16 확인).
+   시각이 붙은 ISO(«…T15:30:00Z»·«+09:00»)가 들어오면 앞 10자는 UTC 날짜라 하루 어긋나므로 서울 시각으로 바꿔 날짜를 뗀다 */
+const SEOUL = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' });
+export function kstDay(v){
+  const s = String(v ?? '').trim();
+  if(/^\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:?\d{2})$/i.test(s)){ const t = new Date(s); if(!isNaN(t)) return SEOUL.format(t); }
+  return s.slice(0, 10);
+}
+/* 달성일(YYYY-MM-DD) — 전시표에 있으면 배정 확정일, 없으면 손으로 누른 날. 달성이 아니면 ''.
+   확정은 했는데 확정일이 비었으면 ''로 둔다 — 등록일(goal_at)을 확정일처럼 보이지 않는다. 확정을 따지지 않는 협력사만 goal_at으로 메운다 */
+export const lineGoalDay = (m, exh) => {
+  if(!lineGoal(m, exh)) return '';
+  const at = exh ? exh.booth_confirmed_at || (isBookOnly(exh) ? m.goal_at : '') : m.goal_at;
+  return kstDay(at);
+};
+/* 기준일(d) 저녁까지 달성했나 — 달성일을 모르면(확정일 빈칸) 누계에는 센다. 주간처럼 기간으로 셀 때는 달성일이 있는 것만 센다 */
+export const goalBy = (g, d) => g.goal && (!g.day || g.day <= d);
 
 /* 기록을 최근 것부터 — 차수가 달라도 한 줄기로. 같은 시각이면 넘긴 순서(newestFirst가 정한 줄 안 순서)를 지킨다 */
 export const mergeAttempts = (lists) => lists.flat().sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));

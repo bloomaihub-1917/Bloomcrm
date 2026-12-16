@@ -7,6 +7,7 @@
    보낸 것은 서버가 그 기업의 컨택 기록에 «DM · 보냄»으로 남긴다(routes/mail.js).
 
    - 받는 곳: 이 차수 명단 중 고른 곳. 처음엔 «보낼 차례»(걸 차례·다시 걸 차례)인 곳이 골라져 있다
+   - 전시표에 올렸지만 배정 확정 전인 곳은 목록에서 빼 둔다 — 이미 등록한 곳에 신규 영업 메일이 가지 않게(12-16). 창의 한 줄로 넣고 뺀다
    - 받는 사람: 한 명(최근 연락한 사람, 없으면 메일 있는 첫 사람) / 메일 있는 담당자 모두
    - 언어: 기업별 자동(기업DB 국가가 한국이 아니면 영문) / 모두 국문 / 모두 영문
    - 문구: 차수에 저장한 양식(contact_rounds.mail_*). {기업}·{담당자}·{행사}는 기업마다 채운다
@@ -23,12 +24,12 @@ import { varChipsHtml } from '../shared/mail/var-chips.js';
 import { libItems, libItem } from '../shared/mail/mail-templates.js';
 import { looksHtml, cleanHtml, htmlToText } from '../shared/mail/html-body.js';
 import { exhMailSteps, dropEmptyTitle } from './exh-mail.js';
-import { memberState, renderRoundNav, pickedPersonId } from './contact-tab.js';
+import { memberState, renderRoundNav, pickedPersonId, isExhPending } from './contact-tab.js';
 import { roundById, membersOf, attemptsOf, memberName, peopleOf, coOf, evLabel, mailOfPerson, repMails } from '../domain/rounds.js';
 
 const NEXT_DAYS = 3;
 const KO = /^(한국|대한민국|korea|republic of korea|south korea|kr)$/i;
-let cm = null;   // { rid, ids:Set, who, lang, tpl, sending }
+let cm = null;   // { rid, withPend(전시 등록·확정 전도 넣나), pre(넘겨받은 줄), ids:Set, who, lang, tpl, sending }
 
 const isEn = (m) => { const c = coOf(m.org_id)?.country; return !!c && !KO.test(String(c).trim()); };
 const enOf = (m) => (cm.lang === 'en' ? true : cm.lang === 'ko' ? false : isEn(m));
@@ -67,6 +68,26 @@ const isTurn = (m) => ['todo', 'again'].includes(memberState(m));
 /* 막는 줄 = 끝냄(closed_at)·목표 달성(goal_at). 메일 창에서 어떤 방법으로도 고르지도 보내지도 않고 서버(routes/mail.js)도 한 번 더 막는다.
    전시 참가 신청으로 «끝남»이 된 기업(memberState 'done'이지만 goal_exh)은 신청서·인보이스를 보내야 해서 막지 않는다 */
 const isDone = (m) => !!(m.closed_at || m.goal_at);
+/* 전시 등록·확정 전 — 기본으로 빼는 곳(끝난 줄은 어차피 막혀 여기서 세지 않는다). 한 기업 메일(cm.only)은 사람이 골라 연 것이라 그대로 */
+const isHeld = (m) => !isDone(m) && isExhPending(m);
+const PEND = '전시 등록·확정 전';
+/* 이 창에서 고를 수 있는 줄 — 목록·단추·발송이 모두 이것만 본다 */
+const pool = () => membersOf(cm.rid).filter(m => cm.withPend || !isHeld(m));
+/* 넣기·빼기 — 전시 «협력사 N곳 뺌»과 같다: 넣으면 보낼 차례인 곳만 더 고르고(넘겨받은 줄이 있으면 그 안에서만), 빼면 체크도 지운다 */
+export function rmPend(){
+  if(!cm || cm.sending) return;
+  cm.withPend = !cm.withPend;
+  membersOf(cm.rid).filter(isHeld).forEach(m => {
+    if(!cm.withPend) cm.ids.delete(m.id);
+    else if((cm.pre ? cm.pre.has(m.id) : isTurn(m)) && peopleTo(m, cm.who).length) cm.ids.add(m.id);
+  });
+  render();
+}
+function pendBarHtml(){
+  const n = membersOf(cm.rid).filter(isHeld).length;
+  return n ? `<button type="button" class="btn bs" id="rm-pend" aria-pressed="${!!cm.withPend}" onclick="rmPend()" ${cm.sending ? 'disabled' : ''} style="margin-bottom:4px"
+    title="전시 기업리스트에 이미 올린 곳이에요 — 신규 영업 메일이 가지 않게 기본으로 빼요">${PEND} ${n}곳 ${cm.withPend ? '포함 · <b>빼기</b>' : '제외 · <b>보기</b>'}</button>` : '';
+}
 const onlyDone = () => !!(cm && cm.only && membersOf(cm.rid).some(x => x.id === cm.only && isDone(x)));
 function addDays(n){
   const d = new Date(); d.setDate(d.getDate() + n);
@@ -106,7 +127,7 @@ function bodyOf(m, person, en){
 export function openRoundMail(rid, mid, preIds){
   const r = roundById(rid);
   if(!r) return;
-  cm = { rid, ids: new Set(), who: 'one', lang: 'auto', sending: false, only: null, toIds: new Set(),
+  cm = { rid, ids: new Set(), who: 'one', lang: 'auto', sending: false, withPend: false, pre: null, only: null, toIds: new Set(),
     open: { ko: false, en: false },
     tpl: { subject_ko: r.mail_subject_ko || '', body_ko: r.mail_body_ko || '', subject_en: r.mail_subject_en || '', body_en: r.mail_body_en || '' } };
   const m = mid && membersOf(rid).find(x => x.id === mid);
@@ -120,21 +141,22 @@ export function openRoundMail(rid, mid, preIds){
     cm.toIds = new Set(first && !isDone(m) ? [first.id] : []);
   } else if(Array.isArray(preIds) && preIds.length){
     // 오늘 할 컨택에서 «미연결 n번 이상» 곳을 넘겨받았다 — 그 곳만 골라 둔다
-    cm.ids = new Set(preIds.filter(id => { const x = membersOf(rid).find(y => y.id === id); return x && !isDone(x) && peopleTo(x, cm.who).length; }));
+    cm.pre = new Set(preIds);
+    cm.ids = new Set(preIds.filter(id => { const x = pool().find(y => y.id === id); return x && !isDone(x) && peopleTo(x, cm.who).length; }));
   } else pickTurn();
   render();
 }
 export function rmTo(id, on){ if(!cm || onlyDone()) return; on ? cm.toIds.add(String(id)) : cm.toIds.delete(String(id)); render(); }
 const close = () => { document.getElementById('round-mail')?.remove(); cm = null; };
 function pickTurn(){
-  cm.ids = new Set(membersOf(cm.rid).filter(m => isTurn(m) && peopleTo(m, cm.who).length).map(m => m.id));
+  cm.ids = new Set(pool().filter(m => isTurn(m) && peopleTo(m, cm.who).length).map(m => m.id));
 }
 
 /* 오른쪽 미리보기 — 문구를 고치는 동안에도 이 칸만 다시 그린다(왼쪽 입력칸은 그대로) */
 function pvHtml(){
   const r = roundById(cm.rid);
   const list = cm.only ? membersOf(cm.rid).filter(m => m.id === cm.only)
-    : membersOf(cm.rid).slice().sort((a, b) => isTurn(b) - isTurn(a) || memberName(a).localeCompare(memberName(b), 'ko'));
+    : pool().sort((a, b) => isTurn(b) - isTurn(a) || memberName(a).localeCompare(memberName(b), 'ko'));
   const sample = list.filter(m => cm.ids.has(m.id))[0];
   const sp = sample && peopleTo(sample, cm.who)[0];
   const prev = sample ? { s: fill(cm.tpl[enOf(sample) ? 'subject_en' : 'subject_ko'], sample, sp, enOf(sample)),
@@ -177,7 +199,7 @@ function render(){
   if(!cm) return;
   const r = roundById(cm.rid);
   const list = cm.only ? membersOf(cm.rid).filter(m => m.id === cm.only)
-    : membersOf(cm.rid).slice().sort((a, b) => isTurn(b) - isTurn(a) || memberName(a).localeCompare(memberName(b), 'ko'));
+    : pool().sort((a, b) => isTurn(b) - isTurn(a) || memberName(a).localeCompare(memberName(b), 'ko'));
   const picked = list.filter(m => cm.ids.has(m.id));
   const doneN = list.filter(isDone).length;   // 끝난 곳 — 고를 수 없다
   const opt = (v, cur, l) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`;
@@ -223,15 +245,17 @@ function render(){
           <button class="btn" style="font-size:var(--fs-10)" onclick="rmAll(true)">전체</button>
           <button class="btn" style="font-size:var(--fs-10)" onclick="rmAll(false)">해제</button>
         </div>
+        ${pendBarHtml()}
         <div style="border:1px solid var(--i6);border-radius:var(--r);max-height:30vh;overflow:auto">
           ${list.map(m => { const ps = peopleTo(m, cm.who); const st = memberState(m); return `<label style="display:flex;gap:6px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--i8);font-size:var(--fs-11_5);opacity:${ps.length && !isDone(m) ? 1 : .5}">
             <input type="checkbox" ${cm.ids.has(m.id) ? 'checked' : ''} ${ps.length && !isDone(m) ? '' : 'disabled'} onchange="rmPick('${escAttr(m.id)}',this.checked)">
             <b style="flex:0 0 auto">${escapeHtml(memberName(m))}</b>
             <span class="pill p-gray" style="font-size:var(--fs-9_5)">${enOf(m) ? 'EN' : 'KO'}</span>
             <span class="pill ${isTurn(m) ? 'p-blue' : 'p-gray'}" style="font-size:var(--fs-9_5)">${ST[st]}</span>
+            ${cm.withPend && isHeld(m) ? `<span class="pill p-amber" style="font-size:var(--fs-9_5)">${PEND}</span>` : ''}
             ${ps[0]?.rep ? '<span class="pill p-gray" style="font-size:var(--fs-9_5)" title="메일 있는 담당자가 없어 기업DB 대표 메일로 보내요">대표 메일</span>' : ''}
             <span style="color:var(--i4);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${isDone(m) ? (m.closed_at ? '끝낸 곳 — 보내지 않아요' : '목표 달성한 곳 — 보내지 않아요') : ps.length ? escapeHtml(toOf(ps).join(', ')) : '메일 없음 — 담당자·대표 메일 모두 없어요'}</span>
-          </label>`; }).join('') || '<div style="padding:12px;font-size:var(--fs-11_5);color:var(--i4)">명단이 비어 있어요</div>'}
+          </label>`; }).join('') || `<div style="padding:12px;font-size:var(--fs-11_5);color:var(--i4)">${membersOf(cm.rid).length ? `${PEND}인 곳만 있어요` : '명단이 비어 있어요'}</div>`}
         </div>
       </div>`}
       <div>
@@ -286,9 +310,9 @@ export function rmAll(on){
     const r = roundById(cm.rid);
     const lim = +r?.noanswer_limit || 4;
     const streak = (m) => { let n = 0; for(const a of attemptsOf(m.id)){ if(['noanswer', 'wrongnum', 'bounce'].includes(a.reaction)) n++; else break; } return n; };
-    cm.ids = new Set(membersOf(cm.rid).filter(m => memberState(m) !== 'done' && streak(m) >= lim && peopleTo(m, cm.who).length).map(m => m.id));
+    cm.ids = new Set(pool().filter(m => memberState(m) !== 'done' && streak(m) >= lim && peopleTo(m, cm.who).length).map(m => m.id));
   }
-  else cm.ids = new Set(on ? membersOf(cm.rid).filter(m => !isDone(m) && peopleTo(m, cm.who).length).map(m => m.id) : []);
+  else cm.ids = new Set(on ? pool().filter(m => !isDone(m) && peopleTo(m, cm.who).length).map(m => m.id) : []);
   render();
 }
 // 문구는 다시 그리지 않고 담아만 둔다 — 그리면 입력 중인 칸이 초기화된다
@@ -353,7 +377,7 @@ export async function sendRoundMail(){
   if(!cm || cm.sending) return;
   const r = roundById(cm.rid);
   const msg = (t, ok) => { const m = document.getElementById('rm-msg'); if(m){ m.style.color = ok ? 'var(--g)' : 'var(--re)'; m.textContent = t; } };
-  const list = membersOf(cm.rid).filter(m => cm.ids.has(m.id) && !isDone(m));   // 끝난 줄은 어떤 경로로 들어와도 뺀다
+  const list = (cm.only ? membersOf(cm.rid) : pool()).filter(m => cm.ids.has(m.id) && !isDone(m));   // 끝난 줄은 어떤 경로로 들어와도 뺀다
   if(!list.length){ msg(onlyDone() ? '끝난 곳이라 보낼 수 없어요.' : '받을 곳을 골라주세요.'); return; }
   const needEn = list.some(m => enOf(m)), needKo = list.some(m => !enOf(m));
   // 양식 초안의 «[확인 필요]»가 남았으면 보내지 않는다 — 실제로 나가는 언어 문구만 본다(확인창이 아니라 막기)
@@ -374,9 +398,10 @@ export async function sendRoundMail(){
 발신 ${from.text}`)) return;
   }
   const notTurn = list.filter(m => !isTurn(m)).length;
+  const heldN = list.filter(isHeld).length;
   const viaRep = cm.only ? 0 : list.filter(m => peopleTo(m, cm.who)[0]?.rep).length;
   // 밖으로 나가는 일 — 한 번 묻는다
-  if(!cm.only && !confirm(`${list.length}곳에 «${r.name}» 메일을 보낼까요?${notTurn ? `\n\n이 중 ${notTurn}곳은 보낼 차례가 아니에요(기다림·끝남).` : ''}\n\n발신 ${from.text}\n받는 사람: ${cm.who === 'all' ? '메일 있는 담당자 모두' : '한 명'}${viaRep ? `\n이 중 ${viaRep}곳은 메일 있는 담당자가 없어 기업 대표 메일로 갑니다.` : ''}\n기업마다 한 통씩 따로 나갑니다.`)) return;
+  if(!cm.only && !confirm(`${list.length}곳에 «${r.name}» 메일을 보낼까요?${notTurn ? `\n\n이 중 ${notTurn}곳은 보낼 차례가 아니에요(기다림·끝남).` : ''}${heldN ? `\n\n이 중 ${heldN}곳은 ${PEND}이에요(이미 등록한 곳).` : ''}\n\n발신 ${from.text}\n받는 사람: ${cm.who === 'all' ? '메일 있는 담당자 모두' : '한 명'}${viaRep ? `\n이 중 ${viaRep}곳은 메일 있는 담당자가 없어 기업 대표 메일로 갑니다.` : ''}\n기업마다 한 통씩 따로 나갑니다.`)) return;
 
   cm.sending = true;
   render();
@@ -415,4 +440,4 @@ export async function sendRoundMail(){
   window.renderCrm?.(); renderRoundNav();
 }
 
-Object.assign(window, { openRoundMail, rmLib, refreshRoundMail, rmTo, closeRoundMail: close, rmSet, rmPick, rmAll, rmTpl, rmEdit, saveRoundMailTpl, sendRoundMail });
+Object.assign(window, { openRoundMail, rmLib, refreshRoundMail, rmTo, closeRoundMail: close, rmSet, rmPick, rmPend, rmAll, rmTpl, rmEdit, saveRoundMailTpl, sendRoundMail });

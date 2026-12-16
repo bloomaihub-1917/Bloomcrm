@@ -263,7 +263,7 @@ export function aiAskHtml(mid){
         <span class="ct-ai-sub">체크를 끄면 그 칸은 안 바뀌어요</span></div>
     </div>`;
   }
-  if(a.step === 'done') return `<div class="ct-ai ct-ai-done">${head('반영했어요')}
+  if(a.step === 'done') return `<div class="ct-ai ct-ai-done">${head(a.done.saved.length || a.done.filled.length ? '반영했어요' : '반영한 것이 없어요')}
     ${a.done.saved.length ? `<div>✓ 저장: ${a.done.saved.map(escapeHtml).join(' · ')}</div>` : ''}
     ${a.done.filled.length ? `<div>✎ 칸만 채움(확인하고 직접 저장): ${a.done.filled.map(escapeHtml).join(' · ')}</div>` : ''}
     ${a.done.skipped.length ? `<div class="ct-ai-warn">안 넣음: ${a.done.skipped.map(escapeHtml).join(' · ')}</div>` : ''}
@@ -333,7 +333,12 @@ export async function aiAskApply(mid){
     let deal = ctx.deal;
     if(ps){
       if(ps.value === 'deal' && !deal){ await window.toggleContactDeal?.(mid); deal = !!ctxOf(mid)?.deal; if(deal) saved.push(NEXT_STEP_LABEL.deal); }
-      else if(ps.value === 'exh_register' || ps.value === 'goal'){ await window.toggleContactGoal?.(mid); if(ctxOf(mid)?.goalDone) saved.push(NEXT_STEP_LABEL[ps.value]); }
+      else if(ps.value === 'exh_register' || ps.value === 'goal'){
+        /* 제안을 받은 뒤 누가 먼저 등록했을 수 있어 지금 상태를 다시 본다 — 켜고 끄는 단추라 이미 된 곳에 누르면 거꾸로 풀린다 */
+        const c = ctxOf(mid);
+        if(c?.exh || c?.goalDone) skipped.push(`${NEXT_STEP_LABEL[ps.value]} — ${c.exh ? '이미 전시 참가기업으로 등록돼 있어요' : '이미 목표 달성한 곳이에요'}`);
+        else if(await window.toggleContactGoal?.(mid)) saved.push(NEXT_STEP_LABEL[ps.value]);
+      }
       else if(ps.value === 'dnc'){ await window.moveToDnc?.([mid]); saved.push(NEXT_STEP_LABEL.dnc); }
       mark(ps);
     }

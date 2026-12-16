@@ -40,7 +40,7 @@ import { markSalesTargets } from '../domain/sales-targets.js';
 import { openOrgAddModal } from '../features/companies/org-add.js';   // 공용 «기업 추가» 창
 import { aiContactPitch } from '../api/ai.js';
 import { upsertContact, otherOrgContact, otherOrgNote } from '../api/contacts.js';
-import { buildOrgRows, pickLine, orderRows, orgHit, emptyOrgFilter, attemptOrgKey } from '../domain/contact-org-rows.js';   // 행사 전체 «전체 기업» 묶기·상태·정렬
+import { buildOrgRows, pickLine, orderRows, orgHit, emptyOrgFilter, attemptOrgKey, lineGoal, lineGoalDay, pickExh, exhPending } from '../domain/contact-org-rows.js';   // 행사 전체 «전체 기업» 묶기·상태·정렬
 /* 카드 «✨ AI에게 묻기»·«결과 고르기 도움»(TM 결과 규칙표) — 그 파일은 이 탭을 import하지 않는다(카드 상태는 setAiAskContext로 넘김) */
 import { aiAskHtml, ruleHintHtml, updateRuleHint, setAiAskContext, aiFillOf, clearAiFill } from '../features/contact/contact-ai-ask.js';   // 연락처 한 길(서버 contactUpserter) — «담당자로 바꾸기»·«담당자 추가»
 
@@ -213,19 +213,53 @@ import { roundById, membersOf, orgCountOf, attemptsOf, newestFirst, evOf, evLabe
 export { roundById, membersOf, attemptsOf, evOf, evLabel, today, addDays, genId, coList, coOf, coName, memberName, contactOf, fullContacts, peopleOf } from '../domain/rounds.js';
 
 /* ── 목표 = 전시 참가기업 등록 (contact_rounds.goal_exh) ──
-   전시 기업 모집 차수는 «목표 달성»이 곧 그 행사 참가기업 등록이다. 목표 달성을 누르면 참가기업으로 넣고,
-   신청서·전시 화면에서 먼저 등록된 기업도 목표 달성으로 본다 — 이미 신청한 곳에 또 전화하지 않게(11-25) */
+   전시 기업 모집 차수는 «목표 달성»이 그 행사 참가기업 확정이다. 카드에서 «등록»을 누르면 참가기업(준비중)으로 넣고,
+   신청서·전시 화면에서 먼저 등록된 기업도 찾는다. 배정 확정 전이면 아직 끝난 것이 아니라 전화 차례에 남는다(오너 12-16) —
+   끝남 기준은 domain/contact-org-rows.js lineGoal 한 곳 */
 const goalIsExh = (r) => r?.goal_exh === 'yes';
-function exhOf(m, r = roundById(m.round_id), list = r && exhibitorsForEvent(r.event_id)){
-  if(!goalIsExh(r) || !r.event_id) return null;
-  const co = coOf(m.org_id);
-  const nameKey = normalizeCompanyKey(co?.nameKo || co?.nameEn || memberName(m));
-  return list.find(x => x.status !== '취소' && (
-    (x.org_id && x.org_id === m.org_id) || (x.company_key && x.company_key === nameKey)
-    || normalizeCompanyKey(x.company_name || '') === nameKey)) || null;
+/* 한 번에 많은 줄을 볼 때(보고·현황표) — 기업DB와 행사별 전시표를 한 번만 묶어 둔다(withGoalIndex 안에서만, 끝나면 버린다).
+   줄마다 기업DB 전체·전시표 전체를 다시 훑던 것을 맵으로 찾는다. 찾는 결과·순서는 아래 훑기와 같다 */
+let goalIdx = null;
+export function withGoalIndex(fn){
+  if(goalIdx) return fn();
+  goalIdx = { co: null, ev: new Map() };
+  try { return fn(); } finally { goalIdx = null; }
 }
-/* 목표 달성 — 손으로 누른 것 또는 전시 참가기업으로 등록된 것 */
-export const isGoal = (m) => !!(m.goal_at || exhOf(m));
+function exhIndex(evId){
+  let x = goalIdx.ev.get(evId);
+  if(x) return x;
+  const list = exhibitorsForEvent(evId), byOrg = new Map(), byKey = new Map(), byName = new Map(), at = new Map(list.map((e, i) => [e, i]));
+  const put = (mp, k, e, any = false) => { if(!k && !any) return;   // 이름 칸은 빈 이름끼리도 같다고 본 원래 훑기와 맞춘다
+    if(!mp.has(k)) mp.set(k, []); if(!mp.get(k).includes(e)) mp.get(k).push(e); };
+  list.forEach(e => { put(byOrg, e.org_id, e); put(byKey, e.company_key, e); put(byName, normalizeCompanyKey(e.company_name || ''), e, true); });
+  goalIdx.ev.set(evId, x = { byOrg, byKey, byName, at });
+  return x;
+}
+const coOfFast = (id) => {
+  if(!goalIdx) return coOf(id);
+  if(!goalIdx.co){ goalIdx.co = new Map(); coList().forEach(c => { if(!goalIdx.co.has(c.key)) goalIdx.co.set(c.key, c); }); }
+  return goalIdx.co.get(id) || null;
+};
+function exhOf(m, r = roundById(m.round_id), list){
+  if(!goalIsExh(r) || !r.event_id) return null;
+  const co = coOfFast(m.org_id);
+  const nameKey = normalizeCompanyKey(co?.nameKo || co?.nameEn || coName(co) || m.org_name || '(이름 없음)');
+  if(!list && goalIdx){
+    const ix = exhIndex(r.event_id);
+    const hit = [...new Set([...(m.org_id ? ix.byOrg.get(m.org_id) || [] : []), ...(ix.byKey.get(nameKey) || []), ...(ix.byName.get(nameKey) || [])])].sort((a, b) => ix.at.get(a) - ix.at.get(b));
+    return pickExh(hit.filter(x => x.status !== '취소'));
+  }
+  list ??= exhibitorsForEvent(r.event_id);
+  return pickExh(list.filter(x => x.status !== '취소' && (
+    (x.org_id && x.org_id === m.org_id) || (x.company_key && x.company_key === nameKey)
+    || normalizeCompanyKey(x.company_name || '') === nameKey)));
+}
+/* 목표 달성 — 전시 참가기업으로 확정된 것, 전시표에 없으면 손으로 누른 것 */
+export const isGoal = (m) => lineGoal(m, exhOf(m));
+/* 보고가 읽는 달성 여부와 달성일 */
+export const goalOf = (m) => { const exh = exhOf(m); return { goal: lineGoal(m, exh), day: lineGoalDay(m, exh) }; };
+/* 전시표에 올렸지만 배정 확정 전 — 전화 차례에는 남고, 한꺼번에 보내는 메일에서는 기본으로 뺀다(contact-mail.js) */
+export const isExhPending = (m) => exhPending(exhOf(m));
 
 /* 이 줄이 지금 무엇을 할 차례인가 — «2차 TM» 줄은 2차 기록만 본다(domain/rounds.js phaseAttempts, 이미 거른 기록이 와도 같다).
    2차 기록이 없으면 «처음 걸 곳». 다만 1차에 정해 둔 다음 연락일이 아직이면 그날까지 기다린다(2차 나누기 때 오늘 뒤 날짜만 남김) */
@@ -868,7 +902,7 @@ function aiCtx(mid){
   const atts = phaseAttempts(m).cur, people = peopleOf(m), exh = exhOf(m, r);   // 카드와 같은 기록(«2차 TM» 줄은 2차 것만)
   return { m, r, ch, atts, people, co: coOf(m.org_id), pick: pickedPersonId(m, people),
     reactions: (CH_REACTIONS[ch] || []).map(k => ({ key: k, label: REACTIONS[k].label, pickNext: !!REACTIONS[k].pickNext })), REACTIONS,
-    state: memberState(m, atts), interest: interestOf(atts), exh: !!exh, goalExh: goalIsExh(r), goalDone: !!(m.goal_at || exh),
+    state: memberState(m, atts), interest: interestOf(atts), exh: !!exh, goalExh: goalIsExh(r), goalDone: lineGoal(m, exh),
     deal: isDeal(m), dnc: isDnc(m), editOpen: editOpen.has(mid), personForm: personForm[mid] || '', memo: memoDraft[mid] ?? '' };
 }
 setAiAskContext(aiCtx);
@@ -885,7 +919,7 @@ function card(r, { m, atts, prev = [], st, int = interestOf(atts), dnc = isDnc(m
     && (Date.now() - new Date(String(atts[0].at).replace(' ', 'T')).getTime()) < 30 * 60000 ? atts[0] : null;
   const s = STATES[st];
   const exh = exhOf(m, r);
-  const goal = !!(m.goal_at || exh);
+  const goal = lineGoal(m, exh), pending = exhPending(exh);   // pending = 전시표에는 있지만 배정 확정 전
   const miss = missStreak(atts);
   const limit = +r.noanswer_limit || DEFAULT_NOANSWER_LIMIT;
   const last = atts[0];
@@ -929,7 +963,8 @@ function card(r, { m, atts, prev = [], st, int = interestOf(atts), dnc = isDnc(m
       <span class="ct-sub">${[co?.country, m.source ? `출처 ${m.source}` : '', m.assignee ? `👤 ${repLabel(m.assignee)}` : ''].filter(Boolean).map(escapeHtml).join(' · ')}</span>
       <span class="ct-h-r">
         ${miss ? `<span class="ct-sub">미연결 ${miss}번 이어짐</span>` : ''}
-        <span class="pill ${goal ? 'p-green' : s.cls}">${exh ? '목표 달성 · 전시 등록됨' : m.goal_at ? `목표 달성 ${escapeHtml(m.goal_at.slice(5))}` : m.closed_at ? `끝냄${m.closed_reason ? ` · ${escapeHtml(m.closed_reason)}` : ''}` : escapeHtml(s.label(verb))}${
+        ${pending ? '<span class="pill p-amber" title="전시 기업리스트에 올라 있지만 배정 확정 전이에요 — 확정하면 끝남으로 바뀌어요">전시 등록 · 확정 전</span>' : ''}
+        <span class="pill ${goal ? 'p-green' : s.cls}">${goal && exh ? '목표 달성 · 전시 등록됨' : goal ? `목표 달성 ${escapeHtml(m.goal_at.slice(5))}` : m.closed_at ? `끝냄${m.closed_reason ? ` · ${escapeHtml(m.closed_reason)}` : ''}` : escapeHtml(s.label(verb))}${
           st === 'wait' ? ` · ${escapeHtml(waitUntil(m, atts))}부터` : ''}</span>
       </span>
     </div>
@@ -994,8 +1029,8 @@ function card(r, { m, atts, prev = [], st, int = interestOf(atts), dnc = isDnc(m
         ${m.closed_at || goal ? '' : aiAskHtml(m.id)}
         <div class="ct-foot">
           ${m.closed_at || goal ? '' : `<span>다음 연락 <input type="date" min="${today()}" value="${escapeHtml(m.next_at || '')}" onchange="setContactNext('${escAttr(m.id)}',this.value)"></span>`}
-          ${exh ? `<span class="ct-ok" title="취소하려면 전시 화면에서 참가기업을 지우거나 취소로 바꿔요">전시 참가기업으로 등록돼 있어요</span>` : ''}
-          ${m.goal_at ? `<span class="ct-ok">목표 달성함</span>` : m.closed_at ? `<span>끝냄 — 다시 열려면 «⋯»</span>` : ''}
+          ${exh ? `<span class="ct-ok" title="취소하려면 전시 화면에서 참가기업을 지우거나 취소로 바꿔요">전시 참가기업으로 등록돼 있어요${pending ? ' — 확정 전' : ''}</span>` : ''}
+          ${goal && m.goal_at ? `<span class="ct-ok">목표 달성함</span>` : m.closed_at ? `<span>끝냄 — 다시 열려면 «⋯»</span>` : ''}
           ${moreMenu(r, m, { ch, goal, exh, dnc, neg, atts: prev.length ? atts.concat(prev) : atts, people, co })}
         </div>
       </div>
@@ -1583,29 +1618,39 @@ export function setContactNext(mid, v){
   if(!m || (v && rejectNextAt(v))) return;
   patchMember(m, { next_at: v || '' });
 }
+/* 바뀌었으면 true. 이미 전시표에 있는 줄은 확정 여부가 달성을 정하므로 여기서 달성일을 켜고 끄지 않는다(카드 «⋯»에도 이 단추가 없다) */
 export async function toggleContactGoal(mid){
   const m = ROUND_MEMBERS.find(x => x.id === mid);
-  if(!m) return;
+  if(!m) return false;
   const on = !m.goal_at;
   const r0 = roundById(m.round_id);
-  if(on && goalIsExh(r0) && !exhOf(m, r0)){
-    if(exhOf(m, r0, removedExhibitors(r0.event_id))){ alert('전시 리스트에서 뺀 기업이에요. 전시 › 기업리스트 › 필터 › «리스트에서 뺌»에서 되돌린 뒤 눌러 주세요.'); return; }
+  if(exhOf(m, r0)) return false;
+  if(on && goalIsExh(r0)){
+    if(exhOf(m, r0, removedExhibitors(r0.event_id))){ alert('전시 리스트에서 뺀 기업이에요. 전시 › 기업리스트 › 필터 › «리스트에서 뺌»에서 되돌린 뒤 눌러 주세요.'); return false; }
     const co = coOf(m.org_id);
     const name = co?.nameKo || co?.nameEn || memberName(m);
     if(!confirm(`«${name}»을(를) ${evLabel(r0.event_id)} 전시 참가기업으로 등록할까요?
-전시 화면에 «준비중»으로 들어가요.`)) return;
+전시 화면에 «준비중»으로 들어가요. 배정 확정 전까지는 전화 차례에 남아요.`)) return false;
     const res = await batchCreateExhibitors([{ event_id: r0.event_id, org_id: String(m.org_id || '').startsWith('name:') ? '' : String(m.org_id || ''),
       company_key: normalizeCompanyKey(name), company_name: name, status: '준비중', note: `컨택 «${r0.name || ''}»에서 등록`, updated_at: td() }]);
-    if(!res.ok){ alert('전시 등록에 실패했어요. 네트워크 확인 후 다시 해 주세요.'); return; }
+    if(!res.ok){ alert('전시 등록에 실패했어요. 네트워크 확인 후 다시 해 주세요.'); return false; }
     await reloadExhibitors();
-    trackAction('add', '전시 참가기업 추가', name, `<b>${escapeHtml(name)}</b>를 <b>${escapeHtml(evLabel(r0.event_id))}</b> 참가기업으로 추가 (컨택 목표 달성)`);
+    trackAction('add', '전시 참가기업 추가', name, `<b>${escapeHtml(name)}</b>를 <b>${escapeHtml(evLabel(r0.event_id))}</b> 참가기업으로 추가 (컨택에서 등록)`);
+    /* 등록만으로는 목표 달성이 아니다 — 목표 달성일을 적지 않는다(적으면 전화 차례에 남은 기업에 메일이 막힌다) */
+    if(!lineGoal({}, exhOf(m, r0))){   // 목록을 다시 못 받아 줄이 안 보여도 같다
+      renderRoundNav(); renderToday();
+      contactToast(`${escapeHtml(name)} — 전시 참가기업으로 등록했어요. 배정 확정 전까지는 전화 차례에 남아요`);
+      return true;
+    }
   }
   if(await patchMember(m, { goal_at: on ? today() : '' })){
     const r = roundById(m.round_id);
     trackAction('status', on ? '컨택 목표 달성' : '컨택 목표 달성 취소', memberName(m),
       `<b>${escapeHtml(memberName(m))}</b> · ${escapeHtml(r?.name || '')} — ${escapeHtml(r?.goal || '목표')} ${on ? '달성' : '달성 취소'}`,
       { kind: 'round_member', id: m.id });
+    return true;
   }
+  return false;
 }
 export async function closeContactMember(mid){
   const m = ROUND_MEMBERS.find(x => x.id === mid);
