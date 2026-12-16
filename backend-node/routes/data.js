@@ -1,5 +1,6 @@
 const express = require('express');
 const pool = require('../db/pool');
+const { readOrders, settleApplyOrders } = require('../db/apply-order');
 const { maskRows } = require('../middleware/test-mask');
 const { roundCategory, replaceSector, canonicalSector } = require('../lib/round-category');
 
@@ -775,8 +776,13 @@ router.post('/', async (req, res) => {
   try { client = await pool.connect(); }
   catch (e) { console.error('[data] DB 연결 실패:', e.message); return res.status(503).json({ ok: false, error: '데이터베이스에 연결하지 못했어요' }); }
   let enrolled = 0;
+  let applyOrders = null;
+  const savedIds = [];   // dataRows로 저장한 줄 id(새로 만든 것 포함)
   try {
     await client.query('BEGIN');
+    /* 신청순 번호는 서버 한 곳에서만 붙인다(db/apply-order.js) — 저장 전 상태와 견주어 새 줄·참가↔취소·협력사 바뀜만 본다 */
+    const ordersBefore = sheet === 'exhibitors' && (data || dataRows) && action !== 'delete'
+      ? await readOrders(client, (dataRows || [data]).map((d) => d && d.id)) : null;
     const orgBefore = sheet === 'orgs' && action !== 'delete' ? await orgsBefore(client, orgIdsIn(req.body || {})) : null;
 
     if (sheet === 'participations') {
@@ -823,6 +829,7 @@ router.post('/', async (req, res) => {
           def.columns.forEach((c) => { if (d && d[c] !== undefined) rec[c] = d[c]; });
           const isNew = def.idPrefix !== null && !rec[def.pk];
           if (isNew) rec[def.pk] = genId(def.idPrefix);
+          savedIds.push(rec[def.pk]);
           stampCreated(def, rec, isNew);   // 새 줄·고치는 줄은 칸 모양이 달라 아래에서 다른 묶음으로 들어간다
           const cols = def.columns.filter((c) => c in rec);
           const key = cols.join(',');
@@ -864,11 +871,13 @@ router.post('/', async (req, res) => {
       }
     }
 
+    if (ordersBefore) applyOrders = await settleApplyOrders(client, ordersBefore, savedId ? [savedId] : savedIds);
     if (orgBefore) enrolled = await enrollTouchedOrgs(client, req.user, orgBefore);
 
     await client.query('COMMIT');
     const out = savedId ? { ok: true, id: savedId } : { ok: true };
     if (enrolled) out.enrolled = enrolled;
+    if (applyOrders && Object.keys(applyOrders).length) out.applyOrders = applyOrders;   // { id: 번호 | '' } — 화면이 바로 맞춘다
     res.json(out); // 신규 생성 시 프론트가 id를 받도록
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
