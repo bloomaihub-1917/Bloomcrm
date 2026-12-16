@@ -210,7 +210,7 @@ async function loadDirectory(slug) {
                              AND NULLIF(x.host_key, '') IS NOT NULL
                              AND h.company_key = x.host_key
       WHERE x.event_id = $1
-        AND COALESCE(x.status, '') <> '취소'
+        AND COALESCE(x.status, '') NOT IN ('취소', '제외')
         AND COALESCE(x.company_name, '') <> ''`,
     [event.id]);
 

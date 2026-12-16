@@ -9,9 +9,10 @@ import { trackAction } from '../../core/audit-log.js';
 import { normalizeCompanyKey } from '../../domain/org-names.js';
 import { orgIdForName, reloadOrgs } from '../../domain/orgs.js';
 import { openOrgAddModal, closeOrgAddModal, oaSubmit } from '../companies/org-add.js';   // 공용 «기업 추가» 창
-import { EVENT_LIST, contacts, evPartDone, exhEvent, exhibitorsForEvent, getOrgById, participations, setExhEvent } from '../../state.js';
+import { EVENT_LIST, contacts, evPartDone, exhEvent, allExhibitorsForEvent, removedExhibitors, getOrgById, participations, setExhEvent } from '../../state.js';
+import { REMOVED_LABEL, isRemoved } from '../../domain/exh-scope.js';
 import { escapeHtml, td } from '../../utils.js';
-import { EXH_ROLES, activeExhibitors, reloadExhibitors } from './exh-calc.js';
+import { EXH_ROLES, reloadExhibitors } from './exh-calc.js';
 import { exhUi } from './exh-ui.js';
 import { batchCreateExhibitors, buildExhEvList, exhEventOptions, exhLocked, exhNames, renderExh } from '../../modules/exh-tab.js';
 
@@ -38,20 +39,19 @@ export function openExhAdd(){
     alert('진행 완료된 행사예요.\n설정 › 행사 관리 › 진행 파트에서 "진행 중"으로 되돌리세요.');
     return;
   }
-  // 신청순은 다음 번호를 미리 넣어 둔다 — 새로 신청한 곳이니 대개 맨 뒤다.
-  // 고칠 수 있게 열어 두는 건, 늦게 입력했지만 신청은 먼저 받은 경우가 있어서다.
-  const next = Math.max(0, ...activeExhibitors(exhEvent)
-    .map(x => Number(x.apply_order) || 0)) + 1;
+  /* 신청순은 비워 두면 서버가 다음 번호를 붙인다(backend-node/db/apply-order.js) — 여기서 미리 계산해 보내면
+     두 사람이 함께 추가할 때 같은 번호가 된다. 칸을 열어 두는 건 한 건으로 신청한 두 기업이 번호를 함께 쓰는 일이 있어서다. */
   const ev = exhEvent;
   openOrgAddModal({
     title: '참가기업 추가', saveLabel: '추가', kind: '전시참가기업',
     sub: '기업DB에 없는 기업도 여기서 바로 등록해요 — 기업DB에도 함께 만들어지고, 담당자는 Master DB에 들어가요',
     source: `${ev} 전시 참가기업 추가`, notes: `${ev} 전시 참가기업으로 등록`,
-    extraHtml: `<div class="fg"><label class="fl">신청순</label><input class="fi" id="exh-add-order" value="${next}" inputmode="numeric"></div>`,
+    extraHtml: `<div class="fg"><label class="fl">신청순</label><input class="fi" id="exh-add-order" placeholder="비워 두면 다음 번호가 자동으로 붙어요" inputmode="numeric"></div>`,
     validate: ({ nameKo, nameEn, existing }) => {
       const key = normalizeCompanyKey(existing ? (existing.name_ko || existing.name_en) : (nameKo || nameEn));
-      const dup = exhibitorsForEvent(ev).find(x => x.company_key === key || (existing && String(x.org_id || '') === String(existing.id)));
-      return dup ? `이미 이 행사에 등록된 기업이에요 — ${exhNames(dup).ko}` : '';
+      const dup = allExhibitorsForEvent(ev).find(x => x.company_key === key || (existing && String(x.org_id || '') === String(existing.id)));
+      return isRemoved(dup) ? `리스트에서 뺀 기업이에요 — 기업리스트 › 필터 › «리스트에서 뺌»에서 되돌려 주세요: ${exhNames(dup).ko}`
+        : dup ? `이미 이 행사에 등록된 기업이에요 — ${exhNames(dup).ko}` : '';
     },
     onSaved: async ({ orgId, org, existing, summary, vals }) => {
       /* 전시 참가기업 — 이름은 기업DB에 넣은 그대로 쓴다. 여기서 다르게 적으면 같은 회사가 화면마다 다른 이름으로 보인다. */
@@ -143,8 +143,8 @@ export function renderExhImportList(){
   if(!el) return;
   const evKey = document.getElementById('exh-imp-ev').value;
   const cands = exhibitorCandidates(evKey);
-  const already = new Set(exhibitorsForEvent(evKey).map(x => x.company_key));
-  const alreadyOrg = new Set(exhibitorsForEvent(evKey).map(x => String(x.org_id || '')).filter(Boolean));
+  const already = new Set(allExhibitorsForEvent(evKey).map(x => x.company_key));
+  const alreadyOrg = new Set(allExhibitorsForEvent(evKey).map(x => String(x.org_id || '')).filter(Boolean));
 
   if(!cands.length){
     el.innerHTML = `<div style="font-size:var(--fs-12);color:var(--i4);padding:14px;text-align:center">
@@ -153,12 +153,13 @@ export function renderExhImportList(){
     return;
   }
   el.innerHTML = cands.map((c, i) => {
+    const gone = removedExhibitors(evKey).some(x => x.company_key === c.company_key || (c.org_id && String(x.org_id || '') === String(c.org_id)));
     const dup = already.has(c.company_key) || (!!c.org_id && alreadyOrg.has(String(c.org_id)));
     return `<label style="display:flex;align-items:center;gap:9px;padding:6px 7px;border-radius:var(--rd-6);cursor:${dup ? 'default' : 'pointer'};opacity:${dup ? .45 : 1}">
       <input type="checkbox" class="exh-imp-cb" data-i="${i}" ${dup ? 'disabled' : 'checked'}>
       <span style="font-weight:600;font-size:var(--fs-12);flex:1">${escapeHtml(c.company_name)}</span>
       ${c.people.length ? `<span style="font-size:var(--fs-10);color:var(--i4)">${escapeHtml(c.people.slice(0,2).join(', '))}${c.people.length > 2 ? ` 외 ${c.people.length - 2}` : ''}</span>` : ''}
-      ${dup ? '<span class="pill p-gray">등록됨</span>' : ''}
+      ${dup ? `<span class="pill p-gray">${gone ? REMOVED_LABEL : '등록됨'}</span>` : ''}
     </label>`;
   }).join('');
   el._cands = cands;
@@ -216,7 +217,7 @@ export async function autoAddExhibitorsFor(evKey, contactIds){
       && p.confirmedAt && EXH_ROLES.includes(String(p.role || '').trim()));
     if(!parts.length) return 0;
     await reloadOrgs().catch(() => {});   // 확정하며 서버가 새로 만든 기업을 알아보게
-    const have = exhibitorsForEvent(evKey);
+    const have = allExhibitorsForEvent(evKey);   // 일부러 뺀 기업을 참가 확정이 다시 넣지 않게
     const haveKey = new Set(have.map(x => x.company_key));
     const haveOrg = new Set(have.map(x => String(x.org_id || '')).filter(Boolean));
     const rows = new Map();

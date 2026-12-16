@@ -3,6 +3,7 @@
    (modules/exh-tab.js에서 옮겼다 — 탭 화면 파일에 기대지 않게)
 ═══════════════════════════════════════════════════════════════ */
 
+import { REMOVED_LABEL, isRemoved } from '../../domain/exh-scope.js';
 import { EXH_CFG, EXHIBITORS, API_BASE_URL, currentUser, exhibitorsForEvent, exhEvent, appsFor, getExhibitorById, invoicesFor, liveItemsFor, openInquiriesFor, paymentsFor, taxInvoicesFor } from '../../state.js';
 import { resolveDue } from '../../shared/mail/follow-up.js';
 
@@ -12,6 +13,9 @@ import { resolveDue } from '../../shared/mail/follow-up.js';
 /* 참가 취소된 기업은 지우지 않고 상태로 남긴다 — 왜 빠졌는지 나중에 알 수 있어야 하고,
    그동안 주고받은 문의·정산 기록도 보존해야 하기 때문. 기본 목록과 집계에서는 빠진다. */
 export const CANCELLED = '취소';
+/* 참가 취소 또는 리스트에서 뺀 기업 — 줄을 흐리게 하고 할 일·손 체크를 막는 자리에서 함께 본다 */
+export const isOff = (x) => x.status === CANCELLED || isRemoved(x);
+export const offLabel = (x) => isRemoved(x) ? REMOVED_LABEL : '참가 취소';
 
 /* 전시 참가기업으로 취급할 참가 역할 — 데이터에 표기 흔들림이 있어 함께 본다 */
 export const EXH_ROLES = ['전시참가기업', '전시기업', '전시참가'];
@@ -168,6 +172,14 @@ export function ourBillableItems(exhId){
   return billableItems(exhId).filter(i => !ids.has(String(i.app_id || '')));
 }
 
+/* 통화별 발행 금액 [{ cur, sum, items }] — 신청항목 탭 «담길 내용» 미리보기와 실제 발행이 이 값 하나를 쓴다.
+   따로 더하던 때는 미리보기에 엑스렌탈 몫이 섞여 발행 금액보다 크게 보였다(2026-12-16). 통화 순서는 항목에 나온 순서대로. */
+export function issueAmounts(exhId){
+  const by = new Map();
+  ourBillableItems(exhId).forEach(i => { const c = i.currency || 'KRW'; by.set(c, [...(by.get(c) || []), i]); });
+  return [...by].map(([cur, items]) => ({ cur, items, sum: sumIn(items, cur) }));
+}
+
 export function needsReissue(exhId){
   const inv = liveInvoices(exhId).map(i => i.sent_at || i.created_at || '').filter(Boolean).sort();
   if(!inv.length) return null;
@@ -176,6 +188,52 @@ export function needsReissue(exhId){
   const after = appsFor(exhId).filter(a => a.kind !== '최초' && !isExrentalApp(a)
     && String(a.received_at || '') > last);
   return after.length ? { last, apps: after } : null;
+}
+
+/* ── 인보이스 재발행: «차액만» / «전체»(오너 2026-12-16) ──
+   어느 방식으로 낸 장인지는 제목(번호 뒤)에 적어 둔다 — 번호를 제목에 두는 것과 같은 방식이라 새 칸이 없다. */
+export const REISSUE_LABEL = { diff: '차액 재발행', full: '전체 재발행' };
+export const reissueKind = (inv) => Object.keys(REISSUE_LABEL).find(k => String(inv?.title || '').includes(` ${REISSUE_LABEL[k]}`)) || '';
+
+/* 발행액에서 환불을 얼마나 되돌린 것으로 볼지. 보통은 전부 뺀다(invoiceGap 설명).
+   «전체»로 다시 낸 장은 그때까지 줄어든 금액이 이미 담겨 있다. 그래서 마지막 전체 재발행보다 뒤의 환불만 뺀다.
+   환불 시각은 요청일(없으면 환불일) — 먼저 요청해 두고 다시 낸 뒤에 송금한 돈도 그 장에 담긴 몫이다.
+   두 시각 모두 날짜까지만 남아 같은 날이면 앞뒤를 모른다 → 이미 담긴 것으로 본다(환불과 재발행을 한 번에 처리하는 날). */
+function refundOffset(exhId, cur){
+  const day = (v) => String(v || '').slice(0, 10);
+  const full = liveInvoices(exhId).filter(i => (i.currency || 'KRW') === cur && reissueKind(i) === 'full')
+    .map(i => day(i.created_at || i.sent_at)).sort().pop() || '';
+  return sumIn(paymentsFor(exhId).filter(hasAmount).filter(isDoneRefund).filter(p => !full || day(p.requested_at || p.paid_at) > full), cur);
+}
+
+/* 재발행하면 무엇이 나가나 — 미리보기와 실제 발행이 이 값 하나를 쓴다. 살아 있는 인보이스가 없으면 null(첫 발행).
+   rows: 통화별 { cur, mine(지금 청구할 돈), invoiced, refunded, diff }, why: «차액만»을 못 쓰는 까닭 */
+export function reissuePlan(exhId){
+  const live = invoicesFor(exhId).filter(i => i.status !== 'void');
+  if(!live.length) return null;
+  const inv = liveInvoices(exhId), ours = issueAmounts(exhId);
+  const rows = [...new Set([...ours.map(a => a.cur), ...inv.map(i => i.currency || 'KRW')])].map(cur => {
+    const mine = ours.find(a => a.cur === cur)?.sum || 0, invoiced = sumIn(inv, cur);
+    const refunded = refundOffset(exhId, cur);
+    return { cur, mine, invoiced, refunded, diff: cents(mine - (invoiced - refunded)) };
+  });
+  const more = rows.filter(r => r.diff > 0);
+  const why = live.length > inv.length ? '금액이 비어 있는 인보이스가 있어 차액을 알 수 없어요 — 정산 탭에서 금액을 먼저 적으세요'
+    : rows.some(r => r.diff < 0) ? '이미 낸 인보이스가 지금 금액보다 많아요 — 줄어든 것은 «전체»로 다시 내야 해요'
+    : more.length ? '' : '이미 낸 인보이스와 지금 금액이 같아요';
+  return { live, rows, more, why };
+}
+
+/* 차액 인보이스에 담을 품목 — 앞 인보이스 뒤에 들어온 접수의 품목 합이 차액과 꼭 맞을 때만 품목으로 적는다.
+   수량·단가를 고친 줄이 섞이면 합이 안 맞으므로 빈 목록(한 줄 «추가 청구»로 나간다). 품목을 지어내지 않는다. */
+export function diffItems(exhId, cur, amount, invId = ''){
+  const all = invoicesFor(exhId), at = all.findIndex(i => i.id === invId);
+  const day = (i) => String(i.sent_at || i.created_at || '').slice(0, 10);
+  const last = (at < 0 ? all : all.slice(0, at)).map(day).sort().pop() || '';
+  const upto = at < 0 ? '9999' : String(all[at].created_at || '9999').slice(0, 10);
+  const ids = new Set(appsFor(exhId).filter(a => a.kind !== '최초').filter(a => { const d = String(a.received_at || '').slice(0, 10); return d > last && d <= upto; }).map(a => a.id));
+  const items = (issueAmounts(exhId).find(a => a.cur === cur)?.items || []).filter(i => ids.has(i.app_id));
+  return items.length && items.every(i => num(i.amount) > 0) && Math.abs(sumIn(items, cur) - amount) < 0.005 ? items : [];
 }
 
 export function billedAmount(exhId){
@@ -201,12 +259,12 @@ export function invoiceGap(exhId){
      않으면 그런 기업은 정산이 다 맞아떨어진 뒤에도 «발행액이 청구액보다 많다»가
      영영 사라지지 않는다(포트리아가 그랬다). 요청만 해 둔 환불은 아직 돌려준
      돈이 아니라서 세지 않는다. */
-  const refunded = sumIn(paymentsFor(exhId).filter(hasAmount).filter(isDoneRefund), cur);
-  const net = cents(invoiced - refunded);
   /* 엑스렌탈이 직접 발행한 몫은 우리가 낼 장에서 뺀다 — 안 빼면 그 기업은
      정산이 다 맞은 뒤에도 «추가 발행 필요»가 영영 남는다. */
   const external = exrentalBilled(exhId);
   const mine = cents(billed - external);
+  const refunded = refundOffset(exhId, cur);
+  const net = cents(invoiced - refunded);
   return Math.abs(net - mine) < 0.005 ? null
     : { invoiced, refunded, net, billed, external, mine, diff: mine - net, cur };
 }

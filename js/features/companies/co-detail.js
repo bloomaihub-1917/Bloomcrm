@@ -13,6 +13,7 @@ import { abbrOf, normalizeCompanyKey, orgKindOf } from '../../domain/org-names.j
 import { applyOrgLocal, batchUpsertCompanies, patchOrgFields, upsertCompanyRow } from '../../domain/org-save.js';
 import { ensureOrgsForNames, orgIdForName, reloadOrgs, suggestSector } from '../../domain/orgs.js';
 import { joinSectors } from '../../domain/sectors.js';
+import { REMOVED_LABEL, isRemoved } from '../../domain/exh-scope.js';
 import { CO_DB, ORGS, contacts, EXHIBITORS, ROUND_MEMBERS, CONTACT_ATTEMPTS, coTab, findOrgByName, orgName, selCo, setCoTab } from '../../state.js';
 import { escAttr, escapeHtml, parseLinks, safeUrl } from '../../utils.js';
 import { coUi } from './co-ui.js';
@@ -260,10 +261,12 @@ export async function deleteCompany(key){
   if(!c) return;
   if(!org){ alert('기업DB에 저장된 기업이 아니에요(연락처 소속 이름으로만 보이는 기업). 연락처의 소속을 고쳐 주세요.'); return; }
   const name = c.nameKo || c.nameEn || key;
+  const exhs = EXHIBITORS.filter(x => x.org_id === key || x.builder_org_id === key);
   const local = [
     ['연락처', contacts.filter(p => p.org_id === key || p.org2_id === key).length || c.contacts.length],
     ['행사 참여', c.events.length],
-    ['전시 참가기업', EXHIBITORS.filter(x => x.org_id === key || x.builder_org_id === key).length],
+    ['전시 참가기업', exhs.filter(x => !isRemoved(x)).length],
+    [`전시 참가기업 중 «${REMOVED_LABEL}»`, exhs.filter(isRemoved).length],   // 줄은 남아 있어 서버가 삭제를 막는다 — 까닭을 따로 보인다
     ['컨택 차수 명단', ROUND_MEMBERS.filter(m => m.org_id === key).length],
     ['컨택 기록', CONTACT_ATTEMPTS.filter(a => a.org_id === key).length],
   ].filter(([, n]) => n > 0);

@@ -110,7 +110,7 @@ export async function delGraphicFeedback(id){
    "기업 전달"로 넘겨도 세 개 중 둘만 온 경우를 담지 못한다.
 
    항목마다 받은 날과 받은 것 설명을 따로 남긴다. 금액 항목과 같은 줄을 쓰므로
-   정산 탭에서 추가한 그래픽이 그대로 여기 나온다 — 두 군데에 또 적지 않는다.
+   «그래픽 주문 추가» 창에서 넣은 그래픽이 그대로 여기 나온다 — 두 군데에 또 적지 않는다.
 ══════════════════════════════════════════ */
 /* 정산에 들어간 그래픽 항목 — 취소(voided)된 줄은 받을 것이 아니다.
    드로어 탭 배지와 그래픽 탭이 같은 목록을 봐야 숫자가 어긋나지 않는다. */
@@ -180,6 +180,11 @@ function graphicItemRow(i, opts = {}){
    안 해도 우리가 만들어 세워야 하고(빠뜨리면 개막날 부스에 상호가 없다),
    추가 주문은 기업이 신청하고 돈을 더 내는 것이라 안 하면 그만이다. 한 줄에
    섞여 있으면 «이 부스에 원래 들어가는 것»이 무엇인지 알 수 없다. */
+/* 그래픽 주문을 넣는 자리는 «그래픽 주문 추가» 창 하나 — 이 기업을 고른 채로 연다.
+   전에는 정산 탭으로 보냈는데, 정산은 넣는 칸이 없어 막다른 길이었다(2026-12-16). */
+const addGraphicBtn = (x, cls = 'btn bs') =>
+  `<button class="${cls}" onclick="openNewGraphicOrder('${escAttr(x.id)}')">+ 그래픽 주문 추가</button>`;
+
 function graphicItemsBlock(x){
   /* 뺀 줄(내려 둔 기본 제공)도 함께 본다 — 목록에서 사라지면 «원래 있었는데
      뺐다»는 사실까지 사라져, 다음 사람이 빠뜨린 줄로 알고 다시 넣는다. */
@@ -189,8 +194,8 @@ function graphicItemsBlock(x){
     return `<div style="font-size:var(--fs-11_5);color:var(--i5);margin-bottom:8px">등록된 그래픽 항목이 없어요</div>
       <div style="font-size:var(--fs-11);color:var(--i4);margin-bottom:8px">
         부스 타입을 정하면 그 타입의 기본 제공 그래픽이 여기 깔리고,
-        정산 탭에서 <b>그래픽</b> 분류로 넣은 추가 주문도 여기 나옵니다.</div>
-      <button class="btn bs" onclick="switchExhDT('billing')">정산 탭으로 이동</button>`;
+        따로 주문한 그래픽은 아래 단추로 넣습니다.</div>
+      ${addGraphicBtn(x)}`;
   }
 
   const base = gi.filter(isBoothGiven);
@@ -218,7 +223,8 @@ function graphicItemsBlock(x){
         late ? ` · <b style="color:var(--re)">마감 지남 ${late}건</b>` : ''}</span>
       <span>합계 <b>${money(total)}</b>원</span>
     </div>
-    <button class="btn bs" onclick="switchExhDT('billing')" style="margin-top:8px">정산 탭에서 항목 추가·수정</button>`;
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${addGraphicBtn(x)}
+      <button class="btn bs" onclick="switchExhDT('billing')">금액 고치기 (정산 탭)</button></div>`;
 }
 
 /* ══════════════════════════════════════════
@@ -374,10 +380,10 @@ function dGraphic(x){
       <div style="font-size:28px;margin-bottom:8px">🎨</div>
       <div style="font-size:var(--fs-13);font-weight:600;margin-bottom:4px">그래픽 주문 없음</div>
       <div style="font-size:var(--fs-11_5);color:var(--i4);margin-bottom:16px">
-        정산 탭에서 <b>그래픽</b> 분류로 항목을 넣으면 여기가 자동으로 열려요.<br>
+        아래에서 그래픽 주문을 넣으면 받을 파일 목록이 여기에 열려요.<br>
         항목 없이 먼저 잡아 두려면 아래에서 주문일만 등록할 수도 있어요.</div>
       <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
-        <button class="btn bp" onclick="switchExhDT('billing')">정산 탭에서 항목 넣기</button>
+        ${addGraphicBtn(x, 'btn bp')}
         <button class="btn" onclick="toggleExhDate('${escAttr(x.id)}','graphic_ordered_at','그래픽 주문')">주문일만 등록</button>
       </div>
     </div>`;

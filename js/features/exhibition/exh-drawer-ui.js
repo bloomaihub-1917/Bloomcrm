@@ -16,6 +16,7 @@ export const exhDrUi = {
   openItemGroup: '',
   lastItemCat: null,
   lastItemCur: null,
+  reissue: null,   // { id, mode: 'diff'|'full' } — 인보이스 «차액만»/«전체» 중 고른 것. 처음에는 아무것도 안 골라 둔다
   exhAdvice: null,   // { id, q, loading, err, ans, saved }
   exhMailFiles: [],
   exhReply: null,

@@ -3,6 +3,7 @@
    (modules/company-tab.js에서 옮겼다 — 탭 화면 파일에 기대지 않게)
 ═══════════════════════════════════════════════════════════════ */
 
+import { isRemoved } from './exh-scope.js';
 import { CO_DB, EVENT_LIST, EXHIBITORS, ORGS, contacts, participations, findOrgByName, orgName } from '../state.js';
 import { abbrOf, normalizeCompanyKey } from './org-names.js';
 import { parseSectors } from './sectors.js';
@@ -57,7 +58,7 @@ export function buildCoDB(){
 
   /* 전시 참가도 같은 방식으로 */
   const exhByOrg = new Map();
-  EXHIBITORS.forEach(x => {
+  EXHIBITORS.filter(x => !isRemoved(x)).forEach(x => {
     let oid = x.org_id;
     if(!oid || !byOrg.has(oid)){
       const o = orgByName(x.company_name);
@@ -72,7 +73,7 @@ export function buildCoDB(){
      행사 이력이다. 연결(builder_org_id)이 우선, 없으면 이름으로 찾는다.
      «직접 설치»는 회사가 아니다. */
   const buildByOrg = new Map();
-  EXHIBITORS.forEach(x => {
+  EXHIBITORS.filter(x => !isRemoved(x)).forEach(x => {
     const nm = String(x.builder || '').trim();
     let oid = x.builder_org_id;
     if(!oid || !byOrg.has(oid)){

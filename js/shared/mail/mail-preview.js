@@ -12,7 +12,7 @@
 
    speaker-flow·exh-mail·exh-tab은 이 파일을 쓰는 화면들과 서로 얽혀 있어 그릴 때 불러온다.
 ══════════════════════════════════════════════════════════════ */
-import { EXHIBITORS, speakersForEvent } from '../../state.js';
+import { EXHIBITORS, exhibitorsForEvent, speakersForEvent } from '../../state.js';
 import { eventVarValues, senderVarValues, varPattern } from './mail-vars.js';
 import { escapeHtml, escAttr } from '../../utils.js';
 
@@ -23,7 +23,7 @@ function targets(part, ev){
     .filter(sp => sp.hidden !== 'yes' && sp.status !== '취소')
     .map(sp => ({ id: sp.id, label: `${spName(sp)}${sp.org_ko || sp.org_en ? ` · ${sp.org_ko || sp.org_en}` : ''}` }))
     .sort((a, b) => a.label.localeCompare(b.label, 'ko'));
-  if(part === 'exh') return EXHIBITORS.filter(x => x.event_id === ev)
+  if(part === 'exh') return exhibitorsForEvent(ev)
     .map(x => ({ id: x.id, label: x.company_name || x.id }))
     .sort((a, b) => a.label.localeCompare(b.label, 'ko'));
   return [];

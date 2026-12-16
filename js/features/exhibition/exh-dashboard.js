@@ -6,12 +6,13 @@
 ═══════════════════════════════════════════════════════════════ */
 
 import { BOOK_ONLY_LABEL } from '../../domain/exh-scope.js';
+import { boothNoText } from '../../domain/exh-done.js';
 import { unent } from '../../modules/audit-describe.js';
 import { exhMailSteps } from '../../modules/exh-mail.js';
 import { isStale, isUnread, mailCardHtml } from '../../shared/mail/mail-mark.js';
 import { auditLog, exhEvent, invoicesFor, logsFor, openInquiriesFor, taxInvoicesFor } from '../../state.js';
 import { escAttr, escapeHtml, leftPill, td, isMobile } from '../../utils.js';
-import { CANCELLED, GRAPHIC_STAGES, boothQtyInfo, TAX_STAGES, billableItems, billedAmount, billedByCategory, currencyOf, daysSince, eventDeadlines, fmtMoney, money, num, paidAmount, settleByCurrency, settleState, stageAge, stageOf, taxNeed } from './exh-calc.js';
+import { GRAPHIC_STAGES, isOff, offLabel, boothQtyInfo, TAX_STAGES, billableItems, billedAmount, billedByCategory, currencyOf, daysSince, eventDeadlines, fmtMoney, money, num, paidAmount, settleByCurrency, settleState, stageAge, stageOf, taxNeed } from './exh-calc.js';
 import { exhUi } from './exh-ui.js';
 import { DUE_STEPS, DUE_TAB, STEPS, applyCell, bookOnlyTip, boothAlertHtml, boothTypes, cancelledExhibitors, cellState, dueInfo, exhContacts, exhFollowOf, exhNames, gradeCls, isBookOnly, isReturning, onsiteAddCard, prevOrgKeys, progressBar, progressOf, rawCellState, recordState, setBoothTypeFil, setStepFil, shortCell, toggleStepWarn } from '../../modules/exh-tab.js';
 import { openExhCfg } from './exh-settings-modal.js';
@@ -557,7 +558,7 @@ function renderChecklistCards(list, all){
       const billed = billedAmount(x.id), paid = paidAmount(x.id);
       const cur = currencyOf(x.id);
       const pc = exhContacts(x)[0];
-      const off = x.status === CANCELLED;
+      const off = isOff(x);
       return `<div onclick="openExhDr('${escAttr(x.id)}')"
         style="background:var(--W);border:1px solid var(--i7);border-radius:var(--rd-10);padding:12px 13px;margin-bottom:8px;cursor:pointer${off ? ';opacity:.55' : ''}">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -565,14 +566,14 @@ function renderChecklistCards(list, all){
           <span style="font-size:var(--fs-14);font-weight:700${off ? ';text-decoration:line-through' : ''}">${escapeHtml(exhNames(x).ko)}</span>${
             isBookOnly(x) ? `<span class="pill p-teal">${BOOK_ONLY_LABEL}</span>` : ''}${
             exhNames(x).en ? `<span style="font-size:var(--fs-11);color:var(--i4);font-weight:400">${escapeHtml(exhNames(x).en)}</span>` : ''}
-          ${off ? '<span class="pill p-gray">참가 취소</span>' : ''}
+          ${off ? `<span class="pill p-gray">${offLabel(x)}</span>` : ''}
           ${backBadge(x)}
           ${x.grade && x.grade !== 'Exhibitor' ? `<span class="pill ${gradeCls(x.grade)}">${escapeHtml(x.grade)}</span>` : ''}
           ${openN ? `<span class="pill p-amber" style="margin-left:auto"
             onclick="event.stopPropagation();openExhDr('${escAttr(x.id)}','logs')">문의 ${openN}</span>` : ''}
         </div>
         <div style="font-size:var(--fs-11_5);color:var(--i4);margin-top:3px">
-          ${x.booth_no ? `부스 ${escapeHtml(x.booth_no)}${x.booth_floor ? `·${escapeHtml(x.booth_floor)}층` : ''}${x.booth_type ? ` · ${escapeHtml(x.booth_type)}` : ''}` : '부스 미배정'}
+          ${x.booth_no ? `부스 ${escapeHtml(x.booth_no)}${x.booth_floor ? `·${escapeHtml(x.booth_floor)}층` : ''}${x.booth_type ? ` · ${escapeHtml(x.booth_type)}` : ''}` : `부스 ${boothNoText(x)}${x.booth_type ? ` · ${escapeHtml(x.booth_type)}` : ''}`}
           ${pc && (pc.name || pc.email) ? ` · ${escapeHtml(pc.name || pc.email)}${leftPill(pc)}` : ''}
         </div>
         ${exhMemoLine(x)}
@@ -605,26 +606,26 @@ function renderChecklistCards(list, all){
 
 /* ── 기업리스트 열 정본(안 A, item 131) ──
    18열이라 긴 기업명이면 «신청순·기업·담당자» 3열만 화면에 남고 진행·입금은 오른쪽 밖이었다.
-   기본은 9열(기업·담당자·진행·신청서·인보이스·세금계산서·입금·입금/청구·문의), 나머지(신청순·진행 단계 8칸)는 «열 더 보기»에서 켠다 —
+   기본은 10열(신청순·기업·담당자·진행·신청서·인보이스·세금계산서·입금·입금/청구·문의), 나머지(진행 단계)는 «열 더 보기»에서 켠다 —
    지우지 않고 옮겼다. 켠 열은 이 브라우저에 기억한다(사람마다). 엑셀(exportChecklist)은 화면 열과 상관없이 전체 열 그대로.
    key: 'apply' | 'name' | 'contact' | 'progress' | 'step:<STEPS.key>' | 'money' | 'inq' */
 const EXH_COLS_KEY = 'crm.exhListCols';
 const BASE_STEP = 'app_received_at';   // 신청서 — 늘 보이는 단계(끌 수 없음)
 /* 인보이스·세금계산서·입금은 기본으로 켜 둔다(item 253, 12-09 오너: PC에서는 «더보기»로 접지 않는다).
    12-06에 «열 더 보기»로 숨겼더니 진행 상황이 안 보인다고 했다. 끌 수는 있다(켠 열 목록에 든 것과 같다). */
-const DEFAULT_ON = ['step:calc:invoice', 'step:calc:tax', 'step:calc:payment'];
-/* 열 설정 판 — 2: DEFAULT_ON을 한 번 켜 줬다. 그 뒤에 사용자가 끈 것은 다시 켜지 않는다 */
+const DEFAULT_ON = ['step:calc:invoice', 'step:calc:tax', 'step:calc:payment', 'apply'];
+/* 열 설정 판 — 2: 인보이스·세금계산서·입금, 3: 신청순(오너 12-16)을 한 번씩 켜 줬다. 그 뒤에 사용자가 끈 것은 다시 켜지 않는다 */
 const EXH_COLS_VER_KEY = 'crm.exhListCols.v';
-const EXH_COLS_VER = '2';
+const EXH_COLS_VER = '3';
 const readCols = () => { try { const v = JSON.parse(localStorage.getItem(EXH_COLS_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch(e){ return []; } };
 const writeCols = (arr) => { try { localStorage.setItem(EXH_COLS_KEY, JSON.stringify(arr)); } catch(e){ /* 기억 못 해도 지금 화면은 바뀐다 */ } };
 const readVer = () => { try { return localStorage.getItem(EXH_COLS_VER_KEY) || ''; } catch(e){ return ''; } };
-/* 판이 2보다 옛것이면(새 사람·12-06 설정을 가진 사람 모두) 기본 칸을 한 번 켜고 판을 적는다.
+/* 판이 옛것이면 그 판 뒤에 기본이 된 칸만 한 번 켜고(판 2인 사람은 «신청순»만) 판을 적는다.
    저장소를 못 쓰는 브라우저는 판을 못 읽으니 매번 켠 채로 시작한다(그 화면 안에서 끈 것은 지켜짐). */
 function loadCols(){
   const on = new Set(readCols());
   if(readVer() !== EXH_COLS_VER){
-    DEFAULT_ON.forEach(k => on.add(k));
+    (readVer() === '2' ? ['apply'] : DEFAULT_ON).forEach(k => on.add(k));
     writeCols([...on]);
     try { localStorage.setItem(EXH_COLS_VER_KEY, EXH_COLS_VER); } catch(e){ /* 위와 같음 */ }
   }
@@ -652,7 +653,7 @@ export function toggleExhCol(key){
   if(on.has(key)) on.delete(key); else on.add(key);
   writeCols([...on]); window.renderExh?.();
 }
-/* «진행 단계 12칸 한꺼번에» — 다 켜져 있으면 다 끈다(신청서는 늘 보인다) */
+/* «진행 단계 N칸 한꺼번에» — 다 켜져 있으면 다 끈다(신청서는 늘 보인다) */
 export function toggleExhAllSteps(){
   const on = colsOn();
   const keys = moreSteps().map(s => 'step:' + s.key);
@@ -673,7 +674,7 @@ function exhColsMenuHtml(){
     <div class="exh-cols-menu">
       <div class="exh-cols-t"><b>열 더 보기</b> <span>켜 둔 열은 다음에도 그대로</span></div>
       ${ck('신청순', on.has('apply'), "toggleExhCol('apply')")}
-      ${ck('<b>진행 단계 12칸 한꺼번에</b>', allSteps, 'toggleExhAllSteps()')}
+      ${ck(`<b>진행 단계 ${STEPS.length}칸 한꺼번에</b>`, allSteps, 'toggleExhAllSteps()')}
       <div class="exh-cols-t"><span>단계 하나씩</span></div>
       <div class="exh-cols-grid">${moreSteps().map(s => ck(escapeHtml(s.label.replace(/<br>/g, ' ')),
         on.has('step:' + s.key), `toggleExhCol('step:${escAttr(s.key)}')`)).join('')}</div>
@@ -723,20 +724,20 @@ function renderChecklistTable(list, all){
   const row = (x) => {
     const p = progressOf(x);
     const openN = openInquiriesFor(x.id).length;
-    const off = x.status === CANCELLED;
+    const off = isOff(x);
     const nx = nextStepLabel(x);
     const CELL = {
       apply: () => applyCell(x),
       name: () => `<td class="exh-c-name"><div class="exh-nm">
               <span class="exh-nm-ko"${off ? ' style="text-decoration:line-through"' : ''} title="${escAttr(exhNames(x).ko)}">${escapeHtml(exhNames(x).ko)}</span>
-              ${off ? '<span class="pill p-gray">참가 취소</span>' : ''}
+              ${off ? `<span class="pill p-gray">${offLabel(x)}</span>` : ''}
               ${isBookOnly(x) ? `<span class="pill p-teal" title="${escapeHtml(bookOnlyTip(x))}">${BOOK_ONLY_LABEL}</span>` : ''}
               ${backBadge(x)}
               ${x.grade && x.grade !== 'Exhibitor' ? `<span class="pill ${gradeCls(x.grade)}">${escapeHtml(x.grade)}</span>` : ''}
             </div>
             ${exhNames(x).en ? `<div class="exh-nm-en" title="${escAttr(exhNames(x).en)}">${escapeHtml(exhNames(x).en)}</div>` : ''}
             ${x.booth_no || x.booth_type || x.booth_qty || boothQtyInfo(x).differs ? `<div class="exh-nm-sub">${
-              x.booth_no ? `부스 ${escapeHtml(x.booth_no)}` : '부스 미배정'}${
+              x.booth_no ? `부스 ${escapeHtml(x.booth_no)}` : `부스 ${boothNoText(x)}`}${
               x.booth_floor ? ` · ${escapeHtml(x.booth_floor)}층` : ''}${
               x.booth_type ? ` · ${escapeHtml(x.booth_type)}` : ''}${
               x.booth_qty ? ` · <b style="color:var(--i2)">${escapeHtml(x.booth_qty)}부스</b>` : ''}${(() => { const b = boothQtyInfo(x); return b.differs

@@ -47,10 +47,11 @@ import {
   EXH_INVOICES, EVENT_LIST, exhEvent,
 } from '../state.js';
 import { exhNames } from './exh-tab.js';
-import { isBillable, currencyOf, lineBillQty, ourBillableItems } from '../features/exhibition/exh-calc.js';
+import { REISSUE_LABEL, currencyOf, diffItems, fmtMoney, isBillable, issueAmounts, lineBillQty, ourBillableItems, reissueKind, reissuePlan } from '../features/exhibition/exh-calc.js';
 import { isDiscountLine } from '../features/exhibition/exh-discount.js';
 import { PRICE_ORIGIN, tierOf } from '../features/exhibition/exh-booth-price.js';
-import { createInvoiceRow, setInvField } from '../features/exhibition/exh-dr-actions.js';
+import { createInvoiceRow, setInvField, voidReplaced } from '../features/exhibition/exh-dr-actions.js';
+import { exhDrUi } from '../features/exhibition/exh-drawer-ui.js';
 import {
   supported, pickFolder, delHandle, readyFolder, folderLabel, subFolder, writeFile, getHandle,
 } from './local-folder.js';
@@ -139,6 +140,7 @@ const today = () => {
 function itemName(i, lang){
   const raw = String(i.name || '').trim();
   if(lang === 'ko') return raw;
+  if(i.name_en) return i.name_en;   // 한 줄로 낸 것(DIFF_LINE·ISSUED_LINE) — 카탈로그 품목이 아니다
   const x = getExhibitorById(i.exhibitor_id);
   const c = catalogItem(i.catalog_id) || findCatalogByName(x && x.event_id, raw);
   if(!c || !c.name_en) return raw;
@@ -180,12 +182,40 @@ export function nextInvoiceNo(x){
 /* ══════════════════════════════════════════
    인보이스 한 장의 내용 — 엑셀을 모르는 순수 계산
 ══════════════════════════════════════════ */
+/* 차액을 품목으로 나눠 적을 수 없을 때 쓰는 한 줄 */
+export const DIFF_LINE = { name: '추가 청구 (신청 변경분)', name_en: 'Additional Charge (Application Changes)', category: 'etc' };
+
+/* 품목을 되짚을 수 없는 장을 다시 뽑을 때 쓰는 한 줄(invoiceLines) */
+export const ISSUED_LINE = { name: '부스·비품 (발행 당시 신청 내역)', name_en: 'Booth & Equipment (As Applied at Issue)', category: 'etc' };
+
+/* 이 장에 담을 줄. 품목 합은 늘 이 장의 금액과 같아야 한다 —
+   «차액 재발행» 장은 차액만 담는다(전체를 담으면 이미 청구한 것을 또 청구한다). 거꾸로 차액 장을 낸 뒤 그 앞 장을
+   다시 뽑을 때는 차액 장으로 나간 품목을 뺀다. 그래도 합이 안 맞으면(수량·단가를 고친 줄) 품목을 지어내지 않고
+   그 장 금액 한 줄로 낸다. 뒤에 차액 장이 없는 장은 지금 신청 내역 그대로다. */
+function invoiceLines(inv, exhId, cur){
+  const one = (line) => ({ ...line, exhibitor_id: exhId, amount: inv.amount, currency: cur });
+  if(reissueKind(inv) === 'diff'){
+    const picked = diffItems(exhId, cur, num(inv.amount), inv.id);
+    return picked.length ? picked : [one(DIFF_LINE)];
+  }
+  const all = ourBillableItems(exhId), invs = invoicesFor(exhId), at = invs.findIndex(i => i.id === inv.id);
+  /* 무효로 돌린 차액 장도 본다 — 전체로 다시 내 앞 장들이 함께 무효가 된 뒤에도 앞 장의 내용은 그때 그대로다 */
+  const later = at < 0 ? [] : invs.slice(at + 1).filter(i => reissueKind(i) === 'diff' && (i.currency || 'KRW') === cur);
+  if(!later.length || String(inv.amount ?? '').trim() === '') return all;
+  const inCur = (i) => (i.currency || 'KRW') === cur;
+  const fits = (list) => list.some(inCur) && Math.abs(list.filter(inCur).reduce((s, i) => s + num(i.amount), 0) - num(inv.amount)) < 0.005;
+  if(fits(all)) return all;
+  const out = new Set(later.flatMap(i => diffItems(exhId, cur, num(i.amount), i.id)).map(i => i.id));
+  const rest = all.filter(i => !out.has(i.id));
+  return fits(rest) ? rest : [one(ISSUED_LINE), ...all.filter(i => !inCur(i))];
+}
+
 export function invoiceDoc(inv){
   const x = inv && getExhibitorById(inv.exhibitor_id);
   if(!x) return null;
   const cur = inv.currency || currencyOf(x.id);
   /* 특별할인 줄은 품목이 아니다 — 양식의 «할인가» 칸(없으면 맨 아래 음수 한 줄)으로 간다 */
-  const allLines = ourBillableItems(x.id);
+  const allLines = invoiceLines(inv, x.id, cur);
   const all = allLines.filter(i => !isDiscountLine(i));
   const mine = all.filter(i => (i.currency || 'KRW') === cur);
   const discount = Math.round(allLines.filter(isDiscountLine).filter(i => (i.currency || 'KRW') === cur)
@@ -739,7 +769,8 @@ export async function exportExhInvoice(invId){
    통화가 섞인 기업은 통화마다 한 장이다. 어느 쪽을 낼지 사람이 고르는 게 아니라
    둘 다 내야 하는 것이라, 통화별로 인보이스 줄과 파일을 각각 만든다.
 ══════════════════════════════════════════ */
-export async function issueExhInvoice(exhId){
+/* mode — 이미 낸 인보이스가 있을 때만: 'diff'(차액만, 옛 장 그대로) | 'full'(전체, 옛 장은 무효). 사람이 고르지 않으면 내지 않는다 */
+export async function issueExhInvoice(exhId, mode = ''){
   const x = getExhibitorById(exhId);
   if(!x) return showSaveErrorToast('참가기업을 찾지 못했어요');
 
@@ -747,22 +778,27 @@ export async function issueExhInvoice(exhId){
   if(!billable.length) return showSaveErrorToast(
     '우리가 청구할 금액 항목이 없어요 — 신청 내역을 금액 항목으로 옮겼는지, 엑스렌탈 회차 몫만 있는지 확인해주세요');
 
-  /* 통화 순서는 항목에 나온 순서대로 — 주 통화가 먼저 나오는 게 자연스럽다 */
-  const curs = [...new Set(billable.map(i => i.currency || 'KRW'))];
+  const plan = reissuePlan(exhId);
+  if(plan && !REISSUE_LABEL[mode]) return showSaveErrorToast('이미 낸 인보이스가 있어요 — «차액만»과 «전체» 중에서 먼저 골라주세요');
+  if(plan && mode === 'diff' && plan.why) return showSaveErrorToast(plan.why);
+  const diff = plan && mode === 'diff', full = plan && mode === 'full';
+  const amounts = diff ? plan.more.map(r => ({ cur: r.cur, sum: r.diff })) : issueAmounts(exhId);   // 화면 미리보기와 같은 값
+  if(plan && !confirm(`${exhNames(x).ko} — 인보이스를 «${diff ? '차액만' : '전체'}» 다시 낼까요?\n\n`
+    + `새 인보이스: ${amounts.map(a => fmtMoney(a.sum, a.cur)).join(' + ')}\n`
+    + (diff ? `이미 낸 ${plan.live.length}장은 그대로 둡니다.` : `이미 낸 ${plan.live.length}장은 무효로 바뀝니다(지우지 않아요).`))) return;
 
   await withButton(`inv-issue-${exhId}`, async () => {
     const msgs = [];
-    for(const cur of curs){
+    let made = 0, lastNo = '';
+    for(const { cur, sum } of amounts){
       try {
-        // 센트에서 끊는다 — 안 끊으면 "3234.2999999999997"이 인보이스 금액으로 저장됐다
-        const sum = Math.round(billable.filter(i => (i.currency || 'KRW') === cur)
-          .reduce((s, i) => s + num(i.amount), 0) * 100) / 100;
         /* 제목은 무엇이 담겼는지 — 정산 탭 목록에서 이 줄이 무슨 청구인지 알아야 한다 */
         const cats = GROUPS.filter(g => billable.some(i => !isDiscountLine(i) &&
           (i.currency || 'KRW') === cur && (CATS.includes(i.category) ? i.category : 'etc') === g.cat));
         // 번호는 여기서 한 번 정해 제목 앞에 남긴다 — 다시 뽑아도, 앞 줄을 지워도 그대로다
+        const no = nextInvoiceNo(x), what = cats.map(g => g.ko).join('+') || '인보이스';
         const row = {
-          title: `${nextInvoiceNo(x)} ${cats.map(g => g.ko).join('+') || '인보이스'}`,
+          title: `${no} ${diff ? REISSUE_LABEL.diff : full ? `${REISSUE_LABEL.full} · ${what}` : what}`,
           amount: String(sum),
           currency: cur,
         };
@@ -772,6 +808,10 @@ export async function issueExhInvoice(exhId){
         const inv = await createInvoiceRow(exhId, row);
         // 저장 실패 — createInvoiceRow가 이미 알렸다. 다른 통화 인보이스는 계속 발행한다
         if(!inv){ msgs.push(`${cur} 인보이스를 저장하지 못했어요.`); continue; }
+        made++; lastNo = no;
+        /* 새 장이 저장된 뒤에만 옛 장을 무효로 — 순서를 바꾸면 실패했을 때 살아 있는 인보이스가 하나도 없다 */
+        if(full && !await voidReplaced(plan.live.filter(v => (v.currency || 'KRW') === cur), no))
+          msgs.push('옛 인보이스를 무효로 두지 못했어요 — 정산 탭에서 확인하세요');
         const res = await putInvoiceFile(doc, blob);
         /* 발송일은 파일이 실제로 폴더에 저장되거나 내려받아진 뒤에 찍는다 */
         await setInvField(inv.id, 'sent_at', doc.date);
@@ -781,8 +821,11 @@ export async function issueExhInvoice(exhId){
         msgs.push(`${cur} 발행 실패: ` + (err && err.message ? err.message : err));
       }
     }
+    /* 통화가 바뀌어 새 장이 없는 통화의 옛 장 — 새 장이 모두 만들어졌을 때만 함께 내린다 */
+    if(full && made === amounts.length) await voidReplaced(plan.live.filter(v => v.status !== 'void'), lastNo);
+    if(plan && made === amounts.length){ exhDrUi.reissue = null; window.renderExhDr?.(); }
     if(msgs.length) showSaveErrorToast(
-      (curs.length > 1 ? `통화가 갈려 ${curs.length}장으로 발행했어요 · ` : '') + msgs.join(' / '));
+      (amounts.length > 1 ? `통화가 갈려 ${amounts.length}장으로 발행했어요 · ` : '') + msgs.join(' / '));
   });
 }
 

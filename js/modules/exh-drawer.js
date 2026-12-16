@@ -74,10 +74,11 @@ import { ieyo } from '../country-signal.js';
 import { createOrg } from '../features/companies/co-detail.js';
 import { patchOrgFields } from '../domain/org-save.js';
 import { normalizeCompanyKey } from '../domain/org-names.js';
-import { graphicState, boothTypeOptions, boothTypes, SELF_BUILD_TYPE, exhNames, introLen, bookMissing, introOver, boothDesignState, isSharedBooth, isBookOnly, hostOptions, baseKind, BASE_KINDS, bookName, fasciaName, BOOTH_ORIGIN, BOOTH_EXC, isBoothExc, itemCode, baseRecvAt, baseDoneAt, baseDoneCheck, baseItems, baseRecvItems, guardWrite, exhLocked, setExhLockEv, exhLockNotice, isBoothGiven, boothIncluded, applyBoothItems, boothItemsPending, patchExh, refreshExhViews, exhContact, exhContacts, exhMailCtx, contactsForExhibitor, cleanEmail, progressBar, STEPS, cellState } from './exh-tab.js';
+import { graphicState, boothTypeOptions, boothTypes, isSelfBuild, exhNames, introLen, bookMissing, introOver, boothDesignState, isSharedBooth, isBookOnly, hostOptions, baseKind, BASE_KINDS, bookName, fasciaName, BOOTH_ORIGIN, BOOTH_EXC, isBoothExc, itemCode, baseRecvAt, baseDoneAt, baseDoneCheck, baseItems, baseRecvItems, guardWrite, exhLocked, setExhLockEv, exhLockNotice, isBoothGiven, boothIncluded, applyBoothItems, boothItemsPending, patchExh, refreshExhViews, exhContact, exhContacts, exhMailCtx, contactsForExhibitor, cleanEmail, progressBar, STEPS, cellState } from './exh-tab.js';
 import { modalShell } from '../features/exhibition/exh-book.js';
 import { graphicDueInfo } from '../features/exhibition/exh-graphic-views.js';
-import { billedAmount, paidAmount, money, fmtMoney, currencyOf, mixedCurrency, taxNeed, daysSince, CANCELLED, isPendingRefund, isBillable, TAX_STAGES, GRAPHIC_STAGES, stageOf, stageAge, TCELL, TPILL, needsReissue, settleState, liveInvoices, payDueDate, paidBreakdown, invoiceGap, refundDue, eventDeadlines } from '../features/exhibition/exh-calc.js';
+import { isRemoved } from '../domain/exh-scope.js';
+import { billedAmount, paidAmount, money, fmtMoney, currencyOf, mixedCurrency, taxNeed, daysSince, CANCELLED, isOff, offLabel, isPendingRefund, isBillable, TAX_STAGES, GRAPHIC_STAGES, stageOf, stageAge, TCELL, TPILL, needsReissue, settleState, liveInvoices, payDueDate, paidBreakdown, invoiceGap, refundDue, eventDeadlines } from '../features/exhibition/exh-calc.js';
 
 
 /* ── 드로어 탭 ──
@@ -181,6 +182,9 @@ export function openOrgFromExh(exhId){
 /* 기다리는 요청 — 이 기업에 요청해 두고 아직 못 받은 단계. 공은 기업에 있지만 날이 차면
    리마인더가 우리 일이다(follow-up.js). 어느 탭에 있든 맨 위 한 줄로 본다 */
 function exhFollowHtml(x){
+  if(isRemoved(x)) return `<div style="display:flex;align-items:center;gap:8px;padding:9px 11px;border:1px solid var(--i6);border-left:3px solid var(--am);border-radius:var(--r);margin-bottom:10px;background:var(--W)">
+    <span style="flex:1;font-size:var(--fs-11_5);color:var(--i2)"><b>리스트에서 뺀 기업</b> — 목록·집계·정산에 들어가지 않아요. 기록은 그대로예요.</span>
+    <button class="btn bs" onclick="toggleExhRemoved('${escAttr(x.id)}')">리스트로 되돌리기</button></div>`;
   if(x.status === CANCELLED) return '';
   const rows = exhMailSteps(x.event_id).map(s => ({ s, f: exhFollowOf(x, s) })).filter(r => r.f);
   if(!rows.length) return '';
@@ -221,9 +225,9 @@ export function renderExhDr(){
   const h = document.getElementById('exh-drh');
   if(h) h.innerHTML = `
     <div style="flex:1;min-width:0">
-      <div class="drnm exh-drnm" title="${escAttr([exhNames(x).ko, exhNames(x).en].filter(Boolean).join(' · '))}" style="${x.status === CANCELLED ? 'text-decoration:line-through;opacity:.65' : ''}">${escapeHtml(exhNames(x).ko)}${
+      <div class="drnm exh-drnm" title="${escAttr([exhNames(x).ko, exhNames(x).en].filter(Boolean).join(' · '))}" style="${isOff(x) ? 'text-decoration:line-through;opacity:.65' : ''}">${escapeHtml(exhNames(x).ko)}${
         exhNames(x).en ? `<span class="exh-dren">${escapeHtml(exhNames(x).en)}</span>` : ''}</div>
-      <div class="drmt exh-drmt">${x.status === CANCELLED ? '<span class="pill p-gray">참가 취소</span> ' : ''}${x.booth_no ? `부스 ${escapeHtml(x.booth_no)}${x.booth_floor ? `(${escapeHtml(x.booth_floor)}층)` : ''}` : ''}${
+      <div class="drmt exh-drmt">${isOff(x) ? `<span class="pill p-gray">${offLabel(x)}</span> ` : ''}${x.booth_no ? `부스 ${escapeHtml(x.booth_no)}${x.booth_floor ? `(${escapeHtml(x.booth_floor)}층)` : ''}` : ''}${
         (() => { const p = exhContact(x); return (p.name || p.email) ? `${x.booth_no ? ' · ' : ''}<a class="exh-drct" onclick="switchExhDT('contact')" title="담당자 탭 열기">담당자 ${escapeHtml(p.name || p.email)}</a>` : ''; })()
         }${billed ? ` · 입금 ${money(paid)}/${money(billed)}` : ''}</div>
     </div>
@@ -527,11 +531,11 @@ export async function setBuilderOrg(id, value){
 }
 
 export function builderBlock(x){
-  const isSelf = (x.booth_type || '') === SELF_BUILD_TYPE;
+  const isSelf = isSelfBuild(x);
   const hasAny = BUILDER_FIELDS.some(([f]) => String(x[f] || '').trim());
   if(!isSelf && !hasAny){
     return `<div style="font-size:var(--fs-11);color:var(--i5);padding:6px 0">
-      부스 타입이 <b>${escapeHtml(SELF_BUILD_TYPE)}</b>이면 시공사 정보를 적는 칸이 나와요</div>`;
+      부스 타입이 <b>독립부스(자체 시공)</b>이면 시공사 정보를 적는 칸이 나와요</div>`;
   }
   const bOrg = getOrgById(x.builder_org_id);
   const B_ORG = { builder_tel: 'phone', builder_email: 'email' };

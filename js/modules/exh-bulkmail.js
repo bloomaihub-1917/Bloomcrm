@@ -19,7 +19,7 @@
      한 통 3MB(서버 LOCAL_MAX) 안에 넣는다. 폴더는 서버에 올리지 않고 이번 발송에만 쓴다.
      사진은 첨부가 아니라 본문(html, cid)에 넣는다 — 문구의 {사진} 자리, 없으면 맨 끝
 ══════════════════════════════════════════════════════════════ */
-import { EXH_LOGS, EXHIBITORS, EXH_CFG, currentUser, logsFor } from '../state.js';
+import { EXH_LOGS, exhibitorsForEvent, EXH_CFG, currentUser, logsFor } from '../state.js';
 import { saveExhCfgToSheet } from '../api/settings-save.js';
 import { sendMail, eventMailFrom, loadMailFiles, mailFilesOf } from '../api/mail-send.js';
 import { pendingMarkMsg } from '../shared/mail/pending-mark.js';
@@ -412,7 +412,7 @@ async function pushRounds(fn){
   }
   return true;
 }
-const eventExhibitors = () => EXHIBITORS.filter(x => x.event_id === bm.evKey);
+const eventExhibitors = () => exhibitorsForEvent(bm.evKey);
 /* 이 메일을 보낸 기업·주소를 컨택 차수로 — 컨택에서 회신·후속을 체크한다(contact-tab.js importSentToRound) */
 /* auto: 일괄 발송이 끝나면 묻지 않고 저절로 옮긴다(2026-11-04) — 같은 함수라 겹쳐 넣지 않는다.
    돌려주는 말은 발송 결과 알림 끝에 붙인다 */

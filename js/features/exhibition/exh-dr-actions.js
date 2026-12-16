@@ -11,10 +11,12 @@ import { changed, removed, trackAction } from '../../core/audit-log.js';
 import { patchOrgFields } from '../../domain/org-save.js';
 import { exhMailState } from '../../modules/exh-bulkmail.js';
 import { exhIsEnglish, exhMailSteps } from '../../modules/exh-mail.js';
-import { SELF_BUILD_TYPE, STEPS, cellState, isBookOnly, patchExh, refreshExhViews } from '../../modules/exh-tab.js';
-import { EXH_CONTACTS, EXH_INVOICES, EXH_ITEMS, EXH_LOGS, EXH_PAYMENTS, EXH_TAX, contacts, contactsFor, currentUser, getExhibitorById, invoicesFor, logsFor, nextItemSort, openAppFor, openInquiriesFor } from '../../state.js';
+import { isSelfBuild, STEPS, cellState, exhLockNotice, exhLocked, isBookOnly, patchExh, refreshExhViews } from '../../modules/exh-tab.js';
+import { EXH_CONTACTS, EXH_INVOICES, EXH_ITEMS, EXH_LOGS, EXH_PAYMENTS, EXH_TAX, catalogFor, contacts, contactsFor, currentUser, findCatalogByName, getExhibitorById, invoicesFor, liveItemsFor, logsFor, nextItemSort, openAppFor, openInquiriesFor } from '../../state.js';
+import { equipMemoLines } from '../../domain/equip-memo.js';
 import { escAttr, escapeHtml, nowStamp, td } from '../../utils.js';
-import { CANCELLED, TAX_STAGES, currencyOf, fmtMoney, isBillable, settleState, stageOf, taxNeed } from './exh-calc.js';
+import { REMOVED, isRemoved } from '../../domain/exh-scope.js';
+import { CANCELLED, TAX_STAGES, activeExhibitors, currencyOf, fmtMoney, isBillable, isOff, liveInvoices, settleState, stageOf, taxNeed } from './exh-calc.js';
 import { exhDrUi } from './exh-drawer-ui.js';
 import { BOOTH_LOCK_MSG, isBoothLine, isBoothRecord } from './exh-booth-price.js';
 import { closeExhDr, deleteExhContact, deleteExhInvoice, deleteExhItem, deleteExhLog, deleteExhPayment, deleteExhTax, localId, openExhDr, openOrgFromExh, orgForField, renderExhDr, saveExhContact, saveExhInvoice, saveExhItem, saveExhLog, saveExhPayment, saveExhTax, saveFailed, setBuilderOrg, switchExhDT, syncNorm } from '../../modules/exh-drawer.js';
@@ -31,7 +33,7 @@ import { editItemRow, openTaxAnyway, pickItemCat, rememberItemCat, rememberItemC
    드로어가 통째로 다시 그려지므로 질문·답은 여기 붙들어 둔다.
 ══════════════════════════════════════════ */
 const ADVICE_TAB = { app_received_at: 'apply', 'calc:invoice': 'billing', 'calc:tax': 'billing', 'calc:payment': 'billing',
-  'calc:graphic': 'graphic', directory_received_at: 'book' };
+  'calc:equip': 'apply', 'calc:graphic': 'graphic', directory_received_at: 'book' };
 function exhAdviceHtml(x){
   return adviceHtml({   // 틀은 shared/advice-panel.js
     a: exhDrUi.exhAdvice && exhDrUi.exhAdvice.id === x.id ? exhDrUi.exhAdvice : null,
@@ -64,9 +66,9 @@ export async function askExhAdvice(){
     question: q,
     today: td(),
     lang: exhIsEnglish(x) ? '영문' : '국문',
-    cancelled: x.status === CANCELLED,
+    cancelled: isOff(x),
     boothType: x.booth_type || '',
-    selfBuild: x.booth_type === SELF_BUILD_TYPE,
+    selfBuild: isSelfBuild(x),
     bookOnly: isBookOnly(x),
     steps: STEPS.map(s => { const c = cellState(x, s); return { key: s.key, label: s.label, state: c.state, due: c.due?.date || '', tab: ADVICE_TAB[s.key] || 'progress' }; }),
     settle: { state: st.state, due: st.due || '', overdue: !!st.overdue },
@@ -229,19 +231,39 @@ export function delExhItem(id){
   return removeRow(EXH_ITEMS, id, deleteExhItem, '금액 항목', 'exhibitor_items');
 }
 
-/* 신청서에 적은 추가 비품 내역을 금액 항목으로 옮겨 담는다 —
-   적어둔 걸 다시 타이핑하지 않게 하려는 연결고리. */
-export function addItemFromEquip(exhId){
+/* 신청서에 적은 추가 비품 내역을 접수의 품목 칸으로 옮겨 담는다 — 적어둔 걸 다시 타이핑하지 않게.
+   비품을 넣는 자리는 열린 접수 하나다(오너 12-11). 전에는 정산 탭으로 보냈는데 거기엔 넣는 칸이 없어 아무 일도 없었다.
+   저장은 하지 않는다 — 한 건씩 채워 주고, 사람이 보고 «추가»를 누른다. 다시 누르면 이미 들어간 품목은 건너뛴다. */
+export async function addItemFromEquip(exhId){
   const x = getExhibitorById(exhId);
-  const text = (x?.extra_equipment || '').trim();
-  if(!text){ alert('신청서 탭의 "추가 비품 신청 내역"을 먼저 적어주세요.'); return; }
-  switchExhDT('billing');
-  setTimeout(() => {
-    const el = document.getElementById(`it-nm-${exhId}`);
-    const cat = document.getElementById(`it-cat-${exhId}`);
-    if(cat) cat.value = 'equip';
-    if(el){ el.value = text.split('\n')[0]; el.focus(); }
-  }, 30);
+  const memo = equipMemoLines(x?.extra_equipment);
+  if(!memo.length){ alert('바로 위 «신청 내역(받은 그대로)» 칸을 먼저 적어주세요.'); return; }
+  if(exhLocked()){ exhLockNotice(); return; }
+
+  const had = new Set(liveItemsFor(exhId).map(i => i.catalog_id).filter(Boolean));
+  const rows = memo.map(m => ({ ...m, hit: catalogFor(x.event_id, 'equip').find(c => c === findCatalogByName(x.event_id, m.name)) }));
+  /* 품목표에서 찾은 것부터. 못 찾은 것은 들어갔는지 알 수 없으니, 누를 때마다 다음 것으로 넘어간다 */
+  const lost = rows.filter(r => !r.hit);
+  const shown = lost.findIndex(r => r.name === val(`it-nm-${exhId}`));
+  const next = rows.find(r => r.hit && !had.has(r.hit.id)) || lost[(shown + 1) % lost.length];
+  if(!next){ alert('이 내역의 품목은 모두 들어가 있어요. 수량이 바뀌었으면 «지금 내역»을 보고 접수에서 고쳐주세요.'); return; }
+
+  if(!openAppFor(exhId)){
+    if(!confirm('열려 있는 접수가 없어요.\n오늘 날짜 «신청서» 접수를 열고 품목을 채울까요?\n\n메일·유선·현장으로 받은 거라면 취소하고 위에서 경로를 먼저 골라주세요.')) return;
+    await addExhApp(exhId, { channel: '신청서' });
+    if(!openAppFor(exhId)) return;   // 저장 실패 — addExhApp이 이미 알렸다
+  }
+  renderExhDr();   // 메모 칸에 커서가 남아 있으면 접수 줄이 아직 안 그려져 있다
+  const el = document.getElementById(`it-nm-${exhId}`);
+  if(!el) return;
+  el.value = next.hit ? `${next.hit.code} ${next.hit.name_ko || next.hit.name_en || ''}`.trim() : next.name;
+  document.getElementById(`it-qty-${exhId}`).value = next.qty;
+  document.getElementById(`it-up-${exhId}`).value = '';
+  document.getElementById(`it-amt-${exhId}`).value = '';
+  pickCatalogItem(exhId);
+  el.scrollIntoView({ block: 'center' });
+  el.focus();
+  if(!next.hit) alert(`«${next.name}»은(는) 비품 품목표에서 같은 이름을 못 찾았어요.\n항목명 칸을 지우고 목록에서 골라주세요. 목록에 없으면 설정 › 비품 목록에 먼저 추가하세요.`);
 }
 
 export async function addExhInvoice(exhId){
@@ -485,6 +507,23 @@ export async function toggleVoidInvoice(id){
     { kind: 'exhibitor', id: x?.id, tab: 'billing' });
 }
 
+/* «전체»로 다시 낸 인보이스가 대신하는 옛 장을 무효로 — 사유는 새 번호로 적는다. 지우지 않으니 정산 탭에서 되살릴 수 있다 */
+export async function voidReplaced(list, byNo){
+  let ok = true;
+  for(const v of list){
+    const before = { status: v.status, void_note: v.void_note };
+    Object.assign(v, { status: 'void', void_note: `전체 재발행(새 번호 ${byNo})` });
+    const r = await saveExhInvoice({ id: v.id, status: v.status, void_note: v.void_note });
+    if(!r.ok){ Object.assign(v, before); ok = false; saveFailed(r, '옛 인보이스를 무효로 두지 못했어요.'); continue; }
+    const x = getExhibitorById(v.exhibitor_id);
+    trackAction('edit', '인보이스 무효 처리', x?.company_name || '',
+      `<b>${escapeHtml(x?.company_name || '')}</b> ${escapeHtml(v.title || '')} 무효 처리 — ${escapeHtml(v.void_note)}`,
+      { kind: 'exhibitor', id: x?.id, tab: 'billing' });
+  }
+  refreshExhViews();
+  return ok;
+}
+
 /* 세금계산서 — 인보이스와 같은 1:N 패턴(추가/삭제/필드수정/무효처리)에
    더해, 발행 진행 단계(요청→재무팀→완료)가 있어 advance/rewind가 따로 있다. */
 export async function addExhTax(exhId){
@@ -697,6 +736,29 @@ export async function toggleExhCancel(id){
   }
   await patchExh(id, patch, off ? '참가 취소 해제' : '참가 취소');
 }
+
+/* 전시 기업 리스트에서 빼기 ↔ 되돌리기 — 지우지 않고 상태만 바꾼다(domain/exh-scope.js REMOVED).
+   신청순은 서버가 비우고, 되돌리면 이전 번호를(이미 쓰이면 맨 뒤 번호를) 붙인다(backend-node/db/apply-order.js). 사유는 작업 기록에 남는다. */
+export async function toggleExhRemoved(id){
+  const x = getExhibitorById(id);
+  if(!x) return;
+  if(isRemoved(x)){
+    const same = x.booth_no && activeExhibitors(x.event_id).find(o => o.booth_no === x.booth_no);
+    if(!confirm(`«${x.company_name}»을(를) 전시 기업 리스트로 되돌릴까요?\n집계와 정산에 다시 들어가고, 신청순은 이전 번호로 돌아가요(그 사이 다른 기업이 쓰고 있으면 맨 뒤 번호).${
+      same ? `\n\n부스 ${x.booth_no}은(는) 지금 «${same.company_name}»이(가) 쓰고 있어요 — 되돌린 뒤 부스를 확인하세요.` : ''}`)) return;
+    await patchExh(id, { status: '준비중' }, '리스트로 되돌리기');
+    return;
+  }
+  if(x.status === CANCELLED){ alert('참가 취소한 기업은 이미 목록과 집계에서 빠져 있어요.\n참가기업이 아니었다면 «취소 해제»를 먼저 누른 뒤 빼 주세요.'); return; }
+  const s = settleState(x), invs = liveInvoices(id).length;
+  const why = prompt(`«${x.company_name}»을(를) 전시 기업 리스트에서 뺄까요?\n`
+    + `목록·집계·정산·신청순에서 빠져요. 기록은 지우지 않고, 언제든 되돌릴 수 있어요.\n`
+    + (s.paid || s.billed || invs ? `\n⚠ 청구 ${fmtMoney(s.billed, s.cur)} · 입금 ${fmtMoney(s.paid, s.cur)} · 인보이스 ${invs}장도 합계에서 빠집니다.\n` : '')
+    + `참가하려다 접은 곳이면 여기 말고 «참가 취소 처리»를 쓰세요.\n\n사유(비워도 돼요)`, '');
+  if(why === null) return;
+  await patchExh(id, { status: REMOVED }, '리스트에서 빼기', why.trim());
+}
+window.toggleExhRemoved = toggleExhRemoved;
 
 export async function holdExhLog(id){
   const l = EXH_LOGS.find(r => r.id === id);

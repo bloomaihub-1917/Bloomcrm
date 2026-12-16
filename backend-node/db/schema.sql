@@ -154,7 +154,7 @@ CREATE TABLE IF NOT EXISTS exhibitors (
   event_id     TEXT,
   company_key  TEXT,   -- CO_DB 정규화 키
   company_name TEXT,   -- 표시용 스냅샷
-  status       TEXT,   -- 준비중 | 취소
+  status       TEXT,   -- 준비중 | 취소 | 제외(리스트에서 뺌 — 집계에서 빠지고 되돌릴 수 있다)
   note         TEXT,
   updated_at   TEXT,
 

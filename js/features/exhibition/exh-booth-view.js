@@ -5,13 +5,14 @@
     window에 거는 것은 맨 아래, 이 파일을 읽는 것은 app.js.)
 ═══════════════════════════════════════════════════════════════ */
 
+import { boothConfirmed, boothNoText } from '../../domain/exh-done.js';
 import { exhEvent } from '../../state.js';
 import { escAttr, escapeHtml, isMobile, td } from '../../utils.js';
 import { exhUi } from './exh-ui.js';
 import { eventUsesFloor } from './exh-calc.js';
 import { exhMemoCell, exhMemoLine } from './exh-memo.js';   // 참가사 메모(진행 탭 «기타 › 메모»)
 import { exhCategoryHtml } from './exh-category.js';   // 참가 카테고리 — 신청서 참여분야, 없으면 기업DB 섹터
-import { NO_BOOTH_LABEL, NO_BOOTH_TYPE, SELF_BUILD_TYPE, applyCell, boothDesignState, boothSortKey, boothTypeText, boothTypes, coCell, countBy, emptyView, exhNames, gradeCls, groupByHost, hostOf, isNoBooth, isSharedBooth, parseBooth, setBoothTypeFil, toggleExhFlag, toggleSharedBooth, viewShell } from '../../modules/exh-tab.js';
+import { NO_BOOTH_LABEL, NO_BOOTH_TYPE, isSelfBuild, applyCell, boothDesignState, boothSortKey, boothTypeText, boothTypes, coCell, countBy, emptyView, exhNames, gradeCls, groupByHost, hostOf, isNoBooth, isSharedBooth, parseBooth, setBoothTypeFil, toggleExhFlag, toggleSharedBooth, viewShell } from '../../modules/exh-tab.js';
 
 function renderBoothView(list){
   if(!list.length){ exhUi.boothShown = { rows: [], dupBooth: new Set(), typeFil: exhUi.boothTypeFil }; return emptyView('표시할 기업이 없어요'); }
@@ -20,10 +21,11 @@ function renderBoothView(list){
   // 걸러도 배지의 숫자는 전체 기준을 유지한다 — 누를 때마다 숫자가 1로 바뀌면
   // 다른 타입이 몇 곳인지 알 수 없어 옮겨 다닐 수가 없다
   const rows = exhUi.boothTypeFil ? all0.filter(x => (x.booth_type || '') === exhUi.boothTypeFil) : all0;
-  const noBooth = all0.filter(x => !isNoBooth(x) && !String(x.booth_no || '').trim()).length;
+  const noNo = all0.filter(x => !isNoBooth(x) && !String(x.booth_no || '').trim());
+  const noBooth = noNo.filter(x => !boothConfirmed(x)).length, okNoNo = noNo.length - noBooth;   // 확정한 곳은 번호가 없어도 끝난 것
   const noBoothN = all0.filter(isNoBooth).length;
-  const selfN = all0.filter(x => x.booth_type === SELF_BUILD_TYPE).length;
-  const unconfirmed = all0.filter(x => !isNoBooth(x) && x.booth_confirmed !== 'yes' && !x.booth_confirmed_at).length;
+  const selfN = all0.filter(isSelfBuild).length;
+  const unconfirmed = all0.filter(x => !isNoBooth(x) && !boothConfirmed(x)).length;
 
   /* 번호에서 읽은 부스 수와 적어둔 수량이 다르면 알린다 — 10-11이면 2부스인데
      수량이 1로 적혀 있으면 청구액이 절반으로 잡힌다. */
@@ -58,13 +60,14 @@ function renderBoothView(list){
   const pills = `<span class="pill p-gray">기업 ${exhUi.boothTypeFil ? `${rows.length}/${all0.length}` : all0.length}</span>`
     + `<span class="pill p-gray">부스 ${totalBooths}칸</span>`
     + (noBooth ? `<span class="pill p-red">번호 미배정 ${noBooth}</span>` : '')
+    + (okNoNo ? `<span class="pill p-gray" title="부스 번호 없이 «배정 확정»한 곳이에요 — 끝난 것으로 셉니다">번호 없이 확정 ${okNoNo}</span>` : '')
     + (noBoothN ? `<span class="pill p-gray" title="부스 없이 참가하는 기업이에요 — 부스 수와 미배정·미확정에서 빠집니다">${NO_BOOTH_LABEL} ${noBoothN}</span>` : '')
     + (sharedN ? `<span class="pill p-blue" title="한 부스를 나눠 쓰는 기업이에요 — 부스 수에서 빠집니다">공동 부스 ${sharedN}</span>` : '')
     + (unconfirmed ? `<span class="pill p-amber">배정 미확정 ${unconfirmed}</span>` : '')
     + (qtyOdd.length ? `<span class="pill p-red" title="${escapeHtml(qtyOdd.map(x => `${x.company_name} ${x.booth_no}(${parseBooth(x.booth_no).count}칸) ↔ 수량 ${x.booth_qty}`).join(', '))}">수량 불일치 ${qtyOdd.length}</span>` : '')
     + `<span class="pill p-blue">독립부스 ${selfN}</span>`
     + (() => {
-      const self = all0.filter(x => x.booth_type === SELF_BUILD_TYPE);
+      const self = all0.filter(isSelfBuild);
       const wait = self.filter(x => ['none', 'todo'].includes(boothDesignState(x).state)).length;
       const fix  = self.filter(x => boothDesignState(x).state === 'warn').length;
       return (wait ? `<span class="pill p-amber" title="도면을 못 받았거나 아직 확인하지 않은 독립부스예요">도면 확인 필요 ${wait}</span>` : '')
@@ -100,18 +103,18 @@ function renderBoothView(list){
   if(isMobile()) return typeSeg + viewShell(pills, rows.map(x => `
     <div onclick="openExhDr('${escAttr(x.id)}','progress')" style="background:var(--W);border:1px solid var(--i7);border-radius:var(--rd-10);padding:11px 12px;margin-bottom:7px;cursor:pointer">
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">
-        <span class="pill ${x.booth_no ? 'p-blue' : isNoBooth(x) ? 'p-gray' : 'p-red'}">${x.booth_no ? '부스 ' + escapeHtml(x.booth_no) : isNoBooth(x) ? NO_BOOTH_LABEL : '미배정'}${
+        <span class="pill ${x.booth_no ? 'p-blue' : isNoBooth(x) || boothConfirmed(x) ? 'p-gray' : 'p-red'}">${x.booth_no ? '부스 ' + escapeHtml(x.booth_no) : isNoBooth(x) ? NO_BOOTH_LABEL : boothNoText(x)}${
           (() => { const b = parseBooth(x.booth_no);
             return b.kind === 'range' ? ` (${b.count}칸)` : b.kind === 'split' ? ' 공동' : ''; })()}</span>
         <span style="font-size:var(--fs-13);font-weight:700;flex:1;min-width:0">${hostOf(x, all0) ? '↳ ' : ''}${escapeHtml(exhNames(x).ko)}</span>
-        ${x.booth_confirmed === 'yes' || x.booth_confirmed_at ? '<span class="pill p-green">확정</span>' : '<span class="pill p-amber">미확정</span>'}
+        ${boothConfirmed(x) ? '<span class="pill p-green">확정</span>' : '<span class="pill p-amber">미확정</span>'}
         ${isSharedBooth(x) ? '<span class="pill p-blue" title="부스 수에서 빠져요">공동 부스</span>' : ''}
       </div>
       ${exhNames(x).en ? `<div style="font-size:var(--fs-11);color:var(--i4);margin:-2px 0 3px">${escapeHtml(exhNames(x).en)}</div>` : ''}
       <div style="font-size:var(--fs-11);color:var(--i4)">${[...[x.booth_floor && x.booth_floor + '층', boothTypeText(x.booth_type), x.booth_qty && x.booth_qty + '부스', x.grade].filter(Boolean).map(escapeHtml),
         exhCategoryHtml(x)].filter(Boolean).join(' · ') || '정보 없음'}</div>
       ${x.builder ? `<div style="font-size:var(--fs-11);color:var(--i3);margin-top:3px">🔧 ${escapeHtml(x.builder)}${x.builder_mobile ? ' · ' + escapeHtml(x.builder_mobile) : ''}</div>` : ''}
-      ${x.booth_type === SELF_BUILD_TYPE ? (() => {
+      ${isSelfBuild(x) ? (() => {
         const d = boothDesignState(x);
         const cls = { none: 'p-gray', todo: 'p-amber', warn: 'p-red', done: 'p-green' }[d.state];
         return `<div style="margin-top:4px"><span class="pill ${cls}" style="font-size:var(--fs-9_5)">도면 ${escapeHtml(d.text)}</span></div>`;
@@ -134,8 +137,8 @@ function renderBoothView(list){
       <th style="min-width:110px">부스 도면</th>
     </tr></thead><tbody>
     ${rows.map(x => {
-      const self = x.booth_type === SELF_BUILD_TYPE;
-      const done = x.booth_confirmed === 'yes' || !!x.booth_confirmed_at;
+      const self = isSelfBuild(x);
+      const done = boothConfirmed(x);
       return `<tr onclick="openExhDr('${escAttr(x.id)}','progress')" style="cursor:pointer"
         title="부스 번호·${useFloor ? '층·' : ''}수량은 여기서 열리는 상세에서 고칩니다">
         ${applyCell(x)}

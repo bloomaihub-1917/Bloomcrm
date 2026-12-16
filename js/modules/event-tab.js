@@ -22,7 +22,7 @@
 
 import {
   EVENT_LIST, contacts, participations, targets, DOMAINS, curApp,
-  EXHIBITORS, exhibitorsForEvent, PART_TYPES, evParts, evPartDone, getOrgById, findOrgByName, contactOrgEn, CO_DB, speakersForEvent,
+  EXHIBITORS, exhibitorsForEvent, allExhibitorsForEvent, PART_TYPES, evParts, evPartDone, getOrgById, findOrgByName, contactOrgEn, CO_DB, speakersForEvent,
 } from '../state.js';
 import { ffButtonHtml, ffChipsHtml, ffPanelHtml, ffGroup } from '../shared/filter-fold.js';
 import { RP, EVENT_PARTS, partStateOf, PARTNERING_SIDES, PARTNERING_UNSIDED } from '../constants.js';
@@ -249,7 +249,7 @@ function evOrgs(evKey){
 /* 이미 보낸 곳인지 — 같은 기업을 두 번 보내면 CRM에 중복 카드가 생긴다.
    기업명 정규화 키로 맞춰 본다(표기가 흔들려도 같은 회사로 본다). */
 const targetKeys = () => new Set(targets.map(t => normalizeCompanyKey(t.name)).filter(Boolean));
-const exhKeysOf = (evKey) => new Set(exhibitorsForEvent(evKey)
+const exhKeysOf = (evKey) => new Set(allExhibitorsForEvent(evKey)   // 뺀 기업을 다시 넣지 않게
   .map(x => x.company_key || normalizeCompanyKey(x.company_name)).filter(Boolean));
 
 /* ══════════════════════════════════════════

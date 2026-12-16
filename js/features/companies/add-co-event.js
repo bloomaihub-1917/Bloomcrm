@@ -10,8 +10,9 @@ import { batchCreateExhibitors } from '../../api/exh-save.js';
 import { trackAction } from '../../core/audit-log.js';
 import { buildCoDB } from '../../domain/co-db.js';
 import { normalizeCompanyKey } from '../../domain/org-names.js';
-import { CO_DB, EVENT_LIST, PART_TYPES, exhibitorsForEvent, participations, setSelCo } from '../../state.js';
+import { CO_DB, EVENT_LIST, PART_TYPES, allExhibitorsForEvent, participations, setSelCo } from '../../state.js';
 import { escAttr, escapeHtml, td } from '../../utils.js';
+import { isRemoved } from '../../domain/exh-scope.js';
 import { EXH_ROLES, reloadExhibitors } from '../exhibition/exh-calc.js';
 import { buildCoCAT, buildMDBEvList, renderMDB } from '../../modules/company-tab.js';
 import { renderCoDetail } from './co-detail.js';
@@ -73,10 +74,11 @@ async function addExhibitorFromCo(c, evId, note){
      눌러 만든 옛 키라 서로 다른 값이다 — 둘 다로 견줘야 중복이 안 생긴다. */
   const name = c.nameKo || c.nameEn;
   const nameKey = normalizeCompanyKey(name);
-  const already = exhibitorsForEvent(evId).some(x =>
+  const already = allExhibitorsForEvent(evId).find(x =>
     (x.org_id && x.org_id === c.key)
     || (x.company_key && x.company_key === nameKey)
     || normalizeCompanyKey(x.company_name || '') === nameKey);
+  if(isRemoved(already)){ alert('그 행사 전시 리스트에서 뺀 기업이에요. 전시 › 기업리스트 › 필터 › «리스트에서 뺌»에서 되돌려 주세요.'); return false; }
   if(already){ alert('이미 그 행사에 참가기업으로 등록돼 있어요.'); return false; }
 
   const rec = {

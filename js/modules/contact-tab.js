@@ -20,11 +20,12 @@
 import {
   EVENT_LIST, CO_DB, contacts, participations, currentUser, hasLeft, isWalkInOnly, crmV, curApp,
   CONTACT_ROUNDS, ROUND_MEMBERS, CONTACT_ATTEMPTS, COMPANY_SECTORS,
-  exhibitorsForEvent, EXHIBITORS, EXH_LOGS, getOrgById,
+  exhibitorsForEvent, removedExhibitors, EXHIBITORS, EXH_LOGS, getOrgById,
 } from '../state.js';
 import { ensureLogs, logsLoaded } from '../api/lazy-logs.js';
 import { anyOverlayOpen } from '../overlay-nav.js';
 import { batchCreateExhibitors } from '../api/exh-save.js';
+import { isRemoved } from '../domain/exh-scope.js';
 import { reloadExhibitors } from '../features/exhibition/exh-calc.js';
 import { normalizeCompanyKey } from '../domain/org-names.js';
 import { repLabel, repCode, repChoices, isMeRep } from '../domain/sales-reps.js';   // 담당 이름 — 보일 때 repLabel, 적을 때 repCode
@@ -214,11 +215,11 @@ export { roundById, membersOf, attemptsOf, evOf, evLabel, today, addDays, genId,
    전시 기업 모집 차수는 «목표 달성»이 곧 그 행사 참가기업 등록이다. 목표 달성을 누르면 참가기업으로 넣고,
    신청서·전시 화면에서 먼저 등록된 기업도 목표 달성으로 본다 — 이미 신청한 곳에 또 전화하지 않게(11-25) */
 const goalIsExh = (r) => r?.goal_exh === 'yes';
-function exhOf(m, r = roundById(m.round_id)){
+function exhOf(m, r = roundById(m.round_id), list = r && exhibitorsForEvent(r.event_id)){
   if(!goalIsExh(r) || !r.event_id) return null;
   const co = coOf(m.org_id);
   const nameKey = normalizeCompanyKey(co?.nameKo || co?.nameEn || memberName(m));
-  return exhibitorsForEvent(r.event_id).find(x => x.status !== '취소' && (
+  return list.find(x => x.status !== '취소' && (
     (x.org_id && x.org_id === m.org_id) || (x.company_key && x.company_key === nameKey)
     || normalizeCompanyKey(x.company_name || '') === nameKey)) || null;
 }
@@ -1404,6 +1405,7 @@ export async function toggleContactGoal(mid){
   const on = !m.goal_at;
   const r0 = roundById(m.round_id);
   if(on && goalIsExh(r0) && !exhOf(m, r0)){
+    if(exhOf(m, r0, removedExhibitors(r0.event_id))){ alert('전시 리스트에서 뺀 기업이에요. 전시 › 기업리스트 › 필터 › «리스트에서 뺌»에서 되돌린 뒤 눌러 주세요.'); return; }
     const co = coOf(m.org_id);
     const name = co?.nameKo || co?.nameEn || memberName(m);
     if(!confirm(`«${name}»을(를) ${evLabel(r0.event_id)} 전시 참가기업으로 등록할까요?
@@ -1799,7 +1801,7 @@ function coSummary(r, m, co, people){
     return `<div class="ct-sum-note"><span class="ct-sum-k">${escapeHtml(String(a.at || '').slice(0, 10))} · ${escapeHtml([rr ? evLabel(rr.event_id) : '', rr?.name || ''].filter(Boolean).join(' '))} · ${escapeHtml(REACTIONS[a.reaction]?.label || a.reaction || '')}${a.by_name ? ` · ${escapeHtml(a.by_name)}` : ''}</span> ${escapeHtml(a.note)}</div>`; }).join('');
   /* 전시 참가(모든 행사) · 주고받은 메일 수 — 메일 본문은 기업DB·전시 화면에서 */
   const key = normalizeCompanyKey(co.nameKo || co.nameEn || '');
-  const exs = EXHIBITORS.filter(x => (x.org_id && x.org_id === m.org_id) || (key && (x.company_key === key || normalizeCompanyKey(x.company_name || '') === key)));
+  const exs = EXHIBITORS.filter(x => !isRemoved(x)).filter(x => (x.org_id && x.org_id === m.org_id) || (key && (x.company_key === key || normalizeCompanyKey(x.company_name || '') === key)));
   let mail;
   if(logsLoaded('mail')){
     const ids = new Set(exs.map(x => x.id));

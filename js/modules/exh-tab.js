@@ -16,11 +16,13 @@ import { unent } from './audit-describe.js';
 import { ffButtonHtml, ffChipsHtml, ffPanelHtml, ffGroup } from '../shared/filter-fold.js';
 import { fitOverflow } from '../shared/overflow-more.js';
 import { seoulDay } from '../domain/today-tm.js';
-import { BOOK_ONLY_LABEL, isBookOnly, withoutBookOnly } from '../domain/exh-scope.js';   // 협력사(부스 없이 프로그램북에만) 이름·판별·숨기기 필터   // 오늘 = 서울 날짜 YYYY-MM-DD
+import { SELF_BUILD_TYPE, boothKindOf, isSelfBuild } from '../domain/booth-kind.js';   // 부스 타입 → 독립/간판/출력
+import { boothConfirmed, boothNoText, equipOrderState, graphicOrdered } from '../domain/exh-done.js';   // 그래픽 해당·비품 발주·배정 확정 판정
+import { BOOK_ONLY_LABEL, REMOVED_LABEL, isBookOnly, withoutBookOnly } from '../domain/exh-scope.js';   // 협력사(부스 없이 프로그램북에만) 이름·판별·숨기기 필터   // 오늘 = 서울 날짜 YYYY-MM-DD
 import {
   EXHIBITORS, EXH_ITEMS, EXH_INVOICES, EXH_TAX, EXH_PAYMENTS, EXH_LOGS, EXH_CFG,
   exhEvent, setExhEvent,
-  exhibitorsForEvent, getExhibitorById, itemsFor, invoicesFor, taxInvoicesFor, paymentsFor,
+  exhibitorsForEvent, removedExhibitors, getExhibitorById, itemsFor, invoicesFor, taxInvoicesFor, paymentsFor,
   logsFor, openInquiriesFor, contactsFor, primaryContactFor,
   EVENT_LIST, contacts, participations, CO_DB, currentUser, API_BASE_URL, auditLog,
   catalogItem, catalogFor, findCatalogByName, EQUIP_CATALOG, getOrgById, liveItemsFor,
@@ -109,6 +111,8 @@ export const STEPS = [
   { key: 'calc:invoice',         label: '인보이스' },
   { key: 'calc:tax',             label: '세금<br>계산서' },
   { key: 'calc:payment',         label: '입금' },
+  /* 비품 완료 = 발주 완료(오너 12-16). 비품이 없는 곳은 해당 없음 */
+  { key: 'calc:equip',           label: '비품<br>발주' },
   { key: 'calc:graphic',         label: '그래픽' },
   /* 기본부스·블록부스만 해당한다 — 독립부스는 업체가 직접 지어 우리가 만들 게 없다 */
   { key: 'calc:base',            label: '기본<br>시공' },
@@ -153,7 +157,7 @@ export function setPayFil(v){ exhUi.payFil = exhUi.payFil === v && v !== 'all' ?
 
 /* 41개 함수를 ../features/exhibition/exh-calc.js로 옮겼다 — 이 파일에서도 쓰고, 옛 경로로 가져가는 곳도 있어 다시 내보낸다 */
 import { num, EXH_ROLES, activeExhibitors, reloadExhibitors, CANCELLED, money, TCELL, TPILL, liveInvoices, currencyOf, mixedCurrency, isBillable, billableItems, EXRENTAL_CHANNEL, isExrentalApp, exrentalBilled, ourBillableItems, needsReissue, billedAmount, invoiceGap, billedByCategory, isDoneRefund, isPendingRefund, paidAmount, paidBreakdown, pendingRefunds, payGroup, taxNeed, settleByCurrency, payDueDate, settleState, isOwing, isOverdue, isWaiting, refundDue, TAX_STAGES, GRAPHIC_STAGES, stageOf, stageAge, exhibitorTradeFor, fmtMoney, exhCfg, setExhCfg, daysSince, eventDeadlines } from '../features/exhibition/exh-calc.js';
-import { boothQtyInfo } from '../features/exhibition/exh-calc.js';   // 청구 부스 수 ≠ 실제 필터
+import { boothQtyInfo, isOff } from '../features/exhibition/exh-calc.js';   // 청구 부스 수 ≠ 실제 필터
 import { eventUsesFloor } from '../features/exhibition/exh-calc.js';  // 층 없는 행사는 요약의 층 칸을 숨긴다
 import { categorySummary } from '../features/exhibition/exh-category.js';  // 요약의 카테고리별 기업·부스 수
 export { EXH_ROLES, activeExhibitors, reloadExhibitors, CANCELLED, money, TCELL, TPILL, liveInvoices, currencyOf, mixedCurrency, isBillable, billableItems, EXRENTAL_CHANNEL, isExrentalApp, exrentalBilled, ourBillableItems, needsReissue, billedAmount, invoiceGap, billedByCategory, isDoneRefund, isPendingRefund, paidAmount, paidBreakdown, pendingRefunds, payGroup, taxNeed, settleByCurrency, payDueDate, settleState, isOwing, isOverdue, isWaiting, refundDue, TAX_STAGES, GRAPHIC_STAGES, stageOf, stageAge, exhibitorTradeFor, fmtMoney, exhCfg, setExhCfg, daysSince, eventDeadlines } from '../features/exhibition/exh-calc.js';
@@ -240,7 +244,7 @@ export const DUE_TAB = {
   'manual_replied_at': 'progress', 'app_received_at': 'apply',
   'booth_confirmed_at': 'progress', 'calc:design': 'progress', 'calc:payment': 'billing',
   'calc:invoice': 'billing', 'calc:tax': 'billing',
-  'calc:graphic': 'graphic', 'calc:base': 'progress',
+  'calc:equip': 'apply', 'calc:graphic': 'graphic', 'calc:base': 'progress',
   'directory_received_at': 'book', 'movein_at': 'progress',
 };
 
@@ -255,7 +259,7 @@ export function dueInfo(stepKey, evKey){
   return { date, days: Math.round((d - today) / 86400000) };
 }
 
-/* 그래픽 진행 상태 — 주문 안 했으면 해당 없음, 출력/제작에 따라 완료 기준이 다르다 */
+/* 그래픽 진행 상태 — 추가 주문이 없으면 해당 없음(기준은 domain/exh-done.js graphicOrdered), 출력/제작에 따라 완료 기준이 다르다 */
 /* ── 독립부스 도면이 어디까지 왔나 ──
    자체 시공은 부스를 업체가 직접 짓지만 무엇을 지을지는 우리가 본다(높이 제한,
    통로 침범, 인접 부스 가림). 부스 현황·드로어가 같은 정의를 쓰게 한곳에 둔다. */
@@ -277,7 +281,7 @@ export function boothDesignState(x){
    무엇을 해야 하는지는 부스 타입이 정한다 — 따로 적게 하면 타입을 고칠 때마다
    두 군데를 맞춰야 하고, 어긋난 쪽이 조용히 틀린 값이 된다.
 
-     기본부스(Octanium)  간판명을 받아 → 우리가 간판을 만든다
+     기본·조립부스       간판명을 받아 → 우리가 간판을 만든다
      블록·라이팅 부스     디자인을 받아 → 우리가 출력·시공한다
      독립부스            해당 없음 (업체가 직접 짓는다)
 ══════════════════════════════════════════ */
@@ -315,9 +319,8 @@ export const designPill = (x) => hasDesignOrder(x)
       title="부스 디자인까지 의뢰한 곳이에요 — 디자인을 받는 게 아니라 우리가 그려서 출력·시공합니다">디자인 의뢰</span>` : '';
 
 export const BASE_KINDS = {
-  fascia: { label: '간판명', cls: 'p-purple', recv: '간판명 확정', done: '간판 제작', types: ['Octanium (Standard)', 'Octanium (Black)'] },
-  print:  { label: '출력·시공', cls: 'p-blue', recv: '디자인 수령', done: '출력 완료',
-            types: ['Block System A', 'Block System B', 'Block System C', 'Lighting Booth'] },
+  fascia: { label: '간판명', cls: 'p-purple', recv: '간판명 확정', done: '간판 제작' },
+  print:  { label: '출력·시공', cls: 'p-blue', recv: '디자인 수령', done: '출력 완료' },
 };
 
 export function baseKind(x){
@@ -327,9 +330,8 @@ export function baseKind(x){
      다 보냈고 분당서울대학교병원은 금액만 나눠 낸다). 남겨 두면 «미수령»으로
      영영 남아 독촉 대상에 섞인다. */
   if(isSharedBooth(x)) return '';
-  const t = String(x.booth_type || '').trim();
-  if(!t) return '';
-  return Object.keys(BASE_KINDS).find(k => BASE_KINDS[k].types.includes(t)) || '';
+  const k = boothKindOf(x.booth_type);   // 타입 이름 → 종류는 domain/booth-kind.js 한 곳
+  return BASE_KINDS[k] ? k : '';
 }
 
 /* ── 기본 제공 시공은 그래픽 항목 위에서 돈다 ──
@@ -410,7 +412,7 @@ export function baseState(x){
 }
 
 export function graphicState(x){
-  if(!x.graphic_ordered_at) return { state: 'none' };
+  if(!graphicOrdered(x, itemsFor(x.id))) return { state: 'none' };
   if(x.graphic_type === 'print'){
     if(x.graphic_spec_ok === 'no') return { state: 'warn', text: '규격 확인' };
     return x.graphic_spec_ok === 'yes' ? { state: 'done', text: '출력' } : { state: 'todo', text: '규격 미확인' };
@@ -584,6 +586,11 @@ function recordCellState(x, step){
     if(s.state === 'partial') return { state: 'part', text: Math.round(s.paid / s.billed * 100) + '%' };
     return s.overdue ? { state: 'warn', text: '기한 지남' } : { state: 'todo' };
   }
+  if(step.key === 'calc:equip'){
+    const e = equipOrderState(itemsFor(x.id));
+    /* 끝난 행사는 고칠 수 없다 — 발주 표시가 생기기 전 행사가 영영 «발주 전»으로 남지 않게 뺀다 */
+    return e.state === 'todo' && evPartDone(x.event_id, 'exh') ? { state: 'na' } : e;
+  }
   if(step.key === 'calc:graphic'){
     const g = graphicState(x);
     if(g.state === 'none') return { state: 'na' };
@@ -591,7 +598,7 @@ function recordCellState(x, step){
   }
   if(step.key === 'calc:base') return baseState(x);
   if(step.key === 'calc:design'){
-    if((x.booth_type || '') !== SELF_BUILD_TYPE) return { state: 'na' };
+    if(!isSelfBuild(x)) return { state: 'na' };
     const d = boothDesignState(x);
     return d.state === 'none' ? { state: 'todo' } : d;
   }
@@ -645,7 +652,7 @@ export function buildExhEvList(){
 
      EVENT_LIST에 없는 느슨한 행사(참여 기록에만 있는 것)는 설정이 없어
      기본값인 진행 중으로 잡힌다. */
-  const hasWork = (k) => exhibitorsForEvent(k).length || window.exhibitorCandidates(k).length;
+  const hasWork = (k) => exhibitorsForEvent(k).length || removedExhibitors(k).length || window.exhibitorCandidates(k).length;
   const stateOf = (e) => evPartState(e.key, 'exh');
 
   const doing = opts.filter(e => stateOf(e) === 'doing' && hasWork(e.key));
@@ -714,6 +721,7 @@ function exhFilterChipsHtml(withSteps, shown, bookOnlyBar = false){
   const waiting = list.filter(x => isWaiting(settleState(x))).length;
   const cancelled = cancelledExhibitors(exhEvent).length;
   const refund = cancelledExhibitors(exhEvent).filter(refundDue).length;
+  const removedN = removedExhibitors(exhEvent).length;
   // 초과 입금·통화 혼재·금액 미입력처럼 사람이 봐야 하는 정산 건
   const attention = list.filter(x => settleState(x).state === 'over' ||
     invoicesFor(x.id).some(i => i.status !== 'void' && String(i.amount ?? '').trim() === '')).length;
@@ -727,7 +735,7 @@ function exhFilterChipsHtml(withSteps, shown, bookOnlyBar = false){
   /* «필터 ▾» 판(레이아웃 2단계) — 상태 단추(아래)와 기업리스트의 진행 칩을 판 안으로, 줄에는 고른 것만 칩으로.
      단추·onclick(setExhFilter·setStepFil·toggleQtyDiffFil)·exhUi 상태는 그대로라 거르는 조건은 같다 */
   const STAT_LABEL = { incomplete: '준비 중', ready: '준비 완료', overdue: '입금 기한 지남', waiting: '입금 예정', inquiry: '미답변 문의',
-    billing: '정산 확인 필요', cancelled: '참가 취소', refund: '환불 확인 필요', appopen: '반영 안 한 접수', reply: '답 안 한 문의·메일' };
+    billing: '정산 확인 필요', cancelled: '참가 취소', removed: REMOVED_LABEL, refund: '환불 확인 필요', appopen: '반영 안 한 접수', reply: '답 안 한 문의·메일' };
   const step = withSteps && exhUi.stepFil && STEPS.find(s => s.key === exhUi.stepFil.key);
   /* 켜 두면 칩이 몇 곳인지 말한다 — 기업리스트 말고 부스·금액·비품 보기에는 «몇 곳 보는 중»이 없다 */
   STAT_LABEL.today = addedN ? `오늘 추가 ${addedN}곳` : '오늘 추가된 기업 없음';
@@ -743,6 +751,7 @@ function exhFilterChipsHtml(withSteps, shown, bookOnlyBar = false){
       f('incomplete', '준비 중', incomplete, '신청서·부스·그래픽 같은 준비 단계가 아직 다 끝나지 않은 기업')}${
       f('ready', '준비 완료', list.length - incomplete, '준비 단계를 모두 마친 기업')}${
       f('cancelled', '참가 취소', cancelled, '목록과 금액 집계에서 빠진 기업')}${
+      f('removed', REMOVED_LABEL, removedN, '참가기업으로 세지 않게 리스트에서 뺀 기업 — 열어서 «리스트로 되돌리기»를 누르면 돌아와요')}${
       f('today', '오늘 추가', addedN, '오늘(서울 날짜) 전시 진행관리에 새로 들어온 기업 — 참가 취소는 빼고 셉니다', true)}`;
   const check = `${f('appopen', '반영 안 한 접수', list.filter(hasOpenApp).length, '신청서 접수 이력에 적어 두고 «반영 끝»을 안 누른 접수(추가·변경 신청)가 있는 기업')}${
       f('reply', '답 안 한 문의·메일', list.filter(needsReply).length, '답을 안 단 문의, 또는 받은 메일 중 «처리함»을 안 누른 것이 있는 기업')}${
@@ -838,7 +847,8 @@ function exhQuery(){
 
 export function visibleList(){
   const q = exhQuery();
-  let list = ['cancelled', 'refund'].includes(exhUi.exhFilter) ? cancelledExhibitors(exhEvent) : activeExhibitors(exhEvent);
+  let list = exhUi.exhFilter === 'removed' ? removedExhibitors(exhEvent)
+    : ['cancelled', 'refund'].includes(exhUi.exhFilter) ? cancelledExhibitors(exhEvent) : activeExhibitors(exhEvent);
   if(exhUi.exhFilter === 'incomplete') list = list.filter(x => progressOf(x) < 100);
   if(exhUi.exhFilter === 'ready')      list = list.filter(x => progressOf(x) >= 100);
   if(exhUi.exhFilter === 'overdue')    list = list.filter(x => isOverdue(settleState(x)));
@@ -860,7 +870,7 @@ export function visibleList(){
       return exhUi.stepFil.mode === 'done' ? st === 'done' : st !== 'done';
     });
   }
-  list = withoutBookOnly(list, exhUi.hideBook);
+  list = withoutBookOnly(list, exhUi.hideBook && exhUi.exhFilter !== 'removed');
   if(q) list = list.filter(x => matchExhName(x, q));
   return list.sort((a, b) => String(a.company_name || '').localeCompare(String(b.company_name || ''), 'ko'));
 }
@@ -906,7 +916,8 @@ export function renderExh(){
   const list = visibleList();
   const all = activeExhibitors(exhEvent);
 
-  if(!all.length){
+  const gone = removedExhibitors(exhEvent).length;   // 모두 뺐어도 되돌릴 길은 남긴다
+  if(!all.length && !(gone && exhUi.exhFilter === 'removed')){
     el.innerHTML = banner + `<div class="empty" style="height:auto;padding:60px 20px;text-align:center">
       <div style="font-size:30px;margin-bottom:10px">🏢</div>
       <div style="font-weight:700;margin-bottom:6px">등록된 참가기업이 없어요</div>
@@ -916,6 +927,7 @@ export function renderExh(){
              기업DB에 "전시참가기업"으로 기록된 기업을 불러오거나 직접 추가할 수 있어요</div>
            <button class="btn" onclick="openExhAdd()">참가기업 추가</button>
            <button class="btn bp" onclick="openExhImport()">참가기업 불러오기</button>`}
+      ${gone ? `<button class="btn" onclick="setExhFilter('removed')">${REMOVED_LABEL} ${gone}곳 보기</button>` : ''}
     </div>`;
     return;
   }
@@ -991,7 +1003,7 @@ function exhListCountHtml(all, shown){
   const due = {};
   all.forEach(x => Object.entries(settleByCurrency(x.id)).forEach(([c, v]) => { if(v.billed) due[c] = (due[c] || 0) + v.balance; }));
   const dueTxt = Object.keys(due).sort().filter(c => due[c] > 0).map(c => fmtMoney(due[c], c)).join(' · ');
-  const filtered = shown.length !== all.length || ['cancelled', 'refund'].includes(exhUi.exhFilter);
+  const filtered = shown.length !== all.length || ['cancelled', 'refund', 'removed'].includes(exhUi.exhFilter);
   return `<span class="exh-ff-ct">${filtered
       ? `<b>${shown.length}곳</b> 보는 중 <span class="exh-ff-sub">/ 전체 ${all.length}곳</span>`
       : `전체 <b>${all.length}곳</b> <span class="exh-ff-sub">· ${booths}부스${countries ? ` · ${countries}개국` : ''}${
@@ -1274,7 +1286,7 @@ function exhSummary(all){
     floor: sumBy(all, x => (x.booth_floor ? x.booth_floor + '층' : ''), boothQty),
     type:  sumBy(all, x => (isNoBooth(x) ? '' : x.booth_type || ''), boothQty),
     grade: countBy(all.filter(x => x.grade && x.grade !== 'Exhibitor'), x => x.grade),
-    noBooth: all.filter(x => !isBookOnly(x) && !isNoBooth(x) && !String(x.booth_no || '').trim()).length,
+    noBooth: all.filter(x => !isBookOnly(x) && !isNoBooth(x) && !boothConfirmed(x) && !String(x.booth_no || '').trim()).length,
     shared: all.filter(isSharedBooth).length,
     bookOnly: all.filter(isBookOnly).length,
     prev: (() => {
@@ -1434,7 +1446,7 @@ function renderOnsiteView(list){
       ? `toggleItemDone('${escAttr(r.i.id)}')`
       : `toggleBaseDone('${escAttr(r.x.id)}')`;
     return `<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--i8);flex-wrap:${isMobile() ? 'wrap' : 'nowrap'}">
-      <span class="pill p-gray" style="flex:0 0 auto">${r.x.booth_no ? '부스 ' + escapeHtml(r.x.booth_no) : '미배정'}</span>
+      <span class="pill p-gray" style="flex:0 0 auto">${r.x.booth_no ? '부스 ' + escapeHtml(r.x.booth_no) : boothNoText(r.x)}</span>
       <span onclick="openExhDr('${escAttr(r.x.id)}','progress')" style="font-size:var(--fs-12_5);font-weight:700;cursor:pointer;min-width:120px">${escapeHtml(exhNames(r.x).ko)}</span>
       <span class="pill ${cat === '그래픽' ? 'p-teal' : 'p-gray'}" style="flex:0 0 auto">${cat}</span>
       <span style="flex:1;min-width:0;font-size:var(--fs-12_5)">${escapeHtml(name)}${r.i?.qty ? ` <span style="color:var(--i4);font-size:var(--fs-10_5)">· ${escapeHtml(String(r.i.qty))}개</span>` : ''}</span>
@@ -1513,7 +1525,7 @@ export const applyCell = (x) => {
 /* 기업 이름 칸 — 어느 보기에서든 클릭하면 그 기업 드로어로 간다 */
 export const coCell = (x, tab) => `<td style="min-width:150px">
   <span onclick="openExhDr('${escAttr(x.id)}','${tab}')" style="cursor:pointer;font-size:var(--fs-12_5);font-weight:600${
-    x.status === CANCELLED ? ';text-decoration:line-through;opacity:.6' : ''}">${escapeHtml(exhNames(x).ko)}</span>${
+    isOff(x) ? ';text-decoration:line-through;opacity:.6' : ''}">${escapeHtml(exhNames(x).ko)}</span>${
     exhNames(x).en ? `<div style="font-size:var(--fs-10_5);color:var(--i4);font-weight:400">${escapeHtml(exhNames(x).en)}</div>` : ''}</td>`;
 
 /* ── 부스 현황 ──
@@ -1522,7 +1534,7 @@ export const coCell = (x, tab) => `<td style="min-width:150px">
 /* 부스 타입은 주최 측이 정한 몇 가지 중 하나다. 자유 입력이었더니 같은 타입을
    조금씩 다르게 적을 수 있어 집계가 갈라진다 — 골라 쓰게 한다.
    드로어와 부스 현황 두 곳이 같은 목록을 써야 해서 여기(단방향 상류)에 둔다. */
-export const SELF_BUILD_TYPE = 'Self-Construction';
+export { isSelfBuild };   // 독립부스인가 — 정본 domain/booth-kind.js
 
 /* 부스 타입은 행사마다 다르다 — 설정에서 고친다(code_lists.booth_type).
    아래 값은 서버 목록이 아직 안 왔을 때만 쓰는 기본값이다. */
@@ -1713,7 +1725,7 @@ const FIELD_LABEL = {
 const shortVal = (v) => { const t = String(v ?? '').trim().replace(/\s*\n\s*/g, ' ⏎ ');
   return !t ? '(빈칸)' : (t.length > 40 ? t.slice(0, 40) + '…' : t); };
 
-export function logExhEdit(x, patch, backup){
+export function logExhEdit(x, patch, backup, why = ''){
   const parts = [];
   const keys = [];          // 한 칸만 바뀐 경우에만 그 칸을 짚어 준다
   Object.keys(patch).forEach(k => {
@@ -1730,10 +1742,11 @@ export function logExhEdit(x, patch, backup){
        보는 이유가 «무엇이 달라졌나»인데 그게 안 보였다. */
     parts.push(a
       ? `${lbl} ${shortVal(b)} → ${shortVal(a)}`
-      : `${lbl} ${shortVal(b)} → (지움)`);
+      : `${lbl} ${shortVal(b)} → ${k === 'apply_order' ? '비움' : '(지움)'}`);   // 신청순은 사람이 지운 게 아니라 취소·빼기로 비는 값
     keys.push(k);
   });
   if(!parts.length) return;
+  if(why) parts.push(`사유: ${why}`);
   /* 사람이 읽는 문장과 별개로, 바뀐 값 자체를 그대로 담는다.
 
      지금까지는 «그래픽 주문 2026-09-13 지움»처럼 문장으로만 남았다. 사람은
@@ -1797,7 +1810,8 @@ async function resolveConflict(id, patch, backup, current){
       before: current, after: again });
 }
 
-export async function patchExh(id, patch, label){
+/* why — 기록에 함께 남길 사유(리스트에서 빼기) */
+export async function patchExh(id, patch, label, why = ''){
   const x = getExhibitorById(id);
   if(!x) return { ok: false };
   const backup = {};
@@ -1822,7 +1836,14 @@ export async function patchExh(id, patch, label){
     return r;
   }
   x.updated_at = td();
-  logExhEdit(x, patch, backup);   // 어떤 계정이 무엇을 바꿨는지 항상 남긴다
+  /* 취소·협력사로 바꾸거나 되돌리면 서버가 신청순을 비우거나 새로 붙인다 — 화면과 기록(되돌리기)에 함께 남긴다 */
+  const no = r.applyOrders?.[id];
+  if(no !== undefined && no !== String(x.apply_order || '')){
+    backup.apply_order = x.apply_order || ''; patch = { ...patch, apply_order: no };
+    x.apply_order = no; refreshExhViews();
+  }
+  if('status' in patch) buildExhEvList();   // 왼쪽 행사 목록의 참가기업 수
+  logExhEdit(x, patch, backup, why);   // 어떤 계정이 무엇을 바꿨는지 항상 남긴다
   /* 부스 금액을 정하는 값이 바뀌면 단가대로 금액 줄을 맞춘다(exh-booth-price.js) */
   if(['booth_type', 'booth_qty', 'billed_booth_qty', 'booth_shared', 'price_tier', 'app_received_at', 'scope', 'org_id'].some(k => k in patch)){
     window.syncBoothPrice?.(id);

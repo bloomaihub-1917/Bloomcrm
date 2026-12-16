@@ -6,6 +6,14 @@
    이름만 바뀐 것이라 저장값('book')과 판정 기준은 그대로다. */
 export const BOOK_ONLY_LABEL = '협력사';
 
+/* «전시 기업 리스트에서 빼기»(6단계, 오너 12-16) — exhibitors.status의 셋째 값. 새 칸이 없다.
+   참가 취소('취소')와 다르다: 취소는 참가하려다 접은 것이라 환불·취소 수로 따로 세고, 빼기는 애초에 참가기업으로 세지 말아야 할
+   줄(잘못 넣음·겹침·문의만 함)이라 어느 숫자에도 넣지 않는다. 지우지 않고 감추는 것이라 언제든 되돌린다.
+   exhibitorsForEvent(state.js)가 이 기업을 걸러 준다 — 화면마다 따로 거르지 않는다. */
+export const REMOVED = '제외';
+export const REMOVED_LABEL = '리스트에서 뺌';
+export const isRemoved = (x) => !!x && x.status === REMOVED;
+
 export const isBookOnly = (x) => !!x && x.scope === 'book';
 
 /* hide가 켜져 있으면 협력사를 뺀 목록, 아니면 그대로 */

@@ -10,7 +10,7 @@
    자동 답장은 이미 서버에서 걸렀다. 사람이 보고 연사·참가사에 연결하거나 무시한다.
    연결할 때 «이 주소를 연락처로 추가»하면 다음부터는 자동으로 그 사람에게 붙는다.
 ══════════════════════════════════════════════════════════════ */
-import { SPEAKERS, EXHIBITORS } from '../../state.js';
+import { SPEAKERS, exhibitorsForEvent } from '../../state.js';
 import { reloadSpeakerData } from '../../api/conf-save.js';
 import { mailOriginal, loadUnassigned, linkUnassigned, ignoreUnassigned } from '../../api/mail-send.js';
 import { escapeHtml, escAttr } from '../../utils.js';
@@ -84,7 +84,7 @@ function renderUnassigned(err){
   const el = document.getElementById('mail-unassigned');
   if(!el) return;
   const sps = SPEAKERS.filter(x => x.event_id === unEv && x.status !== '취소');
-  const exs = EXHIBITORS.filter(x => x.event_id === unEv);
+  const exs = exhibitorsForEvent(unEv);
   const opts = `<option value="">연사·참가사 고르기…</option>
     ${sps.length ? `<optgroup label="연사">${sps.map(x => `<option value="sp:${escAttr(x.id)}">${escapeHtml(x.name_snapshot || x.name_en || x.id)}</option>`).join('')}</optgroup>` : ''}
     ${exs.length ? `<optgroup label="참가사">${exs.map(x => `<option value="ex:${escAttr(x.id)}">${escapeHtml(x.company_name || x.id)}</option>`).join('')}</optgroup>` : ''}`;

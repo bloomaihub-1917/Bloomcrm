@@ -6,9 +6,10 @@
 ═══════════════════════════════════════════════════════════════ */
 
 import { trackAction } from '../../core/audit-log.js';
+import { boothNoText } from '../../domain/exh-done.js';
 import { API_BASE_URL, EQUIP_CATALOG, EXH_ITEMS, catalogFor, codeList, exhEvent, findCatalogByName, getExhibitorById, nextItemSort } from '../../state.js';
 import { escAttr, escapeHtml, isMobile, td } from '../../utils.js';
-import { TCELL, TPILL, activeExhibitors, fmtMoney, num, reloadExhibitors } from './exh-calc.js';
+import { TCELL, TPILL, activeExhibitors, currencyOf, fmtMoney, num, reloadExhibitors } from './exh-calc.js';
 import { exhUi } from './exh-ui.js';
 import { BASE_KINDS, BOOK_FIELDS, applyCell, baseDoneAt, baseDoneCheck, baseItems, baseKind, baseRecvAt, baseRecvItems, baseState, bookLimit, bookMissing, bookName, boothSortKey, coCell, designPill, dueInfo, emptyView, exhLockNotice, exhLocked, exhNames, fasciaName, guardWrite, hasDesignOrder, introLen, introOver, nameCell, patchExh, refreshExhViews, renderExh, saveExhItem, saveExhibitor, setBaseDoneAt, setBaseFil, setBaseRecvAt, setExhField, viewShell, visibleList } from '../../modules/exh-tab.js';
 
@@ -216,7 +217,7 @@ export async function clearBaseDone(){
 
 export function renderBaseView(list){
   const all = list.filter(x => baseKind(x));
-  if(!all.length) return emptyView('기본 시공 대상이 없어요 — 기본부스·블록부스·라이팅부스가 있어야 합니다');
+  if(!all.length) return emptyView('기본 시공 대상이 없어요 — 기본부스·조립부스·블록부스·라이팅부스가 있어야 합니다');
   /* 받는 것도 하는 일도 종류마다 다르다. 간판명은 상호를 받아 간판을 만들고,
      출력·시공은 디자인 파일을 받아 출력한다 — 같은 날 같은 사람이 하는 일이
      아니라, 한쪽만 보고 싶을 때가 대부분이다. */
@@ -241,7 +242,7 @@ export function renderBaseView(list){
         const g = byKind(k); if(!g.length) return '';
         return `<button class="pill ${exhUi.baseFil === k ? 'p-blue' : 'p-gray'}" style="border:0;cursor:pointer;font:inherit"
           onclick="setBaseFil('${escAttr(k)}')"
-          title="${escapeHtml(v.types.join(', '))} — 눌러서 이것만 보기">${v.label} ${g.length}</button>`;
+          title="${escapeHtml([...new Set(g.map(x => x.booth_type))].join(', '))} — 눌러서 이것만 보기">${v.label} ${g.length}</button>`;
       }).join('')
     + (() => {
         const d = all.filter(hasDesignOrder);
@@ -324,7 +325,7 @@ export function renderBaseView(list){
     return `<div style="background:var(--W);border:1px solid var(--i7);border-radius:var(--rd-10);padding:11px 12px;margin-bottom:7px">
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px">
         ${selBox(x)}
-        <span class="pill p-gray">${x.booth_no ? '부스 ' + escapeHtml(x.booth_no) : '미배정'}</span>
+        <span class="pill p-gray">${x.booth_no ? '부스 ' + escapeHtml(x.booth_no) : boothNoText(x)}</span>
         <span onclick="openExhDr('${escAttr(x.id)}','progress')"
           style="font-size:var(--fs-13);font-weight:700;flex:1;min-width:0;cursor:pointer">${escapeHtml(exhNames(x).ko)}</span>
         ${mark(x)}
@@ -740,9 +741,12 @@ export async function submitNewCatalogItem(){
 }
 
 /* ── 그래픽 주문 추가 ── */
-export function openNewGraphicOrder(){
-  if(!exhEvent){ alert('행사를 먼저 선택해주세요.'); return; }
-  const cos = activeExhibitors(exhEvent)
+/* exhId를 주면(상세 창 그래픽 탭) 그 기업만 고를 수 있게 연다 — 다른 기업에 잘못 넣지 않게 */
+export function openNewGraphicOrder(exhId){
+  const only = exhId ? getExhibitorById(exhId) : null;
+  if(!only && !exhEvent){ alert('행사를 먼저 선택해주세요.'); return; }
+  if(only && exhLocked()){ exhLockNotice(); return; }
+  const cos = only ? [only] : activeExhibitors(exhEvent)
     .slice().sort((a, b) => String(a.company_name).localeCompare(String(b.company_name), 'ko'));
   if(!cos.length){ alert('등록된 참가기업이 없어요.'); return; }
 
@@ -766,7 +770,8 @@ export function openNewGraphicOrder(){
     <div class="fgr">
       <div class="fg"><label class="fl">금액</label><input class="fi" id="ngr-amt" placeholder="비우면 나중에"></div>
       <div class="fg"><label class="fl">통화</label>
-        <select class="fi" id="ngr-cur"><option value="KRW">KRW</option><option value="USD">USD</option></select></div>
+        <select class="fi" id="ngr-cur">${['KRW', 'USD'].map(c =>
+          `<option value="${c}"${only && currencyOf(only.id) === c ? ' selected' : ''}>${c}</option>`).join('')}</select></div>
     </div>
     <div id="ngr-msg" style="font-size:var(--fs-11_5);min-height:16px;margin-bottom:8px"></div>
     <div style="display:flex;gap:8px;justify-content:flex-end">
@@ -819,7 +824,7 @@ export async function submitNewGraphicOrder(){
     `<b>${escapeHtml(x.company_name || '')}</b> ${escapeHtml(name)}${amount ? ` ${escapeHtml(fmtMoney(amount, rec.currency))}` : ''}`,
     { kind: 'exhibitor', id: x.id, tab: 'graphic' });
   document.getElementById('new-gr-modal')?.remove();
-  renderExh();
+  refreshExhViews();   // 상세 창에서 열었으면 그 창의 목록도 새로 그린다
 }
 
 /* «전시 대시보드»은 ../features/exhibition/exh-dashboard.js로 떼어 냈다 — 그 파일이 스스로 window에 건다 */

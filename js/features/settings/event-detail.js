@@ -12,8 +12,8 @@ import { EVENT_PARTS, PART_STATES, partStateOf } from '../../constants.js';
 import { changed, trackAction } from '../../core/audit-log.js';
 import { exhMailFileStep, exhMailSteps } from '../../modules/exh-mail.js';
 import { FOLLOW_DEFAULT, dueInputHtml, followCfg, readDueInput } from '../../shared/mail/follow-up.js';
-import { isPending, isUnread, runMailSync } from '../../shared/mail/mail-mark.js';
-import { CODE_LISTS, EQUIP_CATALOG, EVENT_LIST, EXHIBITORS, EXH_CFG, EXH_LOGS, SPEAKERS, SPEAKER_LOGS, applyCodeLists, evPartDone, evParts } from '../../state.js';
+import { exhMailRows, offPill, isPending, isUnread, runMailSync } from '../../shared/mail/mail-mark.js';
+import { CODE_LISTS, EQUIP_CATALOG, EVENT_LIST, EXH_CFG, SPEAKERS, SPEAKER_LOGS, applyCodeLists, evPartDone, evParts } from '../../state.js';
 import { escAttr, escapeHtml } from '../../utils.js';
 import { settingsUi } from './settings-ui.js';
 import { DUE_LABEL } from '../../modules/settings-tab.js';
@@ -363,10 +363,9 @@ export function renderEvInbox(evKey = settingsUi.inboxEv){
   const el = document.getElementById('evd-inbox');
   if(!el) return;
   const spIds = new Map(SPEAKERS.filter(x => x.event_id === evKey).map(x => [x.id, x.name_snapshot || x.name_en || x.id]));
-  const exIds = new Map(EXHIBITORS.filter(x => x.event_id === evKey).map(x => [x.id, x.company_name || x.id]));
   const rows = [
     ...SPEAKER_LOGS.filter(l => spIds.has(l.speaker_id) && isPending(l)).map(l => ({ l, t: 'sp', id: l.speaker_id, who: spIds.get(l.speaker_id) })),
-    ...EXH_LOGS.filter(l => exIds.has(l.exhibitor_id) && isPending(l)).map(l => ({ l, t: 'ex', id: l.exhibitor_id, who: exIds.get(l.exhibitor_id) })),
+    ...exhMailRows(evKey).filter(r => isPending(r.l)),
   ].sort((a, b) => String(b.l.ts || '').localeCompare(String(a.l.ts || '')));
   const unread = rows.filter(r => isUnread(r.l)).length;
   // 주인 없는 메일 단추는 늦게 채운다(서버에서 센다)
@@ -381,11 +380,11 @@ export function renderEvInbox(evKey = settingsUi.inboxEv){
   }, 0);
   el.innerHTML = `<span id="evd-un-btn" style="float:right"></span><div style="font-size:var(--fs-12);font-weight:700;color:var(--i2);margin-bottom:6px">처리 안 한 받은 메일 ${rows.length
       ? `<span class="pill p-amber" style="font-size:var(--fs-10)">${rows.length}</span>${unread ? ` <span class="pill p-red" style="font-size:var(--fs-10)">안 읽음 ${unread}</span>` : ''}` : ''}</div>
-    ${rows.length ? rows.slice(0, 50).map(({ l, t, id, who }) => `<div style="display:flex;gap:7px;align-items:baseline;padding:6px 0;border-top:1px solid var(--i7);cursor:pointer"
+    ${rows.length ? rows.slice(0, 50).map(({ l, t, id, who, off }) => `<div style="display:flex;gap:7px;align-items:baseline;padding:6px 0;border-top:1px solid var(--i7);cursor:pointer"
         onclick="${t === 'sp' ? `openSpeakerDr('${escAttr(id)}','box')` : `openExhDr('${escAttr(id)}','box')`}">
         <span style="font-size:var(--fs-10_5);color:var(--i4);white-space:nowrap">${escapeHtml(l.ts || '')}</span>
         <span class="pill p-gray" style="font-size:var(--fs-10)">${t === 'sp' ? '연사' : '참가사'}</span>
-        <span style="font-size:var(--fs-11_5);font-weight:${isUnread(l) ? 800 : 500}">${isUnread(l) ? '● ' : ''}${escapeHtml(who)}</span>
+        <span style="font-size:var(--fs-11_5);font-weight:${isUnread(l) ? 800 : 500}">${isUnread(l) ? '● ' : ''}${escapeHtml(who)}</span>${offPill({ off })}
         <span style="font-size:var(--fs-11_5);color:var(--i3);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(l.subject || '(제목 없음)')}</span>
       </div>`).join('')
       : '<div style="font-size:var(--fs-11);color:var(--i4)">처리 안 한 받은 메일이 없어요. «메일함에서 주고받은 기록 가져오기»로 새 메일을 가져옵니다.</div>'}`;

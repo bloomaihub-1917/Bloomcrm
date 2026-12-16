@@ -17,6 +17,7 @@
      읽기만 하면 됩니다 — 라이브 바인딩이라 항상 최신값입니다.)
 ═══════════════════════════════════════════════════════════════ */
 
+import { isRemoved } from './domain/exh-scope.js';
 import { EVENT_LIST_SEED, PART_TYPES_SEED, CL, CP, RP, CAT_KEYS, EVENT_PARTS, PART_STATES,
   SPEAKER_ROLES, SPEAKER_NEEDS, COUNTRIES } from './constants.js';
 
@@ -374,7 +375,15 @@ export function setExhEvent(v){ exhEvent = v; }
 export { exhEvent };
 
 /* ── 전시 조회 헬퍼 ── */
+/* 그 행사 참가기업 — «리스트에서 뺀» 기업은 없는 것으로 친다(domain/exh-scope.js REMOVED) */
 export function exhibitorsForEvent(evKey){
+  return EXHIBITORS.filter(x => x.event_id === evKey && !isRemoved(x));
+}
+export function removedExhibitors(evKey){
+  return EXHIBITORS.filter(x => x.event_id === evKey && isRemoved(x));
+}
+/* 뺀 기업까지 — «이미 등록된 기업인가»를 볼 때만 쓴다. 안 그러면 뺀 기업이 새 줄로 또 생긴다 */
+export function allExhibitorsForEvent(evKey){
   return EXHIBITORS.filter(x => x.event_id === evKey);
 }
 export function getExhibitorById(id){

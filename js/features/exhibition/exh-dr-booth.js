@@ -9,7 +9,7 @@ import { trackAction } from '../../core/audit-log.js';
 import { openPersonPicker, closePersonPicker } from '../mdb/person-picker.js';
 import { upsertContact } from '../../api/contacts.js';
 import { ieyo } from '../../country-signal.js';
-import { SELF_BUILD_TYPE, boothDesignState, boothTypes, cleanEmail, contactsForExhibitor, exhContacts, exhLockNotice, exhLocked, exhNames, patchExh, refreshExhViews } from '../../modules/exh-tab.js';
+import { isSelfBuild, boothDesignState, boothTypes, cleanEmail, contactsForExhibitor, exhContacts, exhLockNotice, exhLocked, exhNames, patchExh, refreshExhViews } from '../../modules/exh-tab.js';
 import { EXH_CONTACTS, EXH_LOGS, catalogFor, contacts, contactsFor, currentUser, exhibitorsForEvent, findCatalogByName, getExhibitorById, getOrgById, logsFor, participations } from '../../state.js';
 import { countryOptions, escAttr, escapeHtml, leftPill, td } from '../../utils.js';
 import { modalShell } from './exh-book.js';
@@ -32,7 +32,7 @@ export const boothDesignFeedback = (exhId) =>
   logsFor(exhId).filter(l => l.category === '부스도면' && l.kind === 'note');
 
 export function boothDesignBlock(x){
-  const isSelf = (x.booth_type || '') === SELF_BUILD_TYPE;
+  const isSelf = isSelfBuild(x);
   const has = x.booth_design_received_at || x.booth_design_checked_at
     || x.booth_design_note || boothDesignFeedback(x.id).length;
   /* 조립부스는 우리가 짓는 것이라 도면을 받을 일이 없다. 다만 이미 적어둔 게

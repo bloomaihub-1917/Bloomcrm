@@ -20,15 +20,16 @@
 
 import { CONTACT_ROUNDS, ROUND_MEMBERS, exhEvent, invoicesFor, taxInvoicesFor, openAppFor, openInquiriesFor, logsFor, liveItemsFor, appsFor } from '../../state.js';
 import { escAttr, escapeHtml, isMobile } from '../../utils.js';
-import { BOOK_ONLY_LABEL } from '../../domain/exh-scope.js';
+import { BOOK_ONLY_LABEL, REMOVED, REMOVED_LABEL, isRemoved } from '../../domain/exh-scope.js';
 import { repLabel } from '../../domain/sales-reps.js';
 import { isPending, isInbound } from '../../shared/mail/mail-mark.js';
-import { CANCELLED, boothQtyInfo, fmtMoney, invoiceGap, liveInvoices, money, needsReissue, settleState, taxNeed } from './exh-calc.js';
+import { CANCELLED, boothQtyInfo, fmtMoney, invoiceGap, isOff, liveInvoices, money, needsReissue, settleState, taxNeed } from './exh-calc.js';
 import { discountOf } from './exh-discount.js';
 import { exhCategory, exhCategoryTip } from './exh-category.js';
 import { exhMemoText } from './exh-memo.js';
 import { exhUi } from './exh-ui.js';
-import { STEPS, cancelledExhibitors, cellState, exhContacts, exhNames, exhLocked, isBookOnly, shortCell } from '../../modules/exh-tab.js';
+import { boothConfirmed, equipOrderState } from '../../domain/exh-done.js';
+import { STEPS, applyCell, cancelledExhibitors, cellState, exhContacts, exhNames, exhLocked, isBookOnly, shortCell } from '../../modules/exh-tab.js';
 
 /* ── 보기 셋: 현황 공유 · 진행 단계(전부터 있던 표) · 연락처 — 고른 것은 이 브라우저에 기억 ── */
 const MODE_KEY = 'crm.exhListMode';
@@ -72,6 +73,7 @@ function issueTags(x){
   const t = [];
   const add = (k, label, why) => t.push({ k, label, why });
   const b = boothQtyInfo(x), s = settleState(x);
+  if(isRemoved(x)) add('rm', REMOVED_LABEL, '참가기업으로 세지 않는 기업 — 열어서 «리스트로 되돌리기»를 누르면 돌아와요');
   if(x.status === CANCELLED) add('cx', '취소', '참가 취소된 기업 — 목록과 금액 집계에서 빠져요');
   if(b.differs) add('qty', '청구≠실제', `실제 ${b.actual}부스 · 청구 ${b.billed}부스${x.booth_qty_note ? ` — ${x.booth_qty_note}` : ''}`);
   if(b.actual && b.billed === 0) add('free', '무상', '부스는 있는데 청구 부스 수가 0 — 후원·무상 제공');
@@ -94,7 +96,7 @@ function gapTags(x){
   const app = cellState(x, stepOf('app_received_at'));
   if(app.state !== 'done' && app.state !== 'na') add('noapp', '신청서', '신청서 접수 기록이 없어요');
   if(x.app_complete === 'no') add('appfix', '접수 반영', '받은 신청서에 빠진 정보가 있거나 아직 반영 중이에요');
-  if(!book && !String(x.booth_qty || '').trim() && !String(x.booth_no || '').trim()) add('nobooth', '부스 미정', '부스 수량·번호가 비어 있어요');
+  if(!book && !boothConfirmed(x) && !String(x.booth_qty || '').trim() && !String(x.booth_no || '').trim()) add('nobooth', '부스 미정', '부스 수량·번호가 비어 있어요');
   if(!book && !String(x.booth_type || '').trim()) add('notype', '부스 종류', '부스 타입이 비어 있어요');
   if(!exhContacts(x).length) add('nocontact', '기업 담당자', '기업 담당자가 한 명도 없어요');
   if(!salesRepOf(x)) add('norep', '영업 담당', '이 행사 컨택 차수에 담당이 없어요');
@@ -135,7 +137,7 @@ const MANUAL = {
 };
 function manualBox(x, key){
   const slot = '<span class="xs-ck xs-ck-slot"></span>';
-  if(!MANUAL[key] || exhLocked() || x.status === CANCELLED) return slot;
+  if(!MANUAL[key] || exhLocked() || isOff(x)) return slot;
   const [f, label] = MANUAL[key];
   const on = !!x[f];
   /* 기록으로 이미 끝난 칸에는 상자를 두지 않는다 — 눌러도 칸이 그대로라 헷갈린다(켜 둔 것은 풀 수 있게 남긴다) */
@@ -151,9 +153,10 @@ function stepCell(x, key){
 
 /* ── 비품 — 비품 줄(exhibitor_items, 분류 equip) 수와 반영 안 한 접수. 읽기만(입력은 신청서 탭) ── */
 function equipState(x){
-  const n = liveItemsFor(x.id).filter(i => (i.category || '') === 'equip').length;
+  const items = liveItemsFor(x.id).filter(i => (i.category || '') === 'equip'), n = items.length, o = equipOrderState(items);
   if(openAppFor(x.id)) return { cls: 'xs-warn', txt: '미반영', tip: '접수해 두고 «반영 끝»을 안 누른 추가·비품 신청이 있어요' };
-  if(n) return { cls: 'xs-done', txt: `${n}건`, tip: `비품 ${n}줄` };
+  /* 초록은 발주까지 끝난 곳만 — 신청만 들어온 것을 완료로 보이지 않게(비품 완료 = 발주 완료, 오너 12-16) */
+  if(n) return { cls: { done: 'xs-done', part: 'xs-part', todo: 'xs-part', na: 'xs-na' }[o.state], txt: o.state === 'done' ? `✓ ${n}건` : `${n}건`, tip: `비품 ${n}줄 · ${o.text || '발주할 것 없음'}` };
   return null;
 }
 function equipBadge(x){
@@ -169,7 +172,7 @@ function equipBadge(x){
 const openApps = (x) => appsFor(x.id).filter(a => !String(a.handled_at || '').trim());
 const pendingMail = (x) => logsFor(x.id).filter(isPending).length + openInquiriesFor(x.id).filter(l => !isPending(l)).length;
 export function followOf(x){
-  if(x.status === CANCELLED) return [];
+  if(isOff(x)) return [];
   const r = [];
   const apps = openApps(x);
   const first = apps.filter(a => (a.kind || '최초') === '최초').length, more = apps.length - first;
@@ -196,7 +199,7 @@ function followLine(x, mark = false){
    매뉴얼·도록은 진행 탭·프로그램북 탭과 같은 칸을 같은 함수로 켜고 끈다.
    상자: 초록 ✓ = 받음 · 주황 = 새로 들어와 아직 처리 전(팔로업) · 빈 상자 = 아직 없음 */
 function gotItems(x){
-  const lock = exhLocked() || x.status === CANCELLED;
+  const lock = exhLocked() || isOff(x);
   const box = (st) => `<span class="xs-ck xs-ck-sm${st === 'on' ? ' on' : st === 'new' ? ' new' : ''}">${st === 'on' ? '✓' : ''}</span>`;
   const it = (on, label, date, fn, tip) => `<button class="xs-got${on ? ' on' : ''}"${lock ? ' disabled' : ''}
     title="${escAttr(tip)}${date ? ` · ${escAttr(date)}` : ''}" onclick="event.stopPropagation();${fn}">${box(on ? 'on' : '')}${label}</button>`;
@@ -257,7 +260,7 @@ export function setShareCat(v){ exhUi.shareCat = v; window.renderExh?.(); }
 
 /* 취소 포함이면 취소 기업도 넣는다(기업리스트 검색어는 같이 건다 — 이름만 보는 간단한 견줌) */
 function baseList(list){
-  if(!exhUi.shareCx) return list;
+  if(!exhUi.shareCx || exhUi.exhFilter === 'removed') return list;
   const q = (document.getElementById('exh-q')?.value || document.getElementById('exh-q-m')?.value || '').trim().toLowerCase();
   const ids = new Set(list.map(x => x.id));
   const cx = cancelledExhibitors(exhEvent).filter(x => !ids.has(x.id)
@@ -282,7 +285,7 @@ const stepDone = (x, k) => cellState(x, stepOf(k)).state === 'done';
 const missSteps = (x) => SHARE_STEPS.filter(k => !stepDone(x, k));
 function groupOf(x){
   if(followOf(x).length) return 'follow';
-  if(x.status !== CANCELLED && missSteps(x).length) return 'todo';
+  if(!isOff(x) && missSteps(x).length) return 'todo';
   return 'done';
 }
 /* 새로 온 순 — 팔로업 묶음은 처리 안 한 접수·메일이 들어온 때, 나머지는 마지막으로 받은 것(접수·받은 메일·신청서 날짜) */
@@ -298,6 +301,9 @@ const GROUPS = [
   { k: 'todo', l: '빠진 서류·미입금', tip: '신청서·인보이스·세금계산서·입금 중 아직 안 끝난 칸이 있는 기업', empty: '빠진 서류·미입금 없음' },
   { k: 'done', l: '다 됨', tip: '신청서·인보이스·세금계산서·입금이 모두 끝난 기업', empty: '아직 다 끝난 곳이 없어요' },
 ];
+/* «리스트에서 뺌» 필터에서는 할 일로 나누지 않고 한 묶음 — «다 됨»에 두면 일이 끝난 기업으로 읽힌다 */
+const REMOVED_GROUP = [{ k: 'done', l: REMOVED_LABEL, tip: '참가기업으로 세지 않는 기업 — 열어서 «리스트로 되돌리기»', empty: '뺀 기업이 없어요' }];
+const groupsNow = () => exhUi.exhFilter === 'removed' ? REMOVED_GROUP : GROUPS;
 function groupRows(list){
   const g = { follow: [], todo: [], done: [] };
   list.forEach(x => g[groupOf(x)].push(x));
@@ -375,11 +381,11 @@ function chipsHtml(base, shown){
 }
 
 function nameCell(x){
-  const off = x.status === CANCELLED;
+  const off = isOff(x);
   const nm = exhNames(x);
   const sp = x.grade && x.grade !== 'Exhibitor';
   return `<td class="xs-nm"><div class="xs-nm-h"><span class="xs-nm-ko${off ? ' off' : ''}" title="${escAttr(nm.ko)}">${escapeHtml(nm.ko)}</span>${
-    off ? '<span class="xs-pill xs-pill-cx">취소</span>' : ''}${sp ? `<span class="xs-pill">${escapeHtml(x.grade)}</span>` : ''}${
+    off ? `<span class="xs-pill xs-pill-cx">${isRemoved(x) ? REMOVED : '취소'}</span>` : ''}${sp ? `<span class="xs-pill">${escapeHtml(x.grade)}</span>` : ''}${
     isBookOnly(x) ? `<span class="xs-pill">${BOOK_ONLY_LABEL}</span>` : ''}</div>${
     nm.en ? `<div class="xs-sub xs-ell">${escapeHtml(nm.en)}</div>` : ''}${followLine(x, true)}</td>`;
 }
@@ -393,7 +399,8 @@ function tableHtml(g){
     const rep = salesRepOf(x);
     const memo = exhMemoText(x);
     const tags = tagsOf(x);
-    return `<tr class="${x.status === CANCELLED ? 'xs-off' : ''}" onclick="openExhDr('${escAttr(x.id)}')">
+    return `<tr class="${isOff(x) ? 'xs-off' : ''}" onclick="openExhDr('${escAttr(x.id)}')">
+      ${applyCell(x)}
       ${nameCell(x)}
       ${SHARE_STEPS.map(k => stepCell(x, k)).join('')}
       <td class="xs-c" title="비품 줄·반영 안 한 추가 신청 — 누르면 신청서 탭" onclick="event.stopPropagation();openExhDr('${escAttr(x.id)}','apply')">${equipBadge(x)}</td>
@@ -405,15 +412,16 @@ function tableHtml(g){
     </tr>`;
   };
   return `<div class="sec-rows"><div class="tw xs-tw"><table class="xs-tbl"><thead><tr>
+      <th class="xs-r" title="등록된 순서 — 협력사·취소·뺀 기업은 번호가 없어요">신청순</th>
       <th>기업</th>
       ${SHARE_STEPS.map(k => `<th class="xs-c" title="${k === 'app_received_at' ? '접수 이력이 정해요 — 누르면 신청서 탭' : '기록 또는 직접 체크 — 옆 상자는 진행 탭과 같은 칸'}">${STEP_HEAD[k]}</th>`).join('')}
       <th class="xs-c">비품</th>
       <th title="주황 = 특이사항(알고 있을 것) · 빨강 테두리 = 빠진 데이터(채울 칸)">특이사항 · 빠진 데이터</th>
       <th class="xs-r">청구 / 입금</th><th>부스 · 카테고리</th>
       <th title="체크: 진행 탭 «매뉴얼 회신»·프로그램북 탭 «자료 수신»과 같은 칸 · 글: 진행 탭 «기타 › 메모»">받은 것 · 진행 메모</th><th>영업 담당</th>
-    </tr></thead>${GROUPS.map(gr => `<tbody class="xs-grp-b xs-grp-${gr.k}">
-      <tr class="xs-grp" id="xs-grp-${gr.k}"><td colspan="11" title="${escAttr(gr.tip)}">${groupHead(gr, g[gr.k])}</td></tr>
-      ${g[gr.k].length ? g[gr.k].map(row).join('') : `<tr class="xs-grp-0"><td colspan="11">${gr.empty}</td></tr>`}</tbody>`).join('')}</table></div></div>`;
+    </tr></thead>${groupsNow().map(gr => `<tbody class="xs-grp-b xs-grp-${gr.k}">
+      <tr class="xs-grp" id="xs-grp-${gr.k}"><td colspan="12" title="${escAttr(gr.tip)}">${groupHead(gr, g[gr.k])}</td></tr>
+      ${g[gr.k].length ? g[gr.k].map(row).join('') : `<tr class="xs-grp-0"><td colspan="12">${gr.empty}</td></tr>`}</tbody>`).join('')}</table></div></div>`;
 }
 
 /* 휴대폰 — 기업 하나에 카드 하나: 이름·담당 → 진행 4칸(같은 폭 네 칸) → 비품·받은 것·금액 한 줄 → 배지 → 메모 */
@@ -425,12 +433,12 @@ function cardsHtml(g){
     const tags = tagsOf(x);
     const b = boothQtyInfo(x);
     const nm = exhNames(x);
-    const off = x.status === CANCELLED;
+    const off = isOff(x);
     const meta = [b.actual ? `${b.actual}부스${b.differs ? `(청구 ${b.billed})` : ''}` : '부스 —', x.booth_type, exhCategory(x).list.join(' · ')].filter(Boolean).map(escapeHtml).join(' · ');
     const lbl = { app_received_at: '신청서', 'calc:invoice': '인보이스', 'calc:tax': '계산서', 'calc:payment': '입금' };
     return `<div class="xs-card${off ? ' xs-off' : ''}" onclick="openExhDr('${escAttr(x.id)}')">
-      <div class="xs-card-h">${followMark(x)}<span class="xs-nm-ko${off ? ' off' : ''}">${escapeHtml(nm.ko)}</span>${
-        off ? '<span class="xs-pill xs-pill-cx">취소</span>' : ''}${x.grade && x.grade !== 'Exhibitor' ? `<span class="xs-pill">${escapeHtml(x.grade)}</span>` : ''}${
+      <div class="xs-card-h">${followMark(x)}<span class="pill p-gray" title="신청순">${escapeHtml(x.apply_order || '-')}</span><span class="xs-nm-ko${off ? ' off' : ''}">${escapeHtml(nm.ko)}</span>${
+        off ? `<span class="xs-pill xs-pill-cx">${isRemoved(x) ? REMOVED : '취소'}</span>` : ''}${x.grade && x.grade !== 'Exhibitor' ? `<span class="xs-pill">${escapeHtml(x.grade)}</span>` : ''}${
         isBookOnly(x) ? `<span class="xs-pill">${BOOK_ONLY_LABEL}</span>` : ''}
         <span class="xs-card-rep">${rep ? escapeHtml(rep) : '담당 —'}</span></div>
       <div class="xs-sub xs-ell">${meta}</div>${followLine(x)}
@@ -445,7 +453,7 @@ function cardsHtml(g){
       ${memo ? `<div class="xs-memo-t">${escapeHtml(memo)}</div>` : ''}
     </div>`;
   };
-  return `<div class="sec-rows xs-cards">${GROUPS.map(gr => `<div class="xs-grp xs-grp-c xs-grp-${gr.k}" id="xs-grp-${gr.k}" title="${escAttr(gr.tip)}">${groupHead(gr, g[gr.k])}</div>
+  return `<div class="sec-rows xs-cards">${groupsNow().map(gr => `<div class="xs-grp xs-grp-c xs-grp-${gr.k}" id="xs-grp-${gr.k}" title="${escAttr(gr.tip)}">${groupHead(gr, g[gr.k])}</div>
     ${g[gr.k].length ? g[gr.k].map(card).join('') : `<div class="xs-grp-0">${gr.empty}</div>`}`).join('')}</div>`;
 }
 

@@ -424,8 +424,8 @@ function dBilling(x){
       ${gap.external ? `<div style="font-size:var(--fs-10_5);color:var(--i4);margin-top:4px">
         엑스렌탈 직접 청구 <b>${escapeHtml(fmtMoney(gap.external, gap.cur))}</b>은 우리가 낼 장에서 이미 뺐어요.</div>` : ''}
       <div style="font-size:var(--fs-10_5);color:var(--i4);margin-top:4px">${
-        more ? '차액만큼 한 장 더 발행하면 이 알림은 사라져요 — 아래 인보이스에서 발행하세요.'
-             : '옛 인보이스를 무효로 두거나, 금액 항목이 빠지지 않았는지 보세요.'}</div>
+        more ? '신청항목 탭에서 «차액만» 또는 «전체»로 다시 내면 이 알림은 사라져요.'
+             : '금액 항목이 빠지지 않았는지 보고, 맞으면 신청항목 탭에서 «전체»로 다시 내세요.'}</div>
       <div style="margin-top:6px;text-align:right">
         <button class="btn bs" onclick="ackExhAlert('${escAttr(x.id)}','gap')"
           title="우리가 낼 장이 아니면 덮어 두세요 — 금액이 또 바뀌면 다시 알려드려요">확인함 · 이 알림 끄기</button></div>
@@ -441,7 +441,7 @@ function dBilling(x){
         마지막 인보이스 ${escapeHtml(r.last)} 이후 접수 ${r.apps.length}건 —
         ${r.apps.map(a => escapeHtml(`${appSeqLabel(a)} ${a.received_at}${a.reason ? ' (' + a.reason + ')' : ''}`)).join(' · ')}
       </div>
-      <div style="font-size:var(--fs-10_5);color:var(--i4);margin-top:4px">청구액이 맞는지 보고, 다르면 옛 인보이스를 무효로 두고 다시 발행하세요.</div>
+      <div style="font-size:var(--fs-10_5);color:var(--i4);margin-top:4px">청구액이 맞는지 보고, 다르면 신청항목 탭 «인보이스 발행»에서 «차액만» 또는 «전체»로 다시 내세요.</div>
       <div style="margin-top:6px;text-align:right">
         <button class="btn bs" onclick="ackExhAlert('${escAttr(x.id)}','reissue')"
           title="다시 낼 장이 없으면 덮어 두세요 — 접수가 또 들어오면 다시 알려드려요">확인함 · 이 알림 끄기</button></div>

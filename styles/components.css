@@ -955,6 +955,27 @@ tr.row-sel{background:var(--ad)}
   background-repeat:no-repeat;background-position:right 4px center;background-size:8px 5px;
 }
 
+/* ── 신청항목 «한눈에 보기»(읽기 전용, exh-dr-board.js)와 인보이스 재발행 고르기 ── */
+.xb{margin-bottom:18px;padding:12px;border:1px solid var(--i7);border-radius:var(--rd-10);background:var(--i9)}
+.xb-h{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-bottom:8px;font-size:var(--fs-10_5);color:var(--i4)}
+.xb-h b{font-size:var(--fs-13);color:var(--i1)}
+.xb-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(156px,1fr));gap:6px}
+.xb-c{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;min-width:0;text-align:left;padding:8px 10px;border:1px solid var(--i7);border-left-width:3px;border-radius:var(--rs);background:var(--W);font-family:inherit;cursor:pointer}
+.xb-c:hover{border-color:var(--a)}
+.xb-l{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 6px;white-space:nowrap;font-size:var(--fs-11);font-weight:700;color:var(--i2)}
+.xb-l i{font-style:normal;font-weight:600;color:var(--i4);text-align:right}
+.xb-v{display:block;margin-top:3px;font-size:var(--fs-11);line-height:1.45;color:var(--i3);word-break:keep-all;overflow-wrap:anywhere}
+.xb-done{border-left-color:var(--g)} .xb-done i{color:var(--g)}
+.xb-part{border-left-color:var(--am)} .xb-part i{color:var(--am)}
+.xb-warn{border-left-color:var(--re)} .xb-warn i{color:var(--re)}
+.xb-na{opacity:.65}
+.xr{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-bottom:8px}
+.xr-c{display:block;min-width:0;text-align:left;padding:10px 12px;border:1.5px solid var(--i6);border-radius:var(--r);background:var(--W);font-family:inherit;font-size:var(--fs-11);line-height:1.5;color:var(--i3);cursor:pointer}
+.xr-c b{display:block;font-size:var(--fs-13);color:var(--i1)}
+.xr-c.on{border-color:var(--a);background:var(--ad)}
+.xr-c:disabled{cursor:not-allowed;background:var(--i9);color:var(--i4)} .xr-c:disabled b{color:var(--i4)}
+.xr + .btn:disabled{background:var(--i6);border-color:var(--i6);cursor:not-allowed}
+
 /* ── 좁은 화면에서도 항목은 한 줄 ──
    전에는 flex-wrap:wrap이라 항목명이 길면 금액·통화·버튼이 다음 줄로 흘러
    한 항목이 두세 단으로 벌어졌다. 어느 금액이 어느 항목인지 눈으로 따라가기
@@ -1480,11 +1501,11 @@ tr.row-sel{background:var(--ad)}
 .xs-dash{color:var(--i5)}
 .xs-sub{font-size:var(--fs-10_5);color:var(--i4)}
 .xs-ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.xs-nm{width:140px;max-width:140px}
+.xs-nm{width:134px;max-width:134px}
 .xs-nm-h{display:flex;align-items:center;gap:4px;min-width:0}
 .xs-nm-ko{font-weight:700;font-size:var(--fs-12_5);color:var(--i1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .xs-nm-ko.off{text-decoration:line-through;color:var(--i4)}
-.xs-nm .xs-sub{max-width:136px}
+.xs-nm .xs-sub{max-width:130px}
 .xs-pill{flex:none;font-size:var(--fs-9_5);font-weight:700;color:var(--i3);border:1px solid var(--i6);border-radius:var(--rs);padding:0 5px;line-height:16px;white-space:nowrap}
 .xs-pill-cx{background:var(--i3);border-color:var(--i3);color:var(--W)}
 

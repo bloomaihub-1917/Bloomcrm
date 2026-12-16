@@ -6,12 +6,13 @@
 ═══════════════════════════════════════════════════════════════ */
 
 import { trackAction } from '../../core/audit-log.js';
+import { boothNoText, equipOrderState, needsOrder } from '../../domain/exh-done.js';
 import { exhMailSteps } from '../../modules/exh-mail.js';
-import { appsFor, catalogItem, exhEvent, getExhibitorById, liveItemsFor } from '../../state.js';
+import { EXH_ITEMS, appsFor, catalogItem, exhEvent, getExhibitorById, liveItemsFor } from '../../state.js';
 import { escAttr, escapeHtml, isMobile, td } from '../../utils.js';
 import { GRAPHIC_STAGES, TCELL, TPILL, activeExhibitors, billableItems, billedByCategory, daysSince, fmtMoney, isBillable, isOverdue, isOwing, isWaiting, money, num, refundDue, settleByCurrency, settleState, stageAge, stageOf } from './exh-calc.js';
 import { exhUi } from './exh-ui.js';
-import { DUE_SOON_DAYS, SELF_BUILD_TYPE, applyCell, baseKind, boothDesignState, boothItemsPending, boothKeyOf, boothSortKey, cancelledExhibitors, coCell, dueInfo, emptyView, exhFollowOf, exhNames, graphicState, isBoothGiven, patchExh, renderExh, setExhField, setGraphicFil, setGraphicView, setPayFil, toggleEquipRow, viewShell, visibleList } from '../../modules/exh-tab.js';
+import { DUE_SOON_DAYS, applyCell, baseKind, boothDesignState, boothItemsPending, boothKeyOf, boothSortKey, cancelledExhibitors, coCell, dueInfo, emptyView, exhFollowOf, exhNames, graphicState, isBoothGiven, patchExh, renderExh, setExhField, setGraphicFil, setGraphicView, setPayFil, toggleEquipRow, viewShell, visibleList } from '../../modules/exh-tab.js';
 import { openNewCatalogItem, openNewGraphicOrder, renderBaseView } from './exh-book.js';
 
 /* ══════════════════════════════════════════
@@ -356,7 +357,7 @@ function renderMoneyView(list){
       <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
         <span class="pill p-gray">${escapeHtml(x.apply_order || '-')}</span>
         <span style="font-size:var(--fs-13);font-weight:700;flex:1;min-width:0">${escapeHtml(exhNames(x).ko)}</span>
-        <span class="pill ${x.booth_no ? 'p-blue' : 'p-gray'}">${escapeHtml(x.booth_no || '미배정')}</span>
+        <span class="pill ${x.booth_no ? 'p-blue' : 'p-gray'}">${escapeHtml(x.booth_no || boothNoText(x))}</span>
       </div>
       ${used.map(([k, l]) => {
         const has = curs.filter(c => by[c] && by[c][k]);
@@ -451,6 +452,27 @@ function renderMoneyView(list){
 const EQUIP_SCOPES = [['all', '전체'], ['base', '기본'], ['extra', '추가']];
 export function setEquipScope(v){ exhUi.equipScope = v; renderExh(); }
 
+/* 발주 단추 — 한 줄·한 기업·한 품목이 같은 단추를 쓴다. 다 됐으면 누를 때 되돌리고, 아니면 남은 줄을 모두 오늘 날짜로 채운다 */
+export function equipOrderBtn(items){
+  const e = equipOrderState(items);
+  if(e.state === 'na') return '<span style="font-size:var(--fs-10_5);color:var(--i5)" title="공동 부스 비용만 나눠 낸 줄이라 발주하지 않아요">발주 없음</span>';
+  const done = e.state === 'done';
+  return `<button class="pill ${done ? 'p-green' : e.state === 'part' ? 'p-amber' : 'p-gray'}" style="border:0;cursor:pointer;font-family:inherit;font-size:var(--fs-11);font-weight:600;padding:3px 10px;white-space:nowrap"
+    title="${done ? '발주 완료 — 누르면 되돌립니다' : `누르면 남은 ${e.of - e.n}건을 «발주 완료»로 표시합니다`}"
+    onclick="event.stopPropagation();setEquipOrdered('${escAttr(items.filter(needsOrder).map(i => i.id).join(','))}')">${done ? '✓ ' : ''}${e.text}</button>`;
+}
+/* 여럿을 한 번에 바꿀 때만 물어본다. 이미 적힌 발주일은 덮지 않는다 */
+export async function setEquipOrdered(ids){
+  const want = new Set(String(ids).split(','));
+  const items = EXH_ITEMS.filter(i => want.has(i.id) && needsOrder(i));
+  const left = items.filter(i => !i.done_at);
+  const list = left.length ? left : items;
+  if(!list.length) return;
+  const cos = new Set(list.map(i => i.exhibitor_id)).size;
+  if(list.length > 1 && !confirm(`비품 ${list.length}건(${cos}곳)을 ${left.length ? '«발주 완료»로 표시할까요?' : '«발주 전»으로 되돌릴까요?'}`)) return;
+  for(const i of list) if(!await window.setItemField(i.id, 'done_at', left.length ? td() : '')) return;   // 잠금·저장 실패면 거기서 멈춘다(알림은 저장 쪽이 띄운다)
+}
+
 function renderEquipView(list){
   const inScope = (i) => exhUi.equipScope === 'all' ? true
     : exhUi.equipScope === 'base' ? isBoothGiven(i) : !isBoothGiven(i);
@@ -493,7 +515,7 @@ function renderEquipView(list){
       /* 부스에 딸려 오는 것과 기업이 따로 신청한 것을 갈라 센다 — 발주는 둘을
          합쳐서 하지만, 청구와 확인은 «추가»만 보면 된다. 한 숫자만 있으면
          그때마다 기업별로 다시 헤아리게 된다. */
-      qty: 0, qtyBase: 0, qtyExtra: 0, cos: [], krw: 0, usd: 0,
+      qty: 0, qtyBase: 0, qtyExtra: 0, cos: [], items: [], krw: 0, usd: 0,
     });
     const g = byName.get(k);
     const q = Number(String(i.qty || '').replace(/[^0-9.-]/g, '')) || 0;
@@ -507,7 +529,8 @@ function renderEquipView(list){
       if(isBoothGiven(i)) g.qtyBase += n; else g.qtyExtra += n;
     }
     else g.shared = true;
-    g.cos.push({ id: x.id, name: x.company_name, booth: x.booth_no, qty: shareOnly ? 0 : (q || 1),
+    g.items.push(i);
+    g.cos.push({ id: x.id, noText: boothNoText(x), name: x.company_name, booth: x.booth_no, qty: shareOnly ? 0 : (q || 1),
       amt, cur: i.currency || 'KRW', raw: i.name, shareOnly, base: isBoothGiven(i) });
     // 통화별로 나눠 담는다 — 합치면 원화와 달러를 더한 숫자가 된다.
     // 청구에서 뺀 항목은 수량은 세되 금액은 더하지 않는다 — 발주는 해야 하지만
@@ -553,6 +576,9 @@ function renderEquipView(list){
   const totQty   = groups.reduce((a, g) => a + g.qty, 0);
   const totBase  = groups.reduce((a, g) => a + g.qtyBase, 0);
   const totExtra = groups.reduce((a, g) => a + g.qtyExtra, 0);
+  /* 비품 완료 = 발주 완료 — 줄마다 발주한 날(done_at). 판정은 domain/exh-done.js */
+  const ord = equipOrderState(rows.flatMap(r => r.items));
+  const ordPill = ord.of ? `<span class="pill ${ord.state === 'done' ? 'p-green' : 'p-amber'}" title="발주를 마친 비품 줄 / 발주할 비품 줄">발주 완료 ${ord.n}/${ord.of}</span>` : '';
   const pills = `<span class="pill p-gray">신청 기업 ${rows.length}</span>`
     + `<span class="pill p-blue">품목 ${groups.length}종</span>`
     + (exhUi.equipScope === 'all'
@@ -600,7 +626,7 @@ function renderEquipView(list){
     .map(c => `
     <div onclick="event.stopPropagation();openExhDr('${escAttr(c.id)}','billing')"
       style="display:flex;align-items:center;gap:8px;padding:4px 0;cursor:pointer;font-size:var(--fs-11_5)">
-      <span class="pill p-gray" style="min-width:52px;text-align:center">${c.booth ? '부스 ' + escapeHtml(c.booth) : '미배정'}</span>
+      <span class="pill p-gray" style="min-width:52px;text-align:center">${c.booth ? '부스 ' + escapeHtml(c.booth) : c.noText}</span>
       <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap${
         isMobile() ? ';font-size:var(--fs-12_5);font-weight:600' : ''}">${escapeHtml(c.name)}</span>
       ${c.base ? `<span style="font-size:var(--fs-10);color:var(--i4)" title="부스에 딸려 오는 기본 제공분이에요">기본 ${c.base}</span>` : ''}
@@ -629,6 +655,7 @@ function renderEquipView(list){
             <span style="font-size:var(--fs-15);font-weight:800">${g.qty}<span style="font-size:var(--fs-10);font-weight:400;color:var(--i4)">개</span></span>
           </div>
           ${g.nameEn ? `<div style="font-size:var(--fs-10_5);color:var(--i4)">${escapeHtml(g.nameEn)}</div>` : ''}
+          <div style="margin-top:3px">${equipOrderBtn(g.items)}</div>
           <div style="font-size:var(--fs-10_5);color:var(--i4);margin-top:2px">
             ${split && g.qtyBase ? `기본 ${g.qtyBase} · ` : ''}${split && g.qtyExtra ? `추가 ${g.qtyExtra} · ` : ''}${
             g.spec ? escapeHtml(g.spec) + ' · ' : ''}${g.coN}개사 신청
@@ -649,6 +676,7 @@ function renderEquipView(list){
         <th style="min-width:56px;text-align:right" title="${split ? '기본 + 추가 — 발주 수량이에요' : '이 탭에 해당하는 수량이에요'}">${split ? '전체' : '수량'}</th>
         ${split ? `<th style="min-width:52px;text-align:right" title="부스 타입에 딸려 오는 기본 제공 — 청구하지 않아요">기본</th>
         <th style="min-width:52px;text-align:right" title="기업이 따로 신청한 추가 비품 — 청구 대상이에요">추가</th>` : ''}
+        <th style="min-width:92px" title="누르면 이 품목을 신청한 기업 전부가 한 번에 바뀝니다">발주</th>
         <th style="min-width:62px;text-align:right">기업</th>
         <th style="min-width:104px;text-align:right">KRW</th>
         <th style="min-width:88px;text-align:right">USD</th>
@@ -675,11 +703,12 @@ function renderEquipView(list){
             <td style="text-align:right;font-weight:700">${g.qty}</td>
             ${split ? `<td style="text-align:right;color:var(--i4)">${g.qtyBase || '<span style="color:var(--i6)">-</span>'}</td>
             <td style="text-align:right;font-weight:600">${g.qtyExtra || '<span style="color:var(--i6)">-</span>'}</td>` : ''}
+            <td>${equipOrderBtn(g.items)}</td>
             <td style="text-align:right;color:var(--i4)">${g.coN}곳</td>
             <td style="text-align:right">${g.krw ? escapeHtml(fmtMoney(g.krw, 'KRW')) : '<span style="color:var(--i6)">-</span>'}</td>
             <td style="text-align:right">${g.usd ? escapeHtml(fmtMoney(g.usd, 'USD')) : '<span style="color:var(--i6)">-</span>'}</td>
           </tr>
-          ${open ? `<tr data-detail><td colspan="${split ? 11 : 9}" style="padding:8px 12px 12px;background:var(--i9)">
+          ${open ? `<tr data-detail><td colspan="${split ? 12 : 10}" style="padding:8px 12px 12px;background:var(--i9)">
             <div style="font-size:var(--fs-10_5);color:var(--i4);margin-bottom:4px">신청 기업 ${g.coN}곳 — 클릭하면 그 기업 정산 탭으로 갑니다</div>
             ${coList(g)}</td></tr>` : ''}`;
         }).join('')}
@@ -690,7 +719,7 @@ function renderEquipView(list){
         <td style="text-align:right">${b.qty}</td>
         ${split ? `<td style="text-align:right;font-weight:400;color:var(--i4)">${b.qtyBase || '-'}</td>
         <td style="text-align:right">${b.qtyExtra || '-'}</td>` : ''}
-        <td></td>
+        <td></td><td></td>
         <td style="text-align:right">${b.krw ? escapeHtml(fmtMoney(b.krw, 'KRW')) : '-'}</td>
         <td style="text-align:right">${b.usd ? escapeHtml(fmtMoney(b.usd, 'USD')) : '-'}</td>
       </tr>`).join('') : ''}
@@ -699,13 +728,13 @@ function renderEquipView(list){
         <td style="text-align:right">${totQty}</td>
         ${split ? `<td style="text-align:right;font-weight:600;color:var(--i3)">${totBase || '-'}</td>
         <td style="text-align:right">${totExtra || '-'}</td>` : ''}
-        <td></td>
+        <td></td><td></td>
         <td style="text-align:right">${totKrw ? escapeHtml(fmtMoney(totKrw, 'KRW')) : '-'}</td>
         <td style="text-align:right">${totUsd ? escapeHtml(fmtMoney(totUsd, 'USD')) : '-'}</td>
       </tr></tfoot></table></div>`;
 
   const summary = `<div class="uc" style="margin-bottom:14px">
-    <div class="uc-ttl">품목별 합계 <span style="font-weight:400;color:var(--i4);font-size:var(--fs-10)">— 발주서에 쓰는 숫자예요. 품목을 클릭하면 신청 기업이 보입니다</span></div>
+    <div class="uc-ttl">품목별 합계 <span style="font-weight:400;color:var(--i4);font-size:var(--fs-10)">— 발주서에 쓰는 숫자예요. 품목을 클릭하면 신청 기업이 보입니다</span> ${ordPill}</div>
     ${summaryBody}</div>`;
 
   const detail = rows.map(({ x, items }) => `
@@ -716,9 +745,10 @@ function renderEquipView(list){
           <span style="font-size:var(--fs-13);font-weight:700">${escapeHtml(exhNames(x).ko)}</span>${
           exhNames(x).en ? `<span style="font-size:var(--fs-11);color:var(--i4);margin-left:5px">${escapeHtml(exhNames(x).en)}</span>` : ''}</span>
         <span style="font-size:var(--fs-11);color:var(--i4)">${items.length}종</span>
+        ${equipOrderBtn(items)}
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:5px">
-        ${items.map(i => `<span class="pill p-gray" title="${escapeHtml(fmtMoney(i.amount, i.currency || 'KRW'))}">${escapeHtml(i.name || '')}${i.qty ? ' ×' + escapeHtml(i.qty) : ''}</span>`).join('')}
+        ${items.map(i => `<span class="pill ${i.done_at ? 'p-green' : 'p-gray'}" title="${escapeHtml(fmtMoney(i.amount, i.currency || 'KRW'))}${i.done_at ? ` · 발주 ${escapeHtml(i.done_at)}` : ''}">${i.done_at ? '✓ ' : ''}${escapeHtml(i.name || '')}${i.qty ? ' ×' + escapeHtml(i.qty) : ''}</span>`).join('')}
       </div>
       ${x.extra_equipment ? `<div style="font-size:var(--fs-11);color:var(--i4);margin-top:5px">메모: ${escapeHtml(x.extra_equipment)}</div>` : ''}
     </div>`).join('');
@@ -818,3 +848,5 @@ window.rewindStage = rewindStage;
 window.setEquipScope = setEquipScope;
 window.renderEquipView = renderEquipView;   // 탭(exh-tab.js)이 window로 부른다
 window.renderMoneyView = renderMoneyView;   // 탭(exh-tab.js)이 window로 부른다
+window.setEquipOrdered = setEquipOrdered;
+window.equipOrderBtn = equipOrderBtn;   // 상세 창(exh-dr-progress.js)이 window로 부른다

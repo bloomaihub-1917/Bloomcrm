@@ -38,7 +38,7 @@ import {
   EQUIP_CATALOG, catalogItem, liveItemsFor, getExhibitorById,
   exhEvent, EVENT_LIST,
 } from '../state.js';
-import { exhNames, exhContact, isBoothGiven, boothViewRows, parseBooth, isSharedBooth, boothDesignState, SELF_BUILD_TYPE, hostOf, boothTypeText, STEPS, cellState, progressOf, visibleList } from './exh-tab.js';
+import { exhNames, exhContact, isBoothGiven, boothViewRows, parseBooth, isSharedBooth, boothDesignState, isSelfBuild, hostOf, boothTypeText, STEPS, cellState, progressOf, visibleList } from './exh-tab.js';
 import { activeExhibitors, eventUsesFloor } from '../features/exhibition/exh-calc.js';
 import { boothQtyInfo, isBillable, billedAmount, paidAmount, currencyOf, settleState, settleByCurrency } from '../features/exhibition/exh-calc.js';
 import { openInquiriesFor } from '../state.js';
@@ -1120,7 +1120,7 @@ export async function exportBoothStatus(){
     rows.forEach(x => {
       const n = exhNames(x);
       const b = parseBooth(x.booth_no);
-      const self = x.booth_type === SELF_BUILD_TYPE;
+      const self = isSelfBuild(x);
       const shared = isSharedBooth(x);
       const r = ws.addRow([
         x.apply_order ? (Number(x.apply_order) || String(x.apply_order)) : null,

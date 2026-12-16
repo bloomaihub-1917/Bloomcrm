@@ -9,7 +9,7 @@ import { trackAction } from '../../core/audit-log.js';
 import { BASE_KINDS, applyBoothItems, baseDoneCheck, baseKind, baseRecvAt, baseRecvItems, bookMissing, bookName, boothItemsPending, boothTypeOptions, fasciaName, hostOptions, introOver, isBookOnly, isBoothExc, isBoothGiven, isSharedBooth, patchExh, refreshExhViews } from '../../modules/exh-tab.js';
 import { EXH_APPS, EXH_ITEMS, appsFor, currentUser, exhEvent, getExhibitorById, getOrgById, invoicesFor, isVoided, itemsFor, liveItemsFor, openAppFor, paymentsFor } from '../../state.js';
 import { escAttr, escapeHtml, td } from '../../utils.js';
-import { CANCELLED, boothQtyInfo, currencyOf, eventUsesFloor, fmtMoney, invoiceGap, isBillable, money, needsReissue } from './exh-calc.js';
+import { CANCELLED, boothQtyInfo, currencyOf, eventUsesFloor, fmtMoney, invoiceGap, isBillable, isExrentalApp, diffItems, issueAmounts, money, needsReissue, reissuePlan } from './exh-calc.js';
 import { exhDrUi } from './exh-drawer-ui.js';
 import { BOOTH_LOCK_MSG, isBoothLine, isBoothRecord } from './exh-booth-price.js';
 import { discountOf } from './exh-discount.js';
@@ -17,7 +17,8 @@ import { builderBlock, dateRow, deleteExhApp, flagRow, grades, localId, saveExhA
 import { boothDesignBlock, catalogDatalist, catalogPickMissing, itemListId, pickCatalogItem } from './exh-dr-booth.js';
 import { DEAL, DEAL_FIELDS, dealMembersFor, isDeal, roundById } from '../../domain/rounds.js';
 import { repLabel } from '../../domain/sales-reps.js';
-import { BOOK_ONLY_LABEL } from '../../domain/exh-scope.js';
+import { BOOK_ONLY_LABEL, isRemoved } from '../../domain/exh-scope.js';
+import { applyBoard } from './exh-dr-board.js';   // 신청항목 맨 위 «한눈에 보기»(읽기 전용)
 
 /* ══════════════════════════════════════════
    1) 진행 — 매뉴얼 / 신청서 / 부스 / 도록 / 현장
@@ -101,7 +102,7 @@ export async function addExhApp(exhId, preset = {}){
   exhDrUi.lastItemCat = null;   // 새 접수 건은 분류부터 다시 고른다 — 지난 분류가 남아 엉뚱한 칸에 들어가지 않게
   /* 최초 접수는 체크리스트가 보는 칸도 함께 채운다 — 두 곳이 갈라지지 않게. */
   const x = getExhibitorById(exhId);
-  await syncAppReceived(exhId, true);
+  await syncAppReceived(exhId, true, true);
   trackAction('add', '신청서 접수', x?.company_name || '',
     `<b>${escapeHtml(x?.company_name || '')}</b> ${escapeHtml(rec.seq)}차 접수 (${escapeHtml(rec.kind)} · ${escapeHtml(rec.channel)})`,
     { kind: 'exhibitor', id: x?.id, tab: 'progress' });
@@ -147,10 +148,13 @@ export async function addItemHere(exhId){
    체크가 남았다. 체크리스트·진행표가 app_received(_at)를 보므로 칸 자체는 두고
    이력에 맞춰 채운다. 이력이 하나도 없는 옛 기업은 손대지 않는다 — 접수 이력이
    생기기 전에 체크만 해 둔 기록이 날아가면 안 된다. */
-async function syncAppReceived(exhId, hadApps){
+/* keepEarlier(접수를 열 때) — 이미 적힌 받은 날이 더 이르면 그대로 둔다. 이력 없이 날짜만 있던 기업에 접수를 열면
+   받은 날이 오늘로 밀려 조기·사전 단가와 신청 순서가 바뀌었다(2026-12-16). */
+async function syncAppReceived(exhId, hadApps, keepEarlier = false){
   const x = getExhibitorById(exhId);
   if(!x) return;
-  const dates = appsFor(exhId).map(a => String(a.received_at || '').trim()).filter(Boolean).sort();
+  const dates = [...appsFor(exhId).map(a => a.received_at), keepEarlier ? x.app_received_at : '']
+    .map(d => String(d || '').trim()).filter(Boolean).sort();
   const any = appsFor(exhId).length > 0;
   if(!any && !hadApps) return;
   const want = any ? { app_received: 'yes', app_received_at: dates[0] || x.app_received_at || td() }
@@ -429,38 +433,63 @@ function appsSection(x){
 
    실제 만드는 일은 exh-invoice.js가 한다 — 여기서는 window 경유로만 부른다
    (그쪽이 이 파일을 import하므로 반대로 부르면 순환 참조가 된다). */
+/* 이미 낸 인보이스가 있을 때 — «차액만»과 «전체» 중 사람이 고르고, 눌러야만 만든다(오너 2026-12-16).
+   전에는 단추 하나가 늘 전체 금액으로 한 장을 더 만들어, 옛 장을 손으로 무효로 두지 않으면 두 번 청구됐다. */
+function reissueBox(x, n){
+  const p = reissuePlan(x.id);
+  const ui = exhDrUi.reissue;
+  const mode = ui && ui.id === x.id && !(ui.mode === 'diff' && p.why) ? ui.mode : '';
+  const sum = (l, k) => l.map(r => escapeHtml(fmtMoney(r[k], r.cur))).join(' + ');
+  const lines = p.more.map(r => { const l = diffItems(x.id, r.cur, r.diff);
+    return l.length ? l.map(i => `${i.name || ''}${i.qty ? ` ×${i.qty}` : ''}`).join(', ') : '«추가 청구 (신청 변경분)» 한 줄'; });
+  const opt = (k, title, body, off = false) => `<button type="button" class="xr-c${mode === k ? ' on' : ''}"${off ? ' disabled' : ''}
+    aria-pressed="${mode === k}" onclick="pickReissue('${escAttr(x.id)}','${k}')"><b>${mode === k ? '● ' : '○ '}${title}</b>${body}</button>`;
+  return `<div style="font-size:var(--fs-11);color:var(--i3);margin-bottom:8px">이미 낸 인보이스 <b>${p.live.length}장</b> · ${sum(p.rows.filter(r => r.invoiced), 'invoiced') || '금액 없음'}${
+      p.rows.some(r => r.refunded) ? ` · 환불 ${sum(p.rows.filter(r => r.refunded), 'refunded')}` : ''} — 다시 낸다면 어느 쪽인지 고르세요</div>
+    <div class="xr">
+      ${opt('diff', `차액만${p.why ? '' : ` ${sum(p.more, 'diff')}`}`, p.why || `담길 것: ${escapeHtml(lines.join(' / '))}<br>이미 낸 ${p.live.length}장은 그대로 둡니다`, !!p.why)}
+      ${opt('full', `전체 ${sum(p.rows.filter(r => r.mine), 'mine')}`, `청구 항목 ${n}건을 모두 담아요<br>이미 낸 ${p.live.length}장은 <b style="display:inline;font-size:inherit">무효</b>로 바뀝니다(지우지 않아요)`)}
+    </div>
+    <button class="btn bp" id="inv-issue-${escAttr(x.id)}"${mode ? '' : ' disabled'} onclick="issueExhInvoice('${escAttr(x.id)}','${mode}')">${
+      mode === 'diff' ? '차액만 재발행' : mode === 'full' ? '전체 재발행' : '먼저 위에서 고르세요'}</button>`;
+}
+export function pickReissue(id, mode){ exhDrUi.reissue = { id, mode }; window.renderExhDr?.(); }
+
 function invoiceIssueSection(x){
-  const items = liveItemsFor(x.id).filter(i => i.billable !== 'no');
+  const amounts = issueAmounts(x.id);   // 발행(issueExhInvoice)이 쓰는 값 그대로 — 따로 더하지 않는다
+  const n = amounts.reduce((s, a) => s + a.items.length, 0);
   const invs = invoicesFor(x.id).filter(v => v.status !== 'void');
-  const by = {};
-  items.forEach(i => {
+  const curs = amounts.map(a => a.cur);
+  /* 엑스렌탈이 직접 받은 몫 — 빠졌다고 적어 두지 않으면 위 «지금 내역» 합계와 달라 틀린 것처럼 보인다 */
+  const exIds = new Set(appsFor(x.id).filter(isExrentalApp).map(a => a.id));
+  const ext = {};
+  liveItemsFor(x.id).filter(isBillable).filter(i => exIds.has(String(i.app_id || ''))).forEach(i => {
     const c = i.currency || 'KRW';
-    by[c] = (by[c] || 0) + (Number(String(i.amount ?? '').replace(/[^0-9.-]/g, '')) || 0);
+    ext[c] = (ext[c] || 0) + (Number(String(i.amount ?? '').replace(/[^0-9.-]/g, '')) || 0);
   });
-  const curs = Object.keys(by);
+  const extText = Object.entries(ext).filter(([, v]) => v).map(([c, v]) => escapeHtml(fmtMoney(v, c))).join(' + ');
+  const extNote = extText ? `엑스렌탈이 직접 청구한 <b>${extText}</b>은 뺐어요 — 우리 인보이스에 담기지 않아요` : '';
   const folder = window.invoiceFolderName?.(exhEvent) || null;
   const canFolder = window.folderSupported?.() ?? false;
 
-  if(!items.length) return sct('인보이스 발행',
+  if(!n) return sct('인보이스 발행',
     `<div style="font-size:var(--fs-11_5);color:var(--i5);padding:8px 2px">
-      청구할 금액 항목이 아직 없어요 — 위에서 신청 내역을 금액 항목으로 옮기거나
-      <b>정산</b> 탭에서 항목을 넣으면 여기서 바로 발행할 수 있어요.</div>`);
+      ${extNote || `청구할 금액 항목이 아직 없어요 — 부스는 <b>진행</b> 탭 부스 배정, 비품은 위 접수,
+      그래픽은 <b>그래픽</b> 탭에서 넣으면 여기서 바로 발행할 수 있어요.`}</div>`);
 
   return sct('인보이스 발행', `
     <div style="padding:8px 10px;background:var(--i9);border-radius:var(--rd-7);margin-bottom:8px">
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
         <span style="font-size:var(--fs-11);color:var(--i4)">담길 내용</span>
-        <b style="font-size:var(--fs-13)">${curs.map(c => escapeHtml(fmtMoney(by[c], c))).join(' + ')}</b>
+        <b style="font-size:var(--fs-13)">${amounts.map(a => escapeHtml(fmtMoney(a.sum, a.cur))).join(' + ')}</b>
       </div>
       <div style="font-size:var(--fs-10_5);color:var(--i5);margin-top:3px">
-        청구 항목 ${items.length}건${curs.length > 1
+        청구 항목 ${n}건${curs.length > 1
           ? ` · 통화가 <b>${curs.join(' / ')}</b>로 갈려 있어 ${curs.length}장으로 나눠 발행해요` : ''}</div>
+      ${extNote ? `<div style="font-size:var(--fs-10_5);color:var(--i4);margin-top:3px">${extNote}</div>` : ''}
     </div>
-    ${invs.length ? `<div style="font-size:var(--fs-11);color:var(--am);margin-bottom:8px">
-      이미 발행한 인보이스가 ${invs.length}장 있어요 — 누르면 <b>새 번호로 한 장 더</b> 만듭니다.
-      금액만 고쳐 다시 보내는 거라면 옛 건을 <b>정산</b> 탭에서 무효로 두세요.</div>` : ''}
-    <button class="btn bp" id="inv-issue-${escAttr(x.id)}" onclick="issueExhInvoice('${escAttr(x.id)}')"
-      title="인보이스 줄을 만들고 양식을 채워 저장합니다">인보이스 발행${curs.length > 1 ? ` (${curs.length}장)` : ''}</button>
+    ${invs.length ? reissueBox(x, n) : `<button class="btn bp" id="inv-issue-${escAttr(x.id)}" onclick="issueExhInvoice('${escAttr(x.id)}')"
+      title="인보이스 줄을 만들고 양식을 채워 저장합니다">인보이스 발행${curs.length > 1 ? ` (${curs.length}장)` : ''}</button>`}
     ${(() => {
       /* 어느 양식으로 나가나 — 할인가가 있으면 특별할인, 없으면 기본. 양식 원본은 행사별 «양식 폴더»
          (EVK: OneDrive …/전시/인보이스). 안 골랐으면 예전 보관 양식(Data/인보이스_양식.xlsx). */
@@ -559,6 +588,7 @@ function dApply(x){
   const appIssue = x.app_received_at && x.app_complete === 'no';
   const items = itemsFor(x.id).filter(i => (i.category || '') === 'equip');
   return `
+  ${applyBoard(x)}
   ${scopeBlock(x)}
   ${(() => {
     /* 부스에 딸려 오는 품목이 아직 안 들어간 기업 — 부스 타입이 바뀔 때만 깔다
@@ -601,7 +631,8 @@ function dApply(x){
 
   ${sct('추가 비품 신청',
     textRow(x, 'extra_equipment', '신청 내역 (받은 그대로)', '예: 추가 테이블 2, 전기 3kW', true) +
-    `<button class="btn bs" onclick="addItemFromEquip('${escAttr(x.id)}')" style="margin-top:2px">이 내역을 비품 금액 항목으로 추가</button>`)}
+    `<button class="btn bs" onclick="addItemFromEquip('${escAttr(x.id)}')" style="margin-top:2px"
+      title="메모의 품목을 하나씩 위 접수의 품목 칸에 채워 줍니다 — 확인하고 «추가»를 누르면 들어가요">이 내역을 접수 품목 칸으로 옮기기</button>`)}
 
   ${invoiceIssueSection(x)}
 
@@ -613,12 +644,12 @@ function dApply(x){
           <span class="bl-qty">${escapeHtml(i.qty || '')}${
             i.unit_price ? `<span class="bl-up">${i.qty ? ' × ' : ''}${money(i.unit_price)}</span>` : ''}</span>
           <span class="bl-amt">${fmtMoney(i.amount, i.currency || 'KRW')}</span>
-          <span></span><span></span>
+          <span style="grid-column:span 2;text-align:right">${isVoided(i) ? '' : window.equipOrderBtn([i])}</span>
         </div>`).join('')}
       </div>
-      <div style="font-size:var(--fs-10_5);color:var(--i5);margin-top:7px">금액을 고치거나 항목을 더하려면 <b>정산</b> 탭에서 하세요</div>`
+      <div style="font-size:var(--fs-10_5);color:var(--i5);margin-top:7px">항목을 더하려면 위 접수에서, 금액을 고치려면 <b>정산</b> 탭에서 하세요</div>`
     : '<div style="font-size:var(--fs-11_5);color:var(--i5);padding:8px 2px">아직 등록된 비품이 없어요</div>',
-    (items.length ? `<span class="pill p-gray">${items.length}종</span>` : '')
+    (items.length ? `<span class="pill p-gray">${items.length}종</span> ${window.equipOrderBtn(items)}` : '')
     /* 이 기업 한 장만 — 현장에서 다시 뽑거나 신청이 바뀐 곳만 갈아 끼울 때.
        출력은 exh-export.js가 한다(window 경유 — 인보이스 발행과 같은 이유) */
     + `<button class="btn bs bl-mini" style="margin-left:auto" onclick="printBoothEquipSheets('${escAttr(x.id)}')"
@@ -826,13 +857,20 @@ function dProgress(x){
       <span style="font-size:var(--fs-11_5);color:var(--i4);flex:1">${x.status === CANCELLED
         ? '참가 취소된 기업이에요. 기록은 그대로 남아있어요.'
         : '참가가 취소되면 목록에서 빼되 기록은 남겨둬요.'}</span>
-      <button class="btn bs" onclick="toggleExhCancel('${escAttr(x.id)}')">${x.status === CANCELLED ? '취소 해제' : '참가 취소 처리'}</button>
+      <button class="btn bs"${isRemoved(x) ? ' disabled' : ''} onclick="toggleExhCancel('${escAttr(x.id)}')">${x.status === CANCELLED ? '취소 해제' : '참가 취소 처리'}</button>
+    </div>
+    <div style="margin-top:10px;display:flex;align-items:center;gap:9px">
+      <span style="font-size:var(--fs-11_5);color:var(--i4);flex:1">${isRemoved(x)
+        ? '리스트에서 뺀 기업이에요. 되돌리면 집계·정산에 다시 들어가요.'
+        : '잘못 넣었거나 참가기업이 아니면 리스트에서 빼요 — 집계·정산·신청순에서 빠지고 되돌릴 수 있어요.'}</span>
+      <button class="btn bs" onclick="toggleExhRemoved('${escAttr(x.id)}')">${isRemoved(x) ? '리스트로 되돌리기' : '리스트에서 빼기'}</button>
     </div>`)}
   `;
 }
 
 
 /* 화면의 onclick이 부르는 것 */
+window.pickReissue = pickReissue;
 window.dApply = dApply;   // 탭(exh-drawer.js)이 window로 부른다
 window.dProgress = dProgress;   // 탭(exh-drawer.js)이 window로 부른다
 window.dBook = dBook;   // 탭(exh-drawer.js)이 window로 부른다

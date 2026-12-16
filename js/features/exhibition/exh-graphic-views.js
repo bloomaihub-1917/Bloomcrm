@@ -5,8 +5,9 @@
     window에 거는 것은 맨 아래, 이 파일을 읽는 것은 app.js.)
 ═══════════════════════════════════════════════════════════════ */
 
+import { boothNoText } from '../../domain/exh-done.js';
 import { exhMailSteps } from '../../modules/exh-mail.js';
-import { DUE_SOON_DAYS, SELF_BUILD_TYPE, applyCell, baseKind, boothDesignState, boothSortKey, coCell, dueInfo, emptyView, exhFollowOf, exhNames, graphicState, renderExh, setExhField, setGraphicFil, setGraphicView, toggleEquipRow, viewShell, visibleList } from '../../modules/exh-tab.js';
+import { DUE_SOON_DAYS, isSelfBuild, applyCell, baseKind, boothDesignState, boothSortKey, coCell, dueInfo, emptyView, exhFollowOf, exhNames, graphicState, renderExh, setExhField, setGraphicFil, setGraphicView, toggleEquipRow, viewShell, visibleList } from '../../modules/exh-tab.js';
 import { catalogItem, exhEvent, getExhibitorById, liveItemsFor } from '../../state.js';
 import { escAttr, escapeHtml, isMobile, td } from '../../utils.js';
 import { openNewCatalogItem, openNewGraphicOrder, renderBaseView } from './exh-book.js';
@@ -24,7 +25,7 @@ function renderGraphicView(list){
   /* 독립부스는 우리에게 그래픽을 «주문»하지 않는다 — 자기들이 만들어 와서
      우리는 받아 보기만 한다. 그래서 주문 목록(rows)이 아니라 부스 타입으로 잡는다.
      주문이 하나도 없어도 이 보기는 열려야 한다. */
-  const selfRows = list.filter(x => (x.booth_type || '') === SELF_BUILD_TYPE);
+  const selfRows = list.filter(isSelfBuild);
   const baseAny = list.some(x => baseKind(x));
   if(!rows.length && !selfRows.length && !baseAny) return emptyView('그래픽을 주문한 기업이 없어요');
 
@@ -59,7 +60,7 @@ function renderGraphicView(list){
    그리고 우리가 봤는지(확인). 셋이 한 줄에 있어야 "받았는데 아직 안 봤다"가
    보인다 — 받은 것만 세면 그게 완료로 착각된다. */
 function renderSelfBoothView(rows){
-  if(!rows.length) return emptyView('독립부스(Self-Construction)로 신청한 기업이 없어요');
+  if(!rows.length) return emptyView('독립부스로 신청한 기업이 없어요');
 
   const bk = (x) => { const k = boothSortKey(x); return k === Infinity ? 1e9 : k; };
   const list = [...rows].sort((a, b) => bk(a) - bk(b));
@@ -139,7 +140,7 @@ function renderSelfBoothView(rows){
   if(isMobile()) return viewShell(pills, board + list.map(x => `
     <div style="background:var(--W);border:1px solid var(--i7);border-radius:var(--rd-10);padding:11px 12px;margin-bottom:7px">
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px">
-        <span class="pill p-gray">${x.booth_no ? '부스 ' + escapeHtml(x.booth_no) : '미배정'}</span>
+        <span class="pill p-gray">${x.booth_no ? '부스 ' + escapeHtml(x.booth_no) : boothNoText(x)}</span>
         <span onclick="openExhDr('${escAttr(x.id)}','progress')"
           style="font-size:var(--fs-13);font-weight:700;flex:1;min-width:0;cursor:pointer">${escapeHtml(exhNames(x).ko)}</span>
         ${stateCell(x)}
@@ -263,7 +264,7 @@ function mergeSamePlanRows(rows){
 
 function renderGraphicItemView(list){
   const all = mergeSamePlanRows(graphicPlanRows(list));
-  if(!all.length) return emptyView('정산 탭에서 그래픽 분류로 항목을 넣으면 여기에 받을 파일로 잡혀요');
+  if(!all.length) return emptyView('위 «+ 그래픽 주문 추가»로 넣으면 여기에 받을 파일로 잡혀요');
 
   const got  = all.filter(r => r.i.received_at);
   const todo = all.filter(r => !r.i.received_at);
@@ -410,7 +411,7 @@ function graphicKindGroups(list){
 
 function renderGraphicKindView(list){
   const groups = graphicKindGroups(list);
-  if(!groups.length) return emptyView('정산 탭에서 그래픽 분류로 항목을 넣으면 여기에 품목으로 잡혀요');
+  if(!groups.length) return emptyView('위 «+ 그래픽 주문 추가»로 넣으면 여기에 품목으로 잡혀요');
 
   const totQty  = groups.reduce((a, g) => a + g.qty, 0);
   const totN    = groups.reduce((a, g) => a + g.cos.length, 0);
@@ -466,7 +467,7 @@ function renderGraphicKindView(list){
     <div style="padding:6px 0;border-bottom:1px solid var(--i8)">
       <div style="display:flex;align-items:center;gap:8px">
         ${gotBtn(c, 22)}
-        <span class="pill p-gray" style="flex-shrink:0">${c.x.booth_no ? '부스 ' + escapeHtml(c.x.booth_no) : '미배정'}</span>
+        <span class="pill p-gray" style="flex-shrink:0">${c.x.booth_no ? '부스 ' + escapeHtml(c.x.booth_no) : boothNoText(c.x)}</span>
         <span onclick="event.stopPropagation();openExhDr('${escAttr(c.x.id)}','graphic')"
           style="flex:1;min-width:0;font-size:var(--fs-12_5);font-weight:600;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(exhNames(c.x).ko)}</span>
         <span style="color:var(--i4);font-size:var(--fs-11_5);flex-shrink:0">${c.qty}장</span>
@@ -478,7 +479,7 @@ function renderGraphicKindView(list){
     </div>` : `
     <div style="display:flex;align-items:center;gap:8px;padding:5px 0;font-size:var(--fs-11_5)">
       ${gotBtn(c, 18)}
-      <span class="pill p-gray" style="min-width:52px;text-align:center">${c.x.booth_no ? '부스 ' + escapeHtml(c.x.booth_no) : '미배정'}</span>
+      <span class="pill p-gray" style="min-width:52px;text-align:center">${c.x.booth_no ? '부스 ' + escapeHtml(c.x.booth_no) : boothNoText(c.x)}</span>
       <span onclick="event.stopPropagation();openExhDr('${escAttr(c.x.id)}','graphic')"
         style="flex:1;min-width:0;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(exhNames(c.x).ko)}</span>
       <span style="color:var(--i4)">${c.qty}장</span>

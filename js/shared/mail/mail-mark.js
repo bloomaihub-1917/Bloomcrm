@@ -11,7 +11,8 @@
    규칙을 쓰도록 여기 한 곳에 둔다 — 화면마다 따로 두면 숫자가 갈린다.
    t는 'sp'(연사) 또는 'ex'(참가사).
 ══════════════════════════════════════════════════════════════ */
-import { SPEAKER_LOGS, EXH_LOGS, SPEAKERS, EXHIBITORS, currentUser } from '../../state.js';
+import { SPEAKER_LOGS, EXH_LOGS, SPEAKERS, exhibitorsForEvent, removedExhibitors, currentUser } from '../../state.js';
+import { REMOVED_LABEL } from '../../domain/exh-scope.js';
 import { saveSpeakerLog, saveSpeaker, reloadSpeakerData } from '../../api/conf-save.js';
 import { saveExhLog } from '../../api/exh-save.js';
 import { syncSentMail, syncInboxMail, mailAccountOf } from '../../api/mail-send.js';
@@ -207,6 +208,15 @@ const ageDays = (ts) => {
 export const isStale = (l) => isPending(l) && ageDays(l.ts) >= STALE_DAYS;
 const dashFil = { conf: 'pending', exh: 'pending' };
 
+/* 받은메일에 보일 참가사 이름 — 리스트에서 뺀 기업의 메일도 서버는 그 기업 기록에 남긴다.
+   그래서 «처리 안 한» 것은 여기 계속 보인다(off — 배지를 단다). 빼면 아무도 못 보는 메일이 생긴다 */
+export function exhMailRows(evKey){
+  const on = new Map(exhibitorsForEvent(evKey).map(x => [x.id, x.company_name || x.id]));
+  const off = new Map(removedExhibitors(evKey).map(x => [x.id, x.company_name || x.id]));
+  return EXH_LOGS.filter(l => on.has(l.exhibitor_id) ? isInbound(l) : off.has(l.exhibitor_id) && isPending(l))
+    .map(l => ({ l, t: 'ex', id: l.exhibitor_id, who: on.get(l.exhibitor_id) || off.get(l.exhibitor_id), off: off.has(l.exhibitor_id) }));
+}
+export const offPill = (r) => r.off ? `<span class="pill p-gray" style="flex:0 0 auto;font-size:var(--fs-10)">${REMOVED_LABEL}</span>` : '';
 function inboxRows(evKey, part){
   if(part === 'conf'){
     const sp = new Map(SPEAKERS.filter(x => x.event_id === evKey && x.status !== '취소')
@@ -214,9 +224,7 @@ function inboxRows(evKey, part){
     return SPEAKER_LOGS.filter(l => sp.has(l.speaker_id) && isInbound(l))
       .map(l => ({ l, t: 'sp', id: l.speaker_id, who: sp.get(l.speaker_id) }));
   }
-  const ex = new Map(EXHIBITORS.filter(x => x.event_id === evKey).map(x => [x.id, x.company_name || x.id]));
-  return EXH_LOGS.filter(l => ex.has(l.exhibitor_id) && isInbound(l))
-    .map(l => ({ l, t: 'ex', id: l.exhibitor_id, who: ex.get(l.exhibitor_id) }));
+  return exhMailRows(evKey);
 }
 
 export function mailCardHtml(evKey, part){
@@ -230,7 +238,7 @@ export function mailCardHtml(evKey, part){
       style="${n[k] && color ? `color:${color};font-weight:700` : ''}">${label} ${n[k]}</button>`;
   const row = (r) => `<div onclick="${open(r)}" style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:var(--rd-6);cursor:pointer;background:var(--i9);margin-bottom:4px">
       <span style="font-size:var(--fs-10_5);color:var(--i4);flex:0 0 auto">${escapeHtml(String(r.l.ts || '').slice(5, 16))}</span>
-      <span style="flex:0 0 110px;font-weight:${isUnread(r.l) ? 800 : 600};font-size:var(--fs-11_5);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${isUnread(r.l) ? '● ' : ''}${escapeHtml(r.who)}</span>
+      <span style="flex:${r.off ? '0 1 auto;max-width:110px' : '0 0 110px'};font-weight:${isUnread(r.l) ? 800 : 600};font-size:var(--fs-11_5);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${isUnread(r.l) ? '● ' : ''}${escapeHtml(r.who)}</span>${offPill(r)}
       <span style="font-size:var(--fs-11_5);color:var(--i3);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(r.l.subject || '(제목 없음)')}</span>
       ${ageDays(r.l.ts) > 0 ? `<span class="pill ${ageDays(r.l.ts) >= STALE_DAYS ? 'p-amber' : 'p-gray'}" style="flex:0 0 auto">${ageDays(r.l.ts)}일</span>` : ''}
     </div>`;
@@ -240,7 +248,7 @@ export function mailCardHtml(evKey, part){
   const lastIn = (spId) => SPEAKER_LOGS.filter(l => l.speaker_id === spId && isInbound(l))
     .sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || '')))[0];
   /* 새 문의 후보 — 참가사 받은 메일 중 아직 처리 안 한 것 */
-  const cands = part === 'exh' ? rows.filter(r => isPending(r.l) && r.l.kind !== 'inquiry').slice(0, 5) : [];
+  const cands = part === 'exh' ? rows.filter(r => !r.off && isPending(r.l) && r.l.kind !== 'inquiry').slice(0, 5) : [];
 
   setTimeout(() => fillMailCard(evKey, part), 0);
   return `<div class="uc">
