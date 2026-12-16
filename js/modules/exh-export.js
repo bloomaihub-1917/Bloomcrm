@@ -38,7 +38,7 @@ import {
   EQUIP_CATALOG, catalogItem, liveItemsFor, getExhibitorById,
   exhEvent, EVENT_LIST,
 } from '../state.js';
-import { exhNames, exhContact, isBoothGiven, boothViewRows, parseBooth, isSharedBooth, boothDesignState, isSelfBuild, hostOf, boothTypeText, STEPS, cellState, progressOf, visibleList, hiddenBookCount } from './exh-tab.js';
+import { exhNames, exhContact, isBoothGiven, boothViewRows, parseBooth, isSharedBooth, boothDesignState, isSelfBuild, hostOf, boothTypeText, STEPS, cellState, progressOf, visibleList, hiddenBookCount, confCut } from './exh-tab.js';
 import { activeExhibitors, eventUsesFloor } from '../features/exhibition/exh-calc.js';
 import { boothQtyInfo, isBillable, billedAmount, paidAmount, currencyOf, settleState, settleByCurrency } from '../features/exhibition/exh-calc.js';
 import { openInquiriesFor } from '../state.js';
@@ -758,6 +758,7 @@ function drawChecklistSheet(wb, exhs, meta){
     '※ 진행률은 «해당 없음»을 뺀 단계 중 완료된 비율입니다.',
     '※ 잔액은 청구액 − 입금액 수식입니다(«완납 처리»한 기업은 0). 통화가 다른 기업이 섞여 있으므로 세로로 더하지 마세요 — 통화 열을 보고 갈라 세야 합니다.',
     ...(meta.hiddenBook ? [`※ 협력사 ${meta.hiddenBook}곳 제외 — 화면에서 숨겨 둔 채 받았습니다. 넣으려면 기업리스트에서 «보기»를 켜고 다시 받으세요.`] : []),
+    ...(meta.conf ? [`※ «${meta.conf.label}» 기업만 담았습니다(${meta.conf.rest ? meta.conf.rest + ' 제외' : '제외한 곳 없음'}). 모두 넣으려면 «전체»를 누르고 다시 받으세요. 여기서 «해당 없음»은 배정할 부스가 없는 기업(부스 진행 안함·공동 부스에 함께 있는 곳·협력사)입니다.`] : []),
   ];
   notes.forEach((t, i) => {
     const cell = ws.getRow(lastRow + 2 + i).getCell(1);
@@ -790,7 +791,7 @@ export async function exportChecklist(){
     const wb = new ExcelJS.Workbook();
     wb.creator = 'Bloom CRM';
     wb.created = new Date();
-    drawChecklistSheet(wb, rows, { eventLabel: evLabel, stamp: stamp.text, hiddenBook: hidN });
+    drawChecklistSheet(wb, rows, { eventLabel: evLabel, stamp: stamp.text, hiddenBook: hidN, conf: confCut() });
 
     const buf = await wb.xlsx.writeBuffer();
     const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });

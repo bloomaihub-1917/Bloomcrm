@@ -28,6 +28,7 @@ export const exhUi = {
   baseSelEvent: '',
   exhAddPickedOrg: '',
   listMode: '',   // 기업리스트 보기 — share(현황 공유) | steps(진행 단계) | contact(연락처). 비면 처음 그릴 때 기억해 둔 값
+  confPick: null,   // «진행 단계» 확정/미정/해당 없음/전체에서 고른 것 { ctx, v } — 브라우저에 기억하지 않는다(새로고침하면 «확정», 오너 12-16)
   shareFil: '',   // 현황 공유 칩 — owing | issue | gap | noapp | free
   shareTag: '',   // 현황 공유 배지 하나로 거르기(특이사항·빠진 데이터 키)
   shareCx: false,   // 현황 공유에 취소 기업도
@@ -39,6 +40,18 @@ export const exhUi = {
 /* 지금 화면에서 협력사 숨김을 정하는 칸 — 기업리스트(요약·파일 감시에서 검색해 명단이 대신 뜬 때도)와 나머지 보기가 따로다 */
 export const hideBookKey = (view, searching = false) =>
   view === 'list' || (searching && ['dash', 'watch'].includes(view)) ? 'hideBookList' : 'hideBook';
+
+/* ── «진행 단계» 확정/미정/해당 없음/전체(오너 12-16) ── yes 확정 | no 미정 | na 해당 없음(부스를 쓰지 않음·공동부스 손님) | all 전체(셋의 합).
+   기본은 «확정». 필터·«먼저 챙길 것»·검색으로 좁힌 동안의 기본은 «전체» — 미정 기업의 답 안 한 문의나 검색 결과가
+   말없이 빠지지 않고, 누른 숫자와 나온 줄 수가 같게. 고른 값은 고른 그 조건(ctx)에서만 산다 */
+export const CONF_TABS = [['yes', '확정'], ['no', '미정'], ['na', '해당 없음'], ['all', '전체']];
+export const confLabel = (k) => CONF_TABS.find(([v]) => v === k)[1];
+export const confValue = (pick, ctx, narrowed) => (pick && pick.ctx === ctx ? pick.v : narrowed ? 'all' : 'yes');
+/* kindOf(x)는 yes | no | na 중 하나 — 정본은 exh-tab.js confKind. 한 기업은 한 쪽에만 든다 */
+export const splitConf = (list, v, kindOf) => (v === 'all' ? list : list.filter((x) => kindOf(x) === v));
+export const countConf = (list, kindOf) => { const n = { yes: 0, no: 0, na: 0, all: list.length }; list.forEach((x) => { n[kindOf(x)]++; }); return n; };
+/* keep 말고 나머지 — «미정 2곳·해당 없음 3곳»(0곳인 쪽은 적지 않는다) */
+export const confRest = (n, keep) => ['yes', 'no', 'na'].filter((k) => k !== keep && n[k]).map((k) => `${confLabel(k)} ${n[k]}곳`).join('·');
 
 /* 명단에서 협력사를 빼나 — hide: 지금 숨김 값, list: 그 값이 기업리스트 것인가, filter: 상태 필터, searching: 검색 중.
    기업리스트는 숨긴 동안에도 답 안 한 문의·메일(replyFils)과 검색 결과에는 협력사를 보인다(오너 12-16) */

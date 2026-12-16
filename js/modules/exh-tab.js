@@ -37,7 +37,7 @@ import { postToSheet as _postToSheet } from '../api.js';
 import { saveExhCfgToSheet as _saveExhCfgToSheet } from '../api/settings-save.js';
 import { saveExhibitor as _saveExhibitor, saveExhItem as _saveExhItem, saveExhInvoice as _saveExhInvoice, saveExhPayment as _saveExhPayment, saveExhLog as _saveExhLog, deleteExhItem as _deleteExhItem, deleteExhInvoice as _deleteExhInvoice, deleteExhPayment as _deleteExhPayment, deleteExhLog as _deleteExhLog, batchCreateExhibitors as _batchCreateExhibitors } from '../api/exh-save.js';
 /* 화면 상태는 ../features/exhibition/exh-ui.js의 exhUi 한곳에 둔다 — 이 탭의 구획을 다른 파일로 떼어도 같은 값을 보게 */
-import { bookDropped, exhUi, hideBookKey } from '../features/exhibition/exh-ui.js';
+import { CONF_TABS, bookDropped, confLabel, confRest, confValue, countConf, exhUi, hideBookKey, splitConf } from '../features/exhibition/exh-ui.js';
 import { makePartLock } from '../core/part-lock.js';
 
 /* 진행 완료된 행사에서는 저장을 아예 보내지 않는다. 감싸는 자리를 하나로
@@ -874,7 +874,33 @@ export function hiddenBookCount(){
   return dropBookNow() ? visibleList({ withBook: true }).length - visibleList().length : 0;
 }
 
-export function visibleList({ withBook = false } = {}){
+/* ── «진행 단계» 보기의 확정/미정/해당 없음/전체(오너 12-16) ── 확정 = 부스 «배정 확정»(boothConfirmed, 번호가 없어도 확정).
+   해당 없음 = 배정할 제 부스가 없는 곳 — «부스 진행 안함»(isNoBooth), 공동부스에서 부스 수를 빼는 쪽(isSharedBooth), 협력사(isBookOnly).
+   부스 수를 0으로 세는 곳(boothQty)과 같은 셋이다. 배정 확정이 눌려 있어도 해당 없음이 먼저다.
+   협력사 숨김·필터·검색을 먼저 걸고 남은 기업을 가른다. 취소·뺀 기업은 확정도 미정도 아니라서 그 필터에서는 단추를 두지 않는다.
+   현황 공유·연락처와 부스·금액 등 다른 보기에는 걸리지 않는다. 엑셀·여러 기업에 메일은 보이는 명단을 따른다 */
+export const confKind = (x) => (isNoBooth(x) || isSharedBooth(x) || isBookOnly(x) ? 'na' : boothConfirmed(x) ? 'yes' : 'no');
+const confOn = () => hideBookKey(exhUi.exhView, !!exhQuery()) === 'hideBookList' && (window.exhListMode?.() || 'steps') === 'steps'
+  && !['cancelled', 'refund', 'removed'].includes(exhUi.exhFilter);
+const confCtx = () => JSON.stringify([exhEvent, exhUi.exhFilter, exhUi.stepFil, exhUi.qtyDiffFil, !!exhQuery()]);
+const confNow = () => confValue(exhUi.confPick, confCtx(), exhUi.exhFilter !== 'all' || !!exhUi.stepFil || exhUi.qtyDiffFil || !!exhQuery());
+export function setExhConf(v){ exhUi.confPick = { ctx: confCtx(), v }; renderExh(); }
+window.setExhConf = setExhConf;
+/* 지금 명단이 확정/미정/해당 없음으로 갈려 있으면 그 쪽(k)과 빠진 곳(rest 글) — 엑셀 안내 줄과 메일 창이 쓴다 */
+export function confCut(){
+  if(!confOn() || confNow() === 'all') return null;
+  const k = confNow();
+  return { k, label: confLabel(k), rest: confRest(countConf(visibleList({ anyConf: true }), confKind), k) };
+}
+function confBarHtml(base){
+  const now = confNow(), n = countConf(base, confKind);
+  const tip = { yes: '부스 «배정 확정»을 누른 기업 — 부스 번호가 없어도 확정이에요', no: '아직 «배정 확정»을 누르지 않은 기업',
+    na: `배정할 부스가 없는 기업 — «${NO_BOOTH_LABEL}», 공동 부스에 함께 있는 곳, ${BOOK_ONLY_LABEL}`, all: '확정·미정·해당 없음 모두 — 참가 취소·리스트에서 뺀 기업은 없어요' };
+  return `<div class="sec sec-bar xs-chips" id="exh-conf" role="group" aria-label="확정 여부">${CONF_TABS.map(([k, l]) =>
+    `<button class="xs-chip${now === k ? ' on' : ''}" aria-pressed="${now === k}" title="${tip[k]}" onclick="setExhConf('${k}')">${l} <span class="xs-chip-n">${n[k]}</span></button>`).join('')}</div>`;
+}
+
+export function visibleList({ withBook = false, anyConf = false } = {}){
   const q = exhQuery();
   let list = exhPool();
   if(exhUi.exhFilter === 'incomplete') list = list.filter(x => progressOf(x) < 100);
@@ -900,6 +926,7 @@ export function visibleList({ withBook = false } = {}){
   }
   list = withoutBookOnly(list, !withBook && dropBookNow());
   if(q) list = list.filter(x => matchExhName(x, q));
+  if(!anyConf && confOn()) list = splitConf(list, confNow(), confKind);
   return list.sort((a, b) => String(a.company_name || '').localeCompare(String(b.company_name || ''), 'ko'));
 }
 
@@ -1034,7 +1061,9 @@ function exhListCountHtml(all, shown){
   const dueTxt = Object.keys(due).sort().filter(c => due[c] > 0).map(c => fmtMoney(due[c], c)).join(' · ');
   /* all은 협력사를 숨긴 동안 이미 뺀 목록이다. 그래도 명단에 협력사가 나온 때(답 안 한 문의·검색)는 «그중 몇 곳»을 적는다 */
   const bookN = hideBookNow() ? shown.filter(isBookOnly).length : 0;
-  const filtered = !!bookN || shown.length !== all.length || ['cancelled', 'refund', 'removed'].includes(exhUi.exhFilter);
+  /* 확정/미정/해당 없음으로 가른 것만으로는 이 줄(전체·부스·국가·미수금)을 바꾸지 않는다 — 몇 곳인지는 바로 아래 단추가 말한다 */
+  const base = confOn() ? visibleList({ anyConf: true }) : shown;
+  const filtered = !!bookN || base.length !== all.length || ['cancelled', 'refund', 'removed'].includes(exhUi.exhFilter);
   return `<span class="exh-ff-ct">${filtered
       ? `<b>${shown.length}곳</b> 보는 중${bookN ? ` (${BOOK_ONLY_LABEL} ${bookN}곳 포함)` : ''} <span class="exh-ff-sub">/ 전체 ${all.length}곳</span>`
       : `전체 <b>${all.length}곳</b> <span class="exh-ff-sub">· ${booths}부스${countries ? ` · ${countries}개국` : ''}${
@@ -1409,8 +1438,13 @@ function renderChecklist(list, all){
   const bar = window.exhListModeBar?.() || '';
   if(mode === 'share' && window.renderShareView) return bar + window.renderShareView(list, all);
   if(mode === 'contact' && window.renderContactView) return bar + window.renderContactView(list);
-  if(isMobile()) return bar + window.renderChecklistCards(list, all);
-  return bar + window.renderChecklistTable(list, all);
+  const base = confOn() ? visibleList({ anyConf: true }) : list;
+  const top = bar + (confOn() ? confBarHtml(base) : '');
+  /* 가르기 전에는 있는데 고른 쪽만 비었으면 까닭을 적는다 — «기업이 사라졌다»로 읽히지 않게 */
+  if(!list.length && base.length) return top + emptyView(`${{ yes: '확정한 기업이 없어요', no: '미정인 기업이 없어요', na: '부스가 해당 없는 기업이 없어요' }[confNow()]} — ${
+    confRest(countConf(base, confKind), confNow())}은 위 단추로 볼 수 있어요`);
+  if(isMobile()) return top + window.renderChecklistCards(list, all);
+  return top + window.renderChecklistTable(list, all);
 }
 
 /* ══════════════════════════════════════════

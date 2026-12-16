@@ -7,6 +7,8 @@
 
    - 받는 곳: 지금 전시 목록에서 걸러 보고 있는 기업(visibleList) 중 체크한 곳. 협력사는 어느 보기에서 열어도
      기본으로 빼고, «보기»를 켠 때만 넣는다(기업리스트의 «보기» 또는 이 창의 «보기», 오너 12-16 — mailList)
+     «진행 단계»에서 확정/미정/해당 없음만 보던 중에 열면 그쪽만 받고, 다른 보기에서 열면 모두 받는다 — 창 머리 한 줄(confBarHtml)이
+     몇 곳을 뺐는지·넣었는지 말하고, 그 자리에서 바꾼다
      보낼 차례인 곳이 미리 골라진다(exhMailState). 부스 변경 안내는 알린 부스와 지금
      부스가 다른 곳만 잡힌다(exh-mail.js boothChange)
    - 다시 보내기(개정판): «↻ 이미 받은 곳에 다시 보내기»로 발송 묶음(EXH_CFG.exhMailRounds)을
@@ -27,8 +29,10 @@ import { pendingMarkMsg } from '../shared/mail/pending-mark.js';
 import { escapeHtml, escAttr, nowStamp } from '../utils.js';
 import { normalizeCompanyKey } from '../domain/org-names.js';
 import { BOOK_ONLY_LABEL, isBookOnly, withoutBookOnly } from '../domain/exh-scope.js';
+import { confLabel, confRest, countConf, splitConf } from '../features/exhibition/exh-ui.js';
+import { isOff } from '../features/exhibition/exh-calc.js';
 /* exhFollowOf(리마인더 차례)는 진행 단계(STEPS·cellState)로 정해져 전시 탭에 둔다 — 전시 탭이 이 파일을 import하지 않게 */
-import { visibleList, mailWithBook, exhNames, exhContacts, exhMailCtx, exhLocked, exhLockNotice, STEPS, recordState, exhFollowOf } from './exh-tab.js';
+import { visibleList, confCut, confKind, mailWithBook, exhNames, exhContacts, exhMailCtx, exhLocked, exhLockNotice, STEPS, recordState, exhFollowOf } from './exh-tab.js';
 import { exhMailSteps, exhIsEnglish, fillExhTemplate, exhMailFileStep, boothChange, exhStepVariants } from './exh-mail.js';
 import { exhLibItems, libItem } from '../shared/mail/mail-templates.js';
 import { followState } from '../shared/mail/follow-up.js';
@@ -40,7 +44,7 @@ import { cleanHtml, htmlToText, looksHtml } from '../shared/mail/html-body.js';
 import { aiDraftHtml, registerAiDraft } from '../shared/mail/ai-mail-draft.js';
 import './exh-mail-editor.js';
 
-let bm = null;   // { withBook(협력사도 넣나), evKey, ids:Set, step, variant, lang, who, tpl, sending, pi, failed:Set, photos }
+let bm = null;   // { withBook(협력사도 넣나), conf(yes 확정만 | no 미정만 | na 해당 없음만 | all), cut(conf를 좁힐 때 남기는 쪽), fromConf(진행 단계에서 좁혀 둔 채 열었나), evKey, ids:Set, step, variant, lang, who, tpl, sending, pi, failed:Set, photos }
 const isLib = (key) => String(key || '').startsWith('lib:');
 
 /* ── 기업별 사진 폴더 ──
@@ -253,38 +257,63 @@ function pickTurn(){
 }
 const enOf = (x) => bm.lang === 'en' ? true : bm.lang === 'ko' ? false : exhIsEnglish(x);
 /* 목록 필터 — 국문으로 갈 곳 / 영문으로 갈 곳만 보기. «전체»·«보낼 차례만»·«사진 있는 곳만»도 보이는 곳 안에서 고른다 */
-const mailPool = () => visibleList({ withBook: true });   // 협력사까지 — 검색·필터는 화면 그대로
+const confPool = () => visibleList({ withBook: true, anyConf: true });   // 협력사·미정까지 — 검색·필터는 화면 그대로
+const mailPool = () => splitConf(confPool(), bm.conf, confKind);
 const mailList = () => withoutBookOnly(mailPool(), !bm.withBook);
 const shownList = () => mailList().filter(x => !bm.langF || (enOf(x) ? 'en' : 'ko') === bm.langF);
-/* 협력사 넣기·빼기 — 넣으면 보낼 차례인 협력사만 더 고르고, 빼면 고른 것에서도 지운다(다른 기업 체크는 그대로) */
-export function bmBook(){
+/* 넣기·빼기(협력사, 확정/미정) — 새로 들어온 곳은 보낼 차례만 더 고르고, 빠진 곳은 고른 것에서도 지운다(다른 기업 체크는 그대로) */
+function changeList(change){
   if(!bm || bm.sending) return;
-  bm.withBook = !bm.withBook;
+  const was = new Set(mailList().map(x => x.id));
+  change();
   const st = curStep(), free = !st || st.key === 'note' || st.lib;
-  mailPool().filter(isBookOnly).forEach(x => {
-    if(!bm.withBook) bm.ids.delete(x.id);
-    else if(mailsOf(x, bm.who).length && (free || isTurn(exhMailState(x, st)))) bm.ids.add(x.id);
-  });
+  const now = mailList(), ids = new Set(now.map(x => x.id));
+  was.forEach(id => { if(!ids.has(id)) bm.ids.delete(id); });
+  now.forEach(x => { if(!was.has(x.id) && mailsOf(x, bm.who).length && (free || isTurn(exhMailState(x, st)))) bm.ids.add(x.id); });
   render();
 }
+export function bmBook(){ changeList(() => { bm.withBook = !bm.withBook; }); }
+export function bmConf(){ changeList(() => { bm.conf = bm.conf === 'all' ? bm.cut : 'all'; }); }
 function bookBarHtml(){
   const n = mailPool().filter(isBookOnly).length;
   return n ? `<button class="btn bs" id="bm-book" aria-pressed="${!!bm.withBook}" onclick="bmBook()" ${bm.sending ? 'disabled' : ''}
     title="프로그램북에만 실리는 ${BOOK_ONLY_LABEL}예요 — 기본으로 빼고 보냅니다">${bm.withBook
       ? `${BOOK_ONLY_LABEL} ${n}곳 포함 · <b>빼기</b>` : `${BOOK_ONLY_LABEL} ${n}곳 뺌 · <b>보기</b>`}</button>` : '';
 }
+/* 창 머리 한 줄 — 같은 창인데 «진행 단계»에서 열면 확정만, 다른 보기에서 열면 미정·해당 없음까지 받는다. 어느 쪽인지 글로 적는다(휴대폰에는 title이 안 보인다).
+   취소 기업을 보던 중이면 확정/미정이 없으니 두지 않는다. n: countConf 결과 */
+export function confNotice({ conf, cut, fromConf, n }){
+  const rest = confRest(n, cut);
+  if(!rest) return null;   // 뺄 곳이 없으면 어디서 열어도 받는 곳이 같다
+  const keep = confLabel(cut), drop = ['yes', 'no', 'na'].filter(k => k !== cut && n[k]).map(confLabel).join('·');
+  return conf === 'all'
+    ? { text: `${keep} ${n[cut]}곳·${rest} 모두`, act: `${keep}만`,
+        why: fromConf ? `${drop}도 넣었어요` : '지금 목록은 확정 여부로 좁혀 있지 않아요 — «진행 단계»에서 «확정»만 보던 중에 열면 확정만 받아요' }
+    : { text: `${keep} ${n[cut]}곳만(${rest} 제외)`, act: '보기',
+        why: fromConf ? `«진행 단계»에서 «${keep}»을 보던 중이라서예요 — 다른 보기에서 열면 ${drop}도 받아요` : `${drop}을 뺐어요` };
+}
+function confBarHtml(){
+  const base = withoutBookOnly(confPool(), !bm.withBook);
+  if(base.some(isOff)) return '';
+  const n = confNotice({ ...bm, n: countConf(base, confKind) });
+  return n ? `<div style="display:flex;gap:6px 8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:var(--fs-11)">
+      <button class="btn bs" id="bm-conf" aria-pressed="${bm.conf === 'all'}" onclick="bmConf()" ${bm.sending ? 'disabled' : ''}>${n.text} · <b>${n.act}</b></button>
+      <span style="color:var(--i4)">${n.why}</span></div>` : '';
+}
 export function bmLangF(v){ if(!bm || bm.sending) return; bm.langF = v; render(); }
 
 /* stepKey를 주면 그 단계가 골라진 채로 연다(전시 메일 단계 편집 창의 «📨 여러 기업에») */
 export async function openExhBulkMail(stepKey){
   if(bm?.sending){ alert('여러 기업에 메일을 보내는 중이에요 — 다 보낸 뒤에 다시 열어 주세요.'); return; }
-  const list = mailPool();   // 협력사만 남은 목록이어도 창은 열고, 창 안 «협력사 N곳 뺌 · 보기»로 알린다
+  const list = confPool();   // 협력사만·미정만 남은 목록이어도 창은 열고, 창 안 «협력사 N곳 뺌 · 보기»·«확정 0곳만(미정 N곳 제외)»로 알린다
   if(!list.length){ alert('지금 전시 목록에 기업이 없어요 — 전시 탭에서 행사를 열고 보내 주세요.'); return; }
   const evKey = list[0].event_id;
   const steps = exhMailSteps(evKey);
   if(!steps.length){ alert('이 행사에 켜진 메일 단계가 없어요.'); return; }
   const st = steps.find(s => s.key === stepKey) || steps[0];
-  bm = { withBook: mailWithBook(), evKey, ids: new Set(), step: st.key, variant: '', lang: 'auto', who: 'primary', tpl: pickTpl(evKey, st.key),
+  const cut = confCut();
+  const conf = cut ? cut.k : 'all';
+  bm = { withBook: mailWithBook(), conf, cut: cut ? conf : 'yes', fromConf: !!cut, evKey, ids: new Set(), step: st.key, variant: '', lang: 'auto', who: 'primary', tpl: pickTpl(evKey, st.key),
     sending: false, pi: 0, failed: new Set() };
   pickTurn();
   await loadMailFiles(evKey);
@@ -462,7 +491,7 @@ const round = makeResendRound({
   resent: (x, key, since, before) => sentOf(x, key, since, before),
   before: (ids, key, since) => sameMinuteLogs(ids, key, since),
   /* 이미 받았거나 끝낸 곳 — 아직 안 받은 곳은 평소대로 «보낼 차례»라 묶음에 넣지 않는다 */
-  targets: (st) => withoutBookOnly(eventExhibitors(), !bm.withBook).filter(x => ['sent', 'late', 'done'].includes(baseState(x, st))).map(x => x.id),
+  targets: (st) => splitConf(withoutBookOnly(eventExhibitors(), !bm.withBook), bm.conf, confKind).filter(x => ['sent', 'late', 'done'].includes(baseState(x, st))).map(x => x.id),
   pushRounds: (fn) => pushRounds(fn),
   track: '참가사 다시 보내기',
   count: (n) => `${n}곳`,
@@ -515,6 +544,7 @@ function render(){
       <span style="font-size:var(--fs-11);color:var(--i4)">기업마다 한 통씩 따로 보내고 그 기업 기록에 남깁니다</span>
       <button class="drcls" style="margin-left:auto" onclick="closeExhBulkMail()">✕</button>
     </div>
+    ${confBarHtml()}
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px">
       <div><div class="mlbl">무슨 메일인가</div><select class="fi" onchange="bmSet('step',this.value)" ${bm.sending ? 'disabled' : ''}>${steps.map(s => { const n = s.key === 'note' ? 0 : list.filter(x => isTurn(exhMailState(x, s))).length;
           return opt(s.key, bm.step, escapeHtml(s.label) + (s.round ? ' ↻' : '') + (n ? ` — 보낼 차례 ${n}곳` : '')); }).join('')}
@@ -558,7 +588,7 @@ function render(){
               bm.photos ? (np ? `<span style="font-size:var(--fs-10);color:var(--i3)">📷 ${np}</span>` : '<span style="font-size:var(--fs-10);color:var(--am)">사진 없음</span>') : ''}${
               bm.failed.has(x.id) ? '<span class="pill p-red" style="font-size:var(--fs-9_5);background:var(--rb);color:var(--re)">실패</span>' : ''}</div>
             <div style="grid-column:2 / 4;font-size:var(--fs-10_5);color:var(--i4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${ms.length ? escapeHtml(ms.join(', ')) : '메일 있는 담당자 없음'}</div>
-          </label>`; }).join('') || `<div style="padding:14px;font-size:var(--fs-11);color:var(--i4)">${!list.length && mailPool().length ? `${BOOK_ONLY_LABEL}만 남아 모두 뺐어요 — 위 «보기»를 누르면 나와요.` : '이 필터에 맞는 기업이 없어요.'}</div>`}
+          </label>`; }).join('') || `<div style="padding:14px;font-size:var(--fs-11);color:var(--i4)">${!list.length && !mailPool().length && confPool().length ? `«${confLabel(bm.conf)}» 기업이 없어요 — 맨 위 «보기»를 누르면 나머지도 나와요.` : !list.length && mailPool().length ? `${BOOK_ONLY_LABEL}만 남아 모두 뺐어요 — 위 «보기»를 누르면 나와요.` : '이 필터에 맞는 기업이 없어요.'}</div>`}
         </div>
       </div>
       <div>
@@ -787,5 +817,5 @@ window.refreshExhBulkMail = () => {
   pickTurn();
   render();
 };
-Object.assign(window, { openExhBulkMail, bmBook, closeExhBulkMail: close, bmSet, bmPick, bmAll, bmTpl, bmPrev,
+Object.assign(window, { openExhBulkMail, bmBook, bmConf, closeExhBulkMail: close, bmSet, bmPick, bmAll, bmTpl, bmPrev,
   sendExhBulkMail, sendExhTestMail, startExhRound, closeExhRound, bmPhotoPick, bmPhotoAssign, bmPhotoClear, bmBannerPick, bmBannerClear, bmCcSave, bmLangF, bmToContact });
