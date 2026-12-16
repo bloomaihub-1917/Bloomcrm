@@ -321,6 +321,14 @@ export function buildTestFixtures(){
     { id: 'R-T2', event_id: EV, name: '참가사 최종 안내문', channel: 'DM', purpose: '최종안내문', goal: '',
       date_from: day(-3), date_to: day(10), noanswer_limit: '1', retry_hours: null, status: 'open', note: '',
       created_at: at(-3), created_by: 'test@13100m.net' },
+    /* 현황 제외 차수(메모 «[현황 제외]») — 현황표·현황 엑셀·컨택 보고에서 빠지는지 보는 자리(domain/round-status.js, 오너 12-16) */
+    { id: 'R-T3', event_id: EV, name: '자문위원 회의 참석 여부 체크', channel: 'TM', purpose: '자문위원회 위촉식 참가 가능 여부', goal: '참석 확정',
+      date_from: day(-14), date_to: day(-8), noanswer_limit: '3', retry_hours: null, status: 'closed', note: '위촉식 참석 확인용 [현황 제외]',
+      created_at: at(-14), created_by: 'test@13100m.net' },
+    /* 표식 없는 종료 차수 — 종료여도 현황·보고에 그대로 남는지 보는 자리 */
+    { id: 'R-T4', event_id: EV, name: '사전 등록 안내(종료)', channel: 'DM', purpose: '사전 등록 링크 안내', goal: '',
+      date_from: day(-20), date_to: day(-15), noanswer_limit: '1', retry_hours: null, status: 'closed', note: '',
+      created_at: at(-20), created_by: 'test@13100m.net' },
   ];
   const members = [];
   const attempts = [];
@@ -351,6 +359,13 @@ export function buildTestFixtures(){
     if(i < 4) addAttempt(dm, mid, i, i === 0 ? 'reply' : 'sent', -1);
     if(i === 7) addAttempt(dm, mid, i, 'sent', -3, '참가 안내문 1차');   // TM·DM 두 차수, 담당이 서로 다른 곳(오로라CRO)
   }
+  /* 현황 제외 차수: 3곳 — 관심 상 2(현황에 섞이면 «관심 상»이 늘어 보인다), 부정 1, 3곳 모두 DM 차수에도 있다 */
+  const adv = rounds[2];
+  addAttempt(adv, addMember(adv, 4, '', '참석 확정'), 4, 'positive', -10, '위촉식 참석 가능');
+  addAttempt(adv, addMember(adv, 5, '', '불참'), 5, 'negative', -9, '일정상 어려움');
+  addAttempt(adv, addMember(adv, 0, '', '참석 확정'), 0, 'positive', -9, '참석');
+  /* 표식 없는 종료 차수: 1곳 보냄 — 현황에 남는다 */
+  addAttempt(rounds[3], addMember(rounds[3], 1), 1, 'sent', -18, '사전 등록 링크');
 
   return {
     contacts, participations, events, orgs,

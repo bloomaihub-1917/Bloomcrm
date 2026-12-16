@@ -25,6 +25,7 @@ import { trackAction } from '../core/audit-log.js';
 import { STATUS_BASE_COLS, statusBaseValues } from '../domain/status-xlsx-cols.js';   // 현황표 시트 기본 칸(카테고리·직함)
 import { dayOf, weekOf, weekdayOf, periodCounts, sumCounts, NO_DATE, inPeriod, periodLabel, periodChoices } from '../domain/tm-period.js';   // 주차별·일자별 요약(월요일 시작, 건수는 callerCounts)
 import { emptyFilter, ownerChoices, withOwner, withPick, syncFilter } from '../domain/grid-filter.js';   // 담당자 고르기·숫자 거르기 상태 하나
+import { statusRounds } from '../domain/round-status.js';   // 현황에 드는 차수 정본 — 메모 «[현황 제외]» 차수는 뺀다(오너 12-16)
 import { hasTmRecord } from '../domain/contact-stats.js';   // TM 기록 판정 정본 — «오늘 TM 결과 내려받기»·비교 요약과 같은 것
 
 /* 반응을 보고서 칸으로 묶는다 — TM 관심 상·중·하에 맞춰 관심 상 / 관심 중·하 / 부정 / 미연결 (DM 회신은 관심 상) */
@@ -36,7 +37,7 @@ const BUCKETS = ['관심 상', '관심 중·하', '부정', '미연결', '보냄
 
 /* ── 이 행사의 차수와 기업별 줄 ── */
 export function gridData(evKey){
-  const rounds = CONTACT_ROUNDS.filter(r => r.event_id === evKey)
+  const rounds = statusRounds(CONTACT_ROUNDS, evKey)   // 현황 제외 차수는 뺀다 — 네 탭·엑셀이 이 줄에서 받는다
     .sort((a, b) => String(a.date_from || a.created_at || '').localeCompare(String(b.date_from || b.created_at || '')));
   const byOrg = new Map();
   rounds.forEach(r => membersOf(r.id).forEach(m => {
@@ -177,7 +178,7 @@ function staffData(data, day = ''){
   }));
   /* 건 사람 숫자 — 차수마다(파트 줄)와 행사 전체(담당 줄) */
   const ev = data.rounds[0]?.event_id;
-  const evRounds = ev ? CONTACT_ROUNDS.filter(r => r.event_id === ev) : data.rounds;
+  const evRounds = ev ? statusRounds(CONTACT_ROUNDS, ev) : data.rounds;
   const chOf = new Map(evRounds.map(r => [r.id, r.channel || '']));
   const evAtts = CONTACT_ATTEMPTS.filter(a => chOf.has(a.round_id)).map(a => ({ a, ch: chOf.get(a.round_id) }));
   const cnt = (atts, from, to) => callerCounts(atts, { from, to, caller: callerOf, bucketOf: (k) => BUCKET[k], buckets: SUM_B });
@@ -272,7 +273,7 @@ export function toggleGridFold(owner){
 let gPeriod = '';
 export function setGridPeriod(v){ gPeriod = v || ''; }
 const evAttsOf = (evKey, owner = '') => {
-  const chOf = new Map(CONTACT_ROUNDS.filter(r => r.event_id === evKey).map(r => [r.id, r.channel || '']));
+  const chOf = new Map(statusRounds(CONTACT_ROUNDS, evKey).map(r => [r.id, r.channel || '']));
   return CONTACT_ATTEMPTS.filter(a => chOf.has(a.round_id) && (!owner || callerOf(a) === owner)).map(a => ({ a, ch: chOf.get(a.round_id) }));
 };
 function periodSelect(evKey){
@@ -961,7 +962,7 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
    담당자별 받기(owner)면 그 사람이 건 것만. 기준일은 적용하지 않고 고른 기간(period, 기본 전체)만 따른다. 맨 뒤에 덧붙여 위 시트 순서는 그대로 */
 const PERIOD_HEAD = { '관심 상': '긍정(관심 상)', '관심 중·하': '보류(관심 중·하)', '부정': '부정', '미연결': '부재중·번호 오류' };
 function addPeriodSheets(wb, { evKey, owner, title, period = '' }){
-  const chOf = new Map(CONTACT_ROUNDS.filter(r => r.event_id === evKey).map(r => [r.id, r.channel || '']));
+  const chOf = new Map(statusRounds(CONTACT_ROUNDS, evKey).map(r => [r.id, r.channel || '']));
   const atts = evAttsOf(evKey, owner).filter(x => inPeriod(dayOf(x.a), period));
   const opts = { caller: callerOf, bucketOf: (k) => BUCKET[k], buckets: SUM_B };
   const nums = (s) => [s.tm, ...SUM_B.map(b => s[b]), s.dm];

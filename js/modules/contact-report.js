@@ -17,6 +17,7 @@ import { peopleOf } from '../domain/rounds.js';
 import { roundById, membersOf, attemptsOf, memberName, evLabel, repOf, ownerOf, callerOf, statCell, chKey, CHANNEL_KEYS } from '../domain/rounds.js';   // 담당·건 사람 정본
 import { orgStats } from '../domain/contact-stats.js';   // 기업 수·대상(분모 규칙 BASE_RULE) 정본
 import { goalBy } from '../domain/contact-org-rows.js';   // 목표 달성 기준 정본(lineGoal) — 전시표에 있으면 배정 확정, 날짜는 확정일
+import { statusRounds, excludedRounds, isStatusExcluded } from '../domain/round-status.js';   // 보고에 드는 차수 정본 — 메모 «[현황 제외]» 차수는 뺀다(오너 12-16)
 import { BUCKET } from './contact-grid.js';
 import { escapeHtml, escAttr, td } from '../utils.js';
 import { trackAction } from '../core/audit-log.js';
@@ -136,7 +137,7 @@ export function weeklyText(_r, d, ev = 'all'){ return withGoalIndex(() => weekly
 function weeklyTextIn(d, ev){
   const mon = mondayOf(d);
   const byEv = new Map();
-  CONTACT_ROUNDS.filter(x => membersOf(x.id).length && (ev === 'all' || x.event_id === ev))
+  statusRounds(CONTACT_ROUNDS, ev === 'all' ? '' : ev).filter(x => membersOf(x.id).length)
     .sort((a, b) => String(a.date_from || a.created_at || '').localeCompare(String(b.date_from || b.created_at || '')))
     .forEach(x => { if(!byEv.has(x.event_id)) byEv.set(x.event_id, []); byEv.get(x.event_id).push(x); });
   const out = [`${fmtDay(mon)}~${fmtDay(d)} 주간보고`];
@@ -152,7 +153,7 @@ function weeklyTextIn(d, ev){
 const WCOLS = ['이번 주 건', '곳', '지난주', '증감', ...BUCKETS, '새로 연락', '이번 주 목표', '누계 건', ...BUCKETS.map(b => `누계 ${b}`), '연락한 곳', '진행률', '누계 목표'];
 function weekRows(d, ev){
   const mon = mondayOf(d), prevMon = shift(mon, -7), prevEnd = shift(mon, -1);
-  return CONTACT_ROUNDS.filter(x => membersOf(x.id).length && (ev === 'all' || x.event_id === ev))
+  return statusRounds(CONTACT_ROUNDS, ev === 'all' ? '' : ev).filter(x => membersOf(x.id).length)
     .sort((a, b) => String(evLabel(a.event_id)).localeCompare(String(evLabel(b.event_id))) || String(a.date_from || a.created_at || '').localeCompare(String(b.date_from || b.created_at || '')))
     .map(r => {
       const all = CONTACT_ATTEMPTS.filter(a => a.round_id === r.id && dayOf(a) <= d);
@@ -255,7 +256,7 @@ let coCh = '';      // 기업별 — 채널(TM·DM·문자) 하나만 보기(비
 /* 기록 채널 — 정본 chKey(기록 칸 → 차수 채널 → TM, 메일 결과는 DM). 채널이 빈 기록은 차수 채널을 따라 TM 쪽에 든다(12-14 점검 5) — TM + DM + 문자 = 전체 */
 const coOwner = (m) => ownerOf(m);   // 담당 정본 — 비교 요약과 같은 이름
 function companyRows(r, d){
-  return CONTACT_ROUNDS.filter(x => x.event_id === r.event_id).flatMap(x => membersOf(x.id))
+  return statusRounds(CONTACT_ROUNDS, r.event_id).flatMap(x => membersOf(x.id))
     .map(m => ({ m, rn: roundById(m.round_id)?.name || '', owner: coOwner(m), atts: attemptsOf(m.id).filter(a => dayOf(a) <= d && (!coCh || chKey(a) === coCh)) }))
     .sort((a, b) => String(b.atts[0]?.at || '').localeCompare(String(a.atts[0]?.at || '')) || memberName(a.m).localeCompare(memberName(b.m)));
 }
@@ -338,12 +339,23 @@ function renderReportIn(){
       <button class="btn bp bs" onclick="openRoundEditor()">차수 만들기</button></div>`;
     return;
   }
+  /* 현황 제외 차수는 보고에 들지 않는다(round-status.js) — 숫자를 0으로 보여 «기록이 사라졌다»로 읽히지 않게 안내만 */
+  if(isStatusExcluded(r)){
+    el.innerHTML = `<div class="empty" style="height:auto;padding:60px 20px"><p style="font-size:12px">«${escapeHtml(r.name)}»은 현황·보고에서 빼 둔 차수예요</p>
+      <p style="font-size:11px">기록은 그대로 있어요 — 차수 편집의 메모에서 «[현황 제외]»를 지우면 다시 세요. 다른 차수는 왼쪽에서 고르세요</p></div>`;
+    return;
+  }
   const d = repDate || td();
   const rep = roundReport(r, d);
   const { sum, bySrc, byStaff, byOwner, trend } = rep;
   const goal = r.goal || '목표';
-  const evRounds = CONTACT_ROUNDS.filter(x => x.event_id === r.event_id)
+  const evRounds = statusRounds(CONTACT_ROUNDS, r.event_id)
     .sort((a, b) => String(a.date_from || a.created_at || '').localeCompare(String(b.date_from || b.created_at || '')));
+  const evRids = new Set(evRounds.map(x => x.id));   // 기업별 채널 고르기 — 보고에 드는 차수의 기록만
+  /* 주간·기업별 — 이 보고 범위에서 빠진 차수를 위에 한 줄로(숫자는 그대로, 무엇이 빠졌는지만). 여백은 sec-bar·--gap-sec(px 직접 안 씀) */
+  const exScope = repKind === 'weekly' ? (weekScope(r) === 'all' ? '' : weekScope(r)) : repKind === 'company' ? r.event_id : null;
+  const exList = exScope === null ? [] : excludedRounds(CONTACT_ROUNDS, exScope);
+  const exLine = exList.length ? `<div class="sec-bar rep-excluded" style="font-size:11.5px;color:var(--i3);margin-bottom:var(--gap-sec)"><span>현황 제외 차수 ${exList.length}개: ${exList.map(x => escapeHtml((exScope ? '' : `${evLabel(x.event_id)} · `) + (x.name || '(이름 없음)'))).join(', ')}</span><span style="color:var(--i4)">— 메모에 «[현황 제외]»가 있어 이 보고에 들지 않아요</span></div>` : '';
   const th = 'font-size:11px;text-align:right;padding:6px 8px;border-bottom:1px solid var(--i6);background:var(--i8);white-space:nowrap';
   const thl = th.replace('text-align:right', 'text-align:left');
   const tdc = 'font-size:12px;text-align:right;padding:6px 8px;border-bottom:1px solid var(--i7);white-space:nowrap';
@@ -374,16 +386,17 @@ function renderReportIn(){
           <div style="font-size:10.5px;color:var(--i4)">${s}</div></div>`).join('')}
     </div>
 
+    ${exLine}
     ${box(`<span style="display:inline-flex;gap:4px">${[['daily', '일일보고'], ['weekly', '주간보고'], ['company', '기업별']].map(([k, l]) =>
         `<button class="btn bs${repKind === k ? ' bp' : ''}" onclick="setReportKind('${k}')">${l}</button>`).join('')}</span>
       ${repKind === 'weekly' ? `<select onchange="setWeekEvent(this.value)" style="font-size:11.5px;border:1px solid var(--i6);border-radius:5px;padding:3px 5px">
         <option value="all"${weekScope(r) === 'all' ? ' selected' : ''}>전체 행사</option>
-        ${[...new Set(CONTACT_ROUNDS.filter(x => membersOf(x.id).length || x.id === r.id).map(x => x.event_id))].map(ev =>
+        ${[...new Set(statusRounds(CONTACT_ROUNDS).filter(x => membersOf(x.id).length || x.id === r.id).map(x => x.event_id))].map(ev =>
           `<option value="${escAttr(ev)}"${weekScope(r) === ev ? ' selected' : ''}>${escapeHtml(evLabel(ev))}</option>`).join('')}
       </select>` : repKind === 'company' ? `<select onchange="setCoStaff(this.value)" style="font-size:11.5px;border:1px solid var(--i6);border-radius:5px;padding:3px 5px">
         <option value="">담당자 전체</option>${companyGroups(r, d).map(([k]) => `<option value="${escAttr(k)}"${coStaff === k ? ' selected' : ''}>${escapeHtml(k)}</option>`).join('')}
       </select><select onchange="setCoCh(this.value)" style="font-size:11.5px;border:1px solid var(--i6);border-radius:5px;padding:3px 5px">
-        <option value="">TM·DM 전체</option>${CHANNEL_KEYS.filter(x => CONTACT_ATTEMPTS.some(a => roundById(a.round_id)?.event_id === r.event_id && chKey(a) === x)).map(x => `<option value="${escAttr(x)}"${coCh === x ? ' selected' : ''}>${escapeHtml(x)}</option>`).join('')}
+        <option value="">TM·DM 전체</option>${CHANNEL_KEYS.filter(x => CONTACT_ATTEMPTS.some(a => evRids.has(a.round_id) && chKey(a) === x)).map(x => `<option value="${escAttr(x)}"${coCh === x ? ' selected' : ''}>${escapeHtml(x)}</option>`).join('')}
       </select><span style="font-size:10.5px;color:var(--i4)">${escapeHtml(evLabel(r.event_id))} 모든 차수 합침</span>` : ''}`,
       repKind === 'company' ? companyTableHtml(r, d)
       : repKind === 'weekly'
@@ -440,7 +453,7 @@ export function setWeekEvent(v){ weekEv = v || null; renderReport(); }
 
 export async function copyDailyReport(){
   const r = roundById(currentRoundId());
-  if(!r) return;
+  if(!r || isStatusExcluded(r)) return;   // 현황 제외 차수는 보고에 들지 않는다(화면도 안내만)
   const d = repDate || td();
   const text = reportText(r, d);
   try {

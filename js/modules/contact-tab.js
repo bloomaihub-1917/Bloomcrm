@@ -17,6 +17,7 @@
    협의 보드(crm-tab.js의 칸반)와는 따로다 — 그쪽은 몇 번 만나 결정되는 소수의 건이다.
    데이터: contact_rounds · round_members · contact_attempts (schema.sql 참고)
 ══════════════════════════════════════════════════════════════ */
+import { STATUS_EXCLUDE_MARK } from '../domain/round-status.js';   // 메모 표식 «[현황 제외]» — 판정은 round-status.js 한 곳
 import {
   EVENT_LIST, CO_DB, contacts, participations, currentUser, hasLeft, isWalkInOnly, crmV, curApp,
   CONTACT_ROUNDS, ROUND_MEMBERS, CONTACT_ATTEMPTS, COMPANY_SECTORS,
@@ -2434,6 +2435,7 @@ export function openRoundEditor(id){
         ${ownerList(r || { event_id: evSel })}</label>
     </div>
     ${fld('re-note', '메모', r?.note || '')}
+    <div class="re-note-help" style="font-size:var(--fs-10_5);color:var(--i4);margin:-6px 0 10px">${escapeHtml(STATUS_EXCLUDE_MARK)}를 적으면 현황·보고에서 빠져요 — 지우면 다시 세요</div>
     <div style="display:flex;gap:6px;align-items:center;margin-top:6px">
       ${r ? (nAtt
         ? `<button class="btn bs" onclick="toggleRoundClosed('${escAttr(r.id)}')">${r.status === 'closed' ? '차수 다시 열기' : '차수 종료'}</button>
