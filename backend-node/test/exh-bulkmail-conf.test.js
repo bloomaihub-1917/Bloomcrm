@@ -57,3 +57,19 @@ test('뺄 곳이 없으면 안내도 없고, 0곳인 쪽은 적지 않으며, �
   assert.equal((await notice({ conf: 'booth', cut: 'booth', fromConf: true, n: { ...z, booth: 5, pre: 2 } })).text, '부스 참여 5곳만(신청 중(부스 전) 2곳 제외)');
   assert.equal((await notice({ conf: 'booth', cut: 'booth', fromConf: true, n: { ...z, pre: 2 } })).text, '부스 참여 0곳만(신청 중(부스 전) 2곳 제외)');
 });
+test('메일 창 협력사 기본값 — 필터·검색으로 좁혀 저절로 «전체»가 되면 빼고, «협력사»를 직접 눌렀을 때만 넣는다', async () => {
+  const T = await load('exh-tab.js');
+  const { exhUi } = await load('../features/exhibition/exh-ui.js');
+  const keep = { exhView: exhUi.exhView, exhFilter: exhUi.exhFilter, confPick: exhUi.confPick };
+  try {
+    exhUi.exhView = 'list'; exhUi.exhFilter = 'incomplete'; exhUi.confPick = null;   // 좁힌 상태 — 기본 보기가 «전체»
+    assert.equal(T.confCut(), null);                       // 명단은 «전체»
+    assert.equal(T.mailWithBook(), false);                 // 그래도 협력사는 빼고 시작(전 동작)
+    for (const v of ['all', 'booth', 'pre', 'etc']) {
+      try { T.setExhConf(v); } catch { /* 그리기는 화면이 없어 실패해도 된다 — 고른 값은 먼저 들어간다 */ }
+      assert.equal(T.mailWithBook(), false, v);
+    }
+    try { T.setExhConf('book'); } catch { /* 위와 같음 */ }
+    assert.equal(T.mailWithBook(), true);                  // «협력사»를 직접 누른 때만
+  } finally { Object.assign(exhUi, keep); }
+});

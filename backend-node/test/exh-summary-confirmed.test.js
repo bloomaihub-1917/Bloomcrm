@@ -63,7 +63,7 @@ test('요약 명단 — 부스 참여만 list, 신청 중은 pending, 협력사�
   assert.equal(ids(s.etc), 'h,i');
 });
 
-test('부스 숫자 — 한 기업 부스 수는 boothQtyInfo 하나, 타입 칩 + 타입 미지정 = 부스 합, 미배정은 기업 수(공동 부스 뺌)', async () => {
+test('부스 숫자 — 한 기업 부스 수는 boothQtyInfo 하나, 타입 칩 + 타입 미지정 = 부스 합, 미배정 수는 두지 않음', async () => {
   browserish();
   const S = await js('state.js'), T = await js('modules/exh-tab.js');
   S.EXHIBITORS.length = 0; S.EXH_ITEMS.length = 0;
@@ -84,6 +84,6 @@ test('부스 숫자 — 한 기업 부스 수는 boothQtyInfo 하나, 타입 칩
   assert.deepEqual(s.type, { 조립: 3, 독립: 1 });     // 0부스뿐인 칩·No Booth는 없다
   assert.equal(s.typeNone, 3);
   assert.equal(Object.values(s.type).reduce((a, b) => a + b, 0) + s.typeNone, s.booth.total);
-  assert.equal(s.noBooth, 2);                          // b, e — 기업 수
+  assert.equal(s.noBooth, undefined);                  // 미배정 기업 수는 두지 않는다 — 요약에는 부스 참여 기업만 와서 늘 0이었다(배정 전은 pending)
   assert.equal(s.shared, 1);
 });

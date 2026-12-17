@@ -17,7 +17,7 @@ import { ffButtonHtml, ffChipsHtml, ffPanelHtml, ffGroup } from '../shared/filte
 import { fitOverflow } from '../shared/overflow-more.js';
 import { seoulDay } from '../domain/today-tm.js';
 import { SELF_BUILD_TYPE, boothKindOf, isSelfBuild } from '../domain/booth-kind.js';   // 부스 타입 → 독립/간판/출력
-import { boothAssigned, boothConfirmed, boothNoText, equipOrderState, exhParticipation, graphicOrdered } from '../domain/exh-done.js';   // 그래픽 해당·비품 발주·배정 확정 판정
+import { boothConfirmed, boothNoText, equipOrderState, exhParticipation, graphicOrdered } from '../domain/exh-done.js';   // 그래픽 해당·비품 발주·배정 확정 판정
 import { BOOK_ONLY_LABEL, NO_BOOTH_TYPE, REMOVED_LABEL, isBookOnly, isNoBooth, isSharedBooth, withoutBookOnly } from '../domain/exh-scope.js';   // 협력사(부스 없이 프로그램북에만) 이름·판별·숨기기 필터   // 오늘 = 서울 날짜 YYYY-MM-DD
 import {
   EXHIBITORS, EXH_ITEMS, EXH_INVOICES, EXH_TAX, EXH_PAYMENTS, EXH_LOGS, EXH_CFG,
@@ -815,8 +815,10 @@ const REPLY_FILS = ['reply', 'inquiry'];
 /* 지금 명단에서 협력사를 빼나 — 기업리스트는 «답 안 한 문의·메일» 필터와 검색에서는 빼지 않는다(오너 12-16). 다른 보기는 손으로 켠 값 그대로 */
 const dropBookNow = () => !confOn() && exhUi.exhFilter !== 'removed' && bookDropped({ hide: hideBookNow(),
   list: hideBookKey(exhUi.exhView, !!exhQuery()) === 'hideBookList', filter: exhUi.exhFilter, searching: !!exhQuery() }, REPLY_FILS);
-/* 메일 창(exh-bulkmail.js)을 열 때 협력사를 넣고 시작하나 — 기업리스트에서는 «협력사»·«전체»를 보던 중일 때, 다른 보기에서는 기업리스트 숨김을 푼 때만 */
-export const mailWithBook = () => (confOn() ? ['book', 'all'].includes(confNow()) : !exhUi.hideBookList && !hideBookNow());
+/* 메일 창(exh-bulkmail.js)을 열 때 협력사를 넣고 시작하나 — 기업리스트에서는 «협력사» 보기를 직접 눌러 보던 중일 때만,
+   다른 보기에서는 기업리스트 숨김을 푼 때만. 필터·검색으로 좁혀 저절로 «전체»가 된 때(confValue)는 넣지 않는다 —
+   협력사는 기본으로 빼고 보내던 전 동작 그대로(오너 12-16). 넣으려면 창 머리 «협력사 N곳 뺌 · 보기»로 */
+export const mailWithBook = () => (confOn() ? confNow() === 'book' : !exhUi.hideBookList && !hideBookNow());
 export function toggleHideBook(){ const k = hideBookKey(exhUi.exhView, !!exhQuery()); exhUi[k] = !exhUi[k]; renderExh(); }
 window.toggleHideBook = toggleHideBook;
 export function setExhFilter(k){ exhUi.exhFilter = k; exhUi.stepFil = null; buildExhFilters(); renderExh(); }
@@ -1383,8 +1385,6 @@ export function exhSummary(all){
     type:  nonZero(sumBy(all, typeOf, boothQty)),
     typeNone: boothsOf(all.filter(x => !typeOf(x))),
     grade: countBy(all.filter(x => x.grade && x.grade !== 'Exhibitor'), x => x.grade),
-    /* 부스 미배정 = 기업 수. 배정할 제 부스가 있는데(confKind «해당 없음»이 아닌 곳) 배정 확정도 번호도 없는 곳 */
-    noBooth: all.filter(x => ['booth', 'pre'].includes(confKind(x)) && !boothAssigned(x)).length,
     shared: all.filter(isSharedBooth).length,
     prev: (() => {
       const keys = prevOrgKeys();
@@ -1433,7 +1433,7 @@ export function renderExhSummary(sum){
       ${block('부스', `${n(s.booth.total)}<span style="font-size:var(--fs-11);color:var(--i4)"> 부스</span>
         ${sub(`국내 ${s.booth.home} · 해외 ${s.booth.away}${s.booth.unknown ? ` · 미확인 ${s.booth.unknown}` : ''}`)}
         ${s.shared ? sub(`<span title="한 부스를 나눠 쓰는 기업이에요 — 기업 수에는 있고 부스 수에는 없습니다">공동 부스 ${s.shared}곳 제외</span>`) : ''}
-        ${s.noBooth ? sub(`<span style="color:var(--am)" title="부스 번호도 배정 확정도 없는 기업 수예요(부스 수가 아니라 기업 수)">부스 미배정 기업 ${s.noBooth}곳</span>`) : ''}
+        ${/* «부스 미배정 기업 N곳»(noBooth)은 지웠다 — all이 부스 참여 기업(번호 또는 배정 확정)뿐이라 늘 0이었다. 배정 전 기업은 이 줄이 센다 */ ''}
         ${pending.length ? sub(`<span title="부스 배정 전 기업의 부스는 이 숫자에 없어요 — 배정되면 들어옵니다">부스 배정 전 ${pending.length}곳은 세지 않음</span>`) : ''}`)}
 
       ${useFloor ? block('층', `<div style="display:flex;flex-wrap:wrap;gap:3px">${cnt(s.floor, 'p-gray')}</div>
