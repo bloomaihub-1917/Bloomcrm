@@ -7,6 +7,8 @@
    upsertContacts(list, { source }) → { ok, results:[{ id, created, by, suspect, why, contact }] }
      넣은 줄과 서버가 새로 만든 기업을 화면 목록(contacts·ORGS)에 바로 넣어 둔다.
    matchContacts(list) → { ok, results:[{ contact, by, suspect, why }] } — 넣지 않고 미리보기만
+   둘 다 { sameRule:'org-contact' }를 받는다 — 기업이 정해진 «담당자 추가»: 같은 기업 + 메일·전화가 맞을 때만 같은 사람
+   (이름만·이름+소속만 같으면 의심, 새 사람). 서버 db/contact-upsert.js와 같은 기준.
 
    시험 로그인(서버 없음)에서는 같은 기준을 화면 데이터로 흉내 낸다.
 ══════════════════════════════════════════════════════════════ */
@@ -40,19 +42,19 @@ async function call(path, body){
   } catch(e){ return { ok: false, error: '서버에 닿지 않았어요 — 네트워크를 확인해 주세요' }; }
 }
 
-export async function matchContacts(list){
-  if(!API_BASE_URL) return { ok: true, results: list.map(localMatch) };
-  const j = await call('/match', { contacts: list });
+export async function matchContacts(list, { sameRule = '' } = {}){
+  if(!API_BASE_URL) return { ok: true, results: list.map((v) => localMatch(v, sameRule)) };
+  const j = await call('/match', { contacts: list, ...(sameRule ? { sameRule } : {}) });
   if(!j.ok) return j;
   return { ok: true, results: j.results.map((r) => ({ ...r, contact: r.contact ? byId(r.contact.id) || r.contact : null, suspect: r.suspect ? byId(r.suspect.id) || r.suspect : null })) };
 }
 
-export async function upsertContacts(list, { source = '화면에서 추가' } = {}){
+export async function upsertContacts(list, { source = '화면에서 추가', sameRule = '' } = {}){
   if(!list.length) return { ok: true, results: [] };
-  if(!API_BASE_URL) return localUpsert(list, source);
+  if(!API_BASE_URL) return localUpsert(list, source, sameRule);
   const out = [];
   for(let i = 0; i < list.length; i += 200){
-    const j = await call('/upsert', { contacts: list.slice(i, i + 200), source });
+    const j = await call('/upsert', { contacts: list.slice(i, i + 200), source, ...(sameRule ? { sameRule } : {}) });
     if(!j.ok) return { ok: false, error: j.error || '저장하지 못했어요', results: out };
     merge(j.contacts, j.orgs);
     j.results.forEach((r) => out.push({ ...r, contact: r.id ? byId(r.id) : null }));
@@ -83,8 +85,32 @@ const telKey = (v) => { const d = s(v).replace(/\D/g, ''); return d.length >= 8 
 const nameKeys = (c) => [c.nameKo, c.nameEn].map((v) => s(v).toLowerCase().replace(/\s+/g, '')).filter(Boolean);
 const orgKeys = (c) => [c.orgKo, c.orgEn].map((v) => normalizeCompanyKey(s(v))).filter(Boolean);
 const sameName = (a, b) => { const x = nameKeys(a), y = nameKeys(b); return !x.length || !y.length || x.some((k) => y.includes(k)); };
-function localMatch(v){
+/* 기업이 정해진 자리 — 서버 matchOrgContact와 같은 차례 */
+function localMatchOrgContact(v, live){
+  const ok = orgKeys(v);
+  const inOrg = (c) => (s(v.org_id) && s(c.org_id) === s(v.org_id)) || orgKeys(c).some((k) => ok.includes(k));
+  const mails = [v.email1, v.email2].map(mailKey).filter(Boolean);
+  const tels = [v.phone1, v.phone2].map(telKey).filter(Boolean);
+  const viaMail = live.filter((c) => [c.email1, c.email2].map(mailKey).some((k) => k && mails.includes(k)));
+  const viaTel = live.filter((c) => [c.phone1, c.phone2].map(telKey).some((k) => k && tels.includes(k)));
+  for(const [list, by] of [[viaMail, '기업+메일'], [viaTel, '기업+전화']]){
+    const c = list.find((x) => inOrg(x) && sameName(v, x));
+    if(c) return { contact: c, by };
+  }
+  const nk = nameKeys(v);
+  const named = nk.length ? live.filter((c) => nameKeys(c).some((k) => nk.includes(k))) : [];
+  const namedInOrg = named.find(inOrg);
+  if(namedInOrg) return { suspect: namedInOrg, why: '이 기업에 이름이 같은 사람이 있어요 — 메일·전화가 달라요' };
+  const inOrgOther = [...viaMail, ...viaTel].find(inOrg);
+  if(inOrgOther) return { suspect: inOrgOther, why: '이 기업에 메일·전화가 같은데 이름이 다른 사람이 있어요' };
+  const elsewhere = [...viaMail, ...viaTel][0];
+  if(elsewhere) return { suspect: elsewhere, why: '메일·전화가 같은 사람이 다른 기업에 있어요' };
+  if(named.length) return { suspect: named[0], why: '이름만 같아요' };
+  return {};
+}
+function localMatch(v, sameRule = ''){
   const live = contacts.filter((c) => !s(c.moved_to_id));
+  if(sameRule === 'org-contact') return localMatchOrgContact(v, live);
   const mails = [v.email1, v.email2].map(mailKey).filter(Boolean);
   let other = null;
   for(const c of live){
@@ -103,12 +129,12 @@ function localMatch(v){
   if(named.length) return { suspect: named[0], why: '이름만 같아요' };
   return {};
 }
-async function localUpsert(list, source){
+async function localUpsert(list, source, sameRule){
   const results = [];
   for(const raw of list){
     const v = {}; Object.entries(raw).forEach(([k, x]) => { if(s(x)) v[k] = s(x); });
     if(!v.nameKo && !v.nameEn && !v.email1){ results.push({ error: '이름도 메일도 없어요' }); continue; }
-    const m = localMatch(v);
+    const m = localMatch(v, sameRule);
     if(m.contact){
       Object.entries(v).forEach(([k, x]) => { if(!s(m.contact[k])) m.contact[k] = x; });
       results.push({ id: String(m.contact.id), created: false, by: m.by, contact: m.contact });

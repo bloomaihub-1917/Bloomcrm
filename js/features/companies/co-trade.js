@@ -130,8 +130,12 @@ function renderTL(c){
       </div>`).join('')}`).join('')}</div>`;
 }
 function renderCoCon(c){
-  if(!c.contacts.length) return `<div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg><p>담당자 없음</p></div>`;
-  return c.contacts.map(p => {
+  /* 담당자 추가 — 기업이 정해진 채로 «사람 고르기» 창을 연다(co-add-contact.js) */
+  const addBtn = `<div style="display:flex;justify-content:flex-end;margin-bottom:10px">
+    <button class="btn bp" style="font-size:var(--fs-11)" onclick="openCoContactAdd('${escAttr(c.key)}')">+ 담당자 추가</button>
+  </div>`;
+  if(!c.contacts.length) return addBtn + `<div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg><p>담당자 없음</p></div>`;
+  return addBtn + c.contacts.map(p => {
     const nm = p.name || p.nameEn || '?';
     const av = nm.slice(0,2);
     const evTags = p.events.map(ev => {

@@ -44,6 +44,7 @@ import './features/companies/co-trade.js';   // 기업 상세 하위 탭 — 참
 import './features/companies/merge.js';   // 비슷한 기업 찾기와 기업 병합 — 스스로 window에 건다
 import './features/companies/add-co-event.js';   // 기업 화면에서 행사 참여 이력 직접 추가 — 스스로 window에 건다
 import './features/companies/org-add.js';   // 공용 «기업 추가» 창(기업명 + 담당자) — 기업을 새로 넣는 입구가 모두 연다. 스스로 window에 건다
+import './features/companies/co-add-contact.js';   // 기업 상세에서 담당자 추가(«사람 고르기» 창, 기업 고정) — 스스로 window에 건다
 import './modules/crm-tab.js';
 import './modules/audit-tab.js';
 import './modules/exh-tab.js';

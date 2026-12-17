@@ -9,6 +9,9 @@
      3) 없으면 새로 만들기 — 저장 전에 서버에 같은 사람을 물어보고(«이미 있어요» / «닮은 사람»),
         서버 한 길(api/contacts.js → routes/contacts.js → contactUpserter)로 넣는다. 기업DB 연결까지
    파트가 정하는 것: 제목, 미리 채울 값, 덧붙일 칸(역할 고르기 등), 고를 수 없는 사람(mark), onPick.
+   기업이 정해진 자리(기업DB 상세 «담당자 추가», 2026-12-17): fixedOrg:{ id, nameKo, nameEn } + startNew.
+     새로 만들기 칸에서 소속 칸을 빼고 그 기업(org_id)으로 넣는다. 같은 사람 기준은 sameRule:'org-contact'
+     (같은 기업 + 메일·전화가 맞을 때만 같은 사람, 이름만 같으면 새 사람으로 넣고 경고 — api/contacts.js).
 ══════════════════════════════════════════════════════════════ */
 import { contacts, EVENT_LIST, contactEvents } from '../../state.js';
 import { escapeHtml, escAttr } from '../../utils.js';
@@ -21,14 +24,14 @@ const evShortOf = (k) => { const e = EVENT_LIST.find((x) => x.key === k); return
 const nm = (c) => s(c.nameKo) || s(c.nameEn) || '(이름 없음)';
 
 export function openPersonPicker(opts){
-  pk = { opts: { pickLabel: '고르기', ...opts }, q: s(opts.query), mode: 'find', check: null, busy: false, msg: '' };
+  pk = { opts: { pickLabel: '고르기', ...opts }, q: s(opts.query), mode: opts.startNew ? 'new' : 'find', check: null, busy: false, msg: '' };
   closePersonPicker();
   const pop = document.createElement('div');
   pop.id = 'person-picker'; pop.className = 'mw on';
   pop.addEventListener('click', (e) => { if(e.target === pop) closePersonPicker(); });
   document.body.appendChild(pop);
   render();
-  setTimeout(() => document.getElementById('pp-q')?.focus(), 30);
+  setTimeout(() => document.getElementById(pk?.mode === 'new' ? 'pp-nameKo' : 'pp-q')?.focus(), 30);
 }
 export function closePersonPicker(){ document.getElementById('person-picker')?.remove(); }
 
@@ -70,23 +73,37 @@ function personRow(c){
 
 const F = [['nameKo', '성명 (국문)', '홍길동'], ['nameEn', '성명 (영문)', 'Gildong Hong'], ['orgKo', '소속 (국문)', '기관·기업'], ['orgEn', '소속 (영문)', 'Company'],
   ['titleKo', '직함 (국문)', '팀장'], ['titleEn', '직함 (영문)', 'Manager'], ['email1', '이메일', 'name@company.com'], ['phone1', '전화', '010-0000-0000']];
+/* 기업이 정해져 있으면 소속 칸은 묻지 않는다 — 그 기업 이름·org_id로 넣는다 */
+const fields = () => pk.opts.fixedOrg ? F.filter(([k]) => k !== 'orgKo' && k !== 'orgEn') : F;
+const fixedOrgVals = () => {
+  const o = pk.opts.fixedOrg;
+  return o ? { org_id: o.id, orgKo: s(o.nameKo), orgEn: s(o.nameEn) } : {};
+};
 function newForm(){
   const p = pk.opts.prefill || {};
   const ck = pk.check;
+  const fo = pk.opts.fixedOrg;
+  /* 기업이 정해진 자리에서 다른 기업 사람을 «그 사람으로» 고르면 이 기업에 아무것도 이어지지 않는다 — 단추를 감춘다 */
+  const canPickSuspect = ck?.suspect && (!fo || String(ck.suspect.org_id || '') === String(fo.id));
   const hint = !ck ? '' : ck.contact
     ? `<div style="border:1px solid var(--a);border-radius:8px;padding:10px;margin-top:10px;font-size:var(--fs-12)">
-        이미 있는 사람이에요 (${escapeHtml(ck.by)}로 찾음): <b>${escapeHtml(nm(ck.contact))}</b> · ${escapeHtml(s(ck.contact.orgKo) || s(ck.contact.orgEn))} ${escapeHtml(s(ck.contact.email1))}
+        ${fo ? '이미 이 기업 담당자예요' : '이미 있는 사람이에요'} (${escapeHtml(ck.by)}로 찾음): <b>${escapeHtml(nm(ck.contact))}</b> · ${escapeHtml(s(ck.contact.orgKo) || s(ck.contact.orgEn))} ${escapeHtml(s(ck.contact.email1))}
         <div style="color:var(--i4);font-size:var(--fs-11);margin-top:2px">이 사람으로 고르면 적은 값 중 빈 칸만 채워요.</div>
         <div style="text-align:right;margin-top:6px"><button class="btn bp bs" onclick="personPickerSave(true)">이 사람으로 ${escapeHtml(pk.opts.pickLabel)}</button></div></div>`
     : ck.suspect
     ? `<div style="border:1px solid var(--am);border-radius:8px;padding:10px;margin-top:10px;font-size:var(--fs-12)">
         닮은 사람이 있어요 — ${escapeHtml(ck.why)}: <b>${escapeHtml(nm(ck.suspect))}</b> · ${escapeHtml(s(ck.suspect.orgKo) || s(ck.suspect.orgEn))} ${escapeHtml(s(ck.suspect.email1))}
+        ${fo ? `<div style="color:var(--i4);font-size:var(--fs-11);margin-top:2px">같은 사람이 아니면 새 담당자로 넣어요. 같은 사람이면 나중에 «중복 찾기»로 합칠 수 있어요.</div>` : ''}
         <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:6px">
-          <button class="btn bs" onclick="personPickerPick(${escAttr(JSON.stringify(String(ck.suspect.id)))})">그 사람으로</button>
+          ${canPickSuspect ? `<button class="btn bs" onclick="personPickerPick(${escAttr(JSON.stringify(String(ck.suspect.id)))})">그 사람으로</button>` : ''}
           <button class="btn bp bs" onclick="personPickerSave(true)">다른 사람이에요 — 새로 만들기</button></div></div>` : '';
-  return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 10px">
-      ${F.map(([k, l, ph]) => `<div><div class="mlbl">${l}</div><input class="fi" id="pp-${k}" style="width:100%" placeholder="${ph}" value="${escapeHtml(s(p[k]))}" oninput="personPickerDirty()"></div>`).join('')}</div>
-    <div style="font-size:var(--fs-11);color:var(--i4);margin-top:6px">저장하기 전에 같은 사람(메일 → 전화 → 이름+소속)이 있는지 먼저 봐요. 소속은 기업DB에 이어져요.</div>
+  return `${fo ? `<div style="font-size:var(--fs-12);color:var(--i2);margin-bottom:10px"><span class="mlbl" style="display:inline">소속 기업</span>
+        <b>${escapeHtml(s(fo.nameKo) || s(fo.nameEn))}</b>${s(fo.nameKo) && s(fo.nameEn) ? ` <span style="color:var(--i4)">${escapeHtml(fo.nameEn)}</span>` : ''}</div>` : ''}
+    <div class="pp-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 10px">
+      ${fields().map(([k, l, ph]) => `<div><div class="mlbl">${l}</div><input class="fi" id="pp-${k}" style="width:100%" placeholder="${ph}" value="${escapeHtml(s(p[k]))}" oninput="personPickerDirty()"></div>`).join('')}</div>
+    <div style="font-size:var(--fs-11);color:var(--i4);margin-top:6px">${fo
+      ? '저장하기 전에 이 기업에 메일·전화가 같은 사람이 있는지 먼저 봐요. 이름만 같으면 새 담당자로 넣고 알려 드려요.'
+      : '저장하기 전에 같은 사람(메일 → 전화 → 이름+소속)이 있는지 먼저 봐요. 소속은 기업DB에 이어져요.'}</div>
     ${hint}`;
 }
 
@@ -107,8 +124,8 @@ function render(){
         <div id="pp-list" style="margin-top:8px;border:1px solid var(--i6);border-radius:var(--r);max-height:340px;overflow:auto">${listHtml(list)}</div>
         <div style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:var(--fs-11_5);color:var(--i4)">찾는 사람이 없나요?
           <button class="btn bs" onclick="personPickerNew()">＋ 새로 만들기</button></div>`
-      : `<a href="javascript:void(0)" style="font-size:var(--fs-11);color:var(--a)" onclick="personPickerBack()">‹ 찾기로 돌아가기</a>
-        <div style="margin-top:8px">${newForm()}</div>`}
+      : `${o.startNew ? '' : `<a href="javascript:void(0)" style="font-size:var(--fs-11);color:var(--a)" onclick="personPickerBack()">‹ 찾기로 돌아가기</a>`}
+        <div${o.startNew ? '' : ' style="margin-top:8px"'}>${newForm()}</div>`}
       <div id="pp-msg" style="font-size:var(--fs-11_5);color:var(--re);min-height:16px;margin-top:8px">${escapeHtml(pk.msg || '')}</div>
     </div>
     <div class="mf2"><button class="btn" onclick="closePersonPicker()">닫기</button>
@@ -144,9 +161,9 @@ export function personPickerBack(){ if(pk){ pk.mode = 'find'; pk.check = null; p
 export function personPickerDirty(){ if(pk && pk.check){ readForm(); pk.check = null; render(); } }
 function readForm(){
   const v = {};
-  F.forEach(([k]) => { const x = s(document.getElementById('pp-' + k)?.value); if(x) v[k] = x; });
+  fields().forEach(([k]) => { const x = s(document.getElementById('pp-' + k)?.value); if(x) v[k] = x; });
   pk.opts.prefill = { ...(pk.opts.prefill || {}), ...v };
-  F.forEach(([k]) => { if(!v[k]) delete pk.opts.prefill[k]; });
+  fields().forEach(([k]) => { if(!v[k]) delete pk.opts.prefill[k]; });
   return v;
 }
 
@@ -170,17 +187,18 @@ export async function personPickerSave(force){
   const v = pk.mode === 'new' && document.getElementById('pp-nameKo') ? readForm() : { ...(pk.opts.prefill || {}) };
   if(!v.nameKo && !v.nameEn){ pk.msg = '성명을 국문이나 영문 중 하나는 적어 주세요.'; render(); return; }
   pk.busy = true; pk.msg = ''; render();
+  const rule = pk.opts.sameRule ? { sameRule: pk.opts.sameRule } : {};
   if(!force){
-    const m = await matchContacts([v]);
+    const m = await matchContacts([{ ...v, ...fixedOrgVals() }], rule);
     if(!m.ok){ pk.busy = false; pk.msg = m.error || '같은 사람을 확인하지 못했어요'; render(); return; }
     const r = m.results[0] || {};
     if(r.contact || r.suspect){ pk.busy = false; pk.check = r; render(); return; }
   }
-  const raw = { ...(pk.opts.newDefaults || {}), ...v };
-  const u = await upsertContact(raw, { source: pk.opts.source || '화면에서 추가' });
+  const raw = { ...(pk.opts.newDefaults || {}), ...v, ...fixedOrgVals() };
+  const u = await upsertContact(raw, { source: pk.opts.source || '화면에서 추가', ...rule });
   if(!u.ok || u.error || !u.contact){ pk.busy = false; pk.msg = u.error || '저장하지 못했어요'; render(); return; }
   pk.busy = false;
-  await finish(u.contact, { created: !!u.created, by: u.by || '' });
+  await finish(u.contact, { created: !!u.created, by: u.by || '', suspect: u.suspect || null, why: u.why || '' });
 }
 
 Object.assign(window, { closePersonPicker, personPickerSearch, personPickerNew, personPickerBack, personPickerDirty, personPickerPick, personPickerSave });

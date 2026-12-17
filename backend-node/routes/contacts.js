@@ -10,6 +10,8 @@
                                                                      기업DB에 잇는다. 넣은 줄·새 기업을 돌려준다
    한 번에 200명까지. 한 트랜잭션 — 한 줄이 틀리면 모두 되돌린다(반쪽만 들어가지 않게).
    «의심»(메일만 같고 이름이 다름 · 이름만 같음)은 기본으로 새 사람으로 넣고 무엇과 닮았는지 돌려준다.
+   sameRule:'org-contact'(두 길 모두) — 기업이 정해진 «담당자 추가»용. 같은 기업 + 메일·전화가 맞을 때만 같은 사람
+   (db/contact-upsert.js 머리 설명). 없으면 기본 기준.
 ══════════════════════════════════════════════════════════════ */
 const express = require('express');
 const crypto = require('crypto');
@@ -28,6 +30,7 @@ const clean = (raw) => {
 };
 const listOf = (body) => (Array.isArray(body?.contacts) ? body.contacts : body?.contact ? [body.contact] : []).slice(0, MAX + 1);
 const brief = (c) => c && ({ id: String(c.id), name: c.nameKo || c.nameEn || '', org: c.orgKo || c.orgEn || '', email: c.email1 || '' });
+const sameRuleOf = (body) => (body?.sameRule === 'org-contact' ? 'org-contact' : '');
 const kstNow = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
 
 /* 미리보기 — 넣지 않고 같은 사람만 찾는다(«새로 만들기» 전에 «이미 있어요»를 보여 주려고) */
@@ -37,7 +40,7 @@ router.post('/match', async (req, res, next) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const put = await contactUpserter(client, { source: '미리보기' });
+    const put = await contactUpserter(client, { source: '미리보기', sameRule: sameRuleOf(req.body) });
     const out = list.map((raw) => {
       const m = put.match(clean(raw));
       return { contact: brief(m.contact), by: m.by || '', suspect: brief(m.suspect), why: m.why || '' };
@@ -57,7 +60,7 @@ router.post('/upsert', async (req, res, next) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const put = await contactUpserter(client, { source, onSuspect });
+    const put = await contactUpserter(client, { source, onSuspect, sameRule: sameRuleOf(req.body) });
     const results = [];
     for (let i = 0; i < list.length; i++) {
       const v = clean(list[i]);

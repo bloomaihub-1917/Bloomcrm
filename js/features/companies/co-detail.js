@@ -142,6 +142,8 @@ export function renderCoDetail(c){
               <div class="co-info">${more.map(row).join('')}</div></details>` : ''}
             <div id="co-gaps-${escapeHtml(c.key)}" class="co-info" style="display:none">${gap.map(row).join('')}</div>
             <div class="co-acts" style="display:flex;align-items:center;gap:10px;margin-top:5px">
+              <button class="btn bp bs" style="font-size:var(--fs-10_5);padding:2px 8px" title="이 기업 담당자를 마스터DB에 넣어요"
+                onclick="openCoContactAdd('${escAttr(c.key)}')">＋ 담당자 추가</button>
               ${gap.length ? `<button id="co-gaps-btn-${escapeHtml(c.key)}" class="btn bs" style="font-size:var(--fs-10_5);padding:2px 8px"
                 onclick="toggleCoGaps('${escAttr(c.key)}')">＋ 정보 추가 ${gap.length}</button>` : ''}
               ${c.catCode ? '' : `<button class="btn bs" style="font-size:var(--fs-10_5);padding:2px 8px"

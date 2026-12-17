@@ -19,6 +19,11 @@
    의심은 기본으로 «새 사람»으로 넣고 따로 모아 보여 준다 — 남의 행사 기록이 붙는 것보다
    한 사람이 둘인 편이 고치기 쉽다(«중복 찾기»로 합친다). onSuspect:'skip'이면 넣지 않는다.
 
+   sameRule:'org-contact' — 기업이 정해진 자리(기업DB 상세 «담당자 추가», 2026-12-17)에서 쓴다.
+     같은 기업(org_id 또는 소속 이름)이고 메일이나 전화 끝 8자리가 맞고 이름도 맞을 때만 같은 사람이다.
+     «이름+소속»만 같거나(연락처가 다르거나 없음) 다른 기업에 같은 메일·전화가 있으면 의심 — 새 사람으로 넣는다.
+     기본값(위 기준)은 그대로라 엑셀 업로드와의 짝은 바뀌지 않는다.
+
    쓰는 법 — 스크립트:
      const { runImport } = require('../contact-upsert');
      runImport({ name: 'BK2026 연사', source: '연사 명단 · BIO KOREA 2026' }, async ({ client, put }) => {
@@ -76,7 +81,7 @@ function tidy(raw){
   return v;
 }
 
-async function contactUpserter(client, { source = '', onSuspect = 'new', orgKind } = {}){
+async function contactUpserter(client, { source = '', onSuspect = 'new', orgKind, sameRule = '' } = {}){
   const resolveOrg = await orgResolver(client, { source: source || '연락처 소속', ...(orgKind ? { kind: orgKind } : {}) });
   const nextId = await contactIdAllocator(client);
   const byMail = new Map(), byTel = new Map(), byName = new Map();
@@ -90,8 +95,32 @@ async function contactUpserter(client, { source = '', onSuspect = 'new', orgKind
 
   const stat = { created: 0, attached: 0, by: {}, suspects: [], skipped: 0, filled: 0 };
 
+  /* 기업이 정해진 자리의 같은 사람 찾기 — 같은 기업 + 연락처(메일·전화) + 이름이 모두 맞아야 같은 사람 */
+  function matchOrgContact(v){
+    const orgs = orgKeys(v);
+    const inOrg = (c) => (v.org_id && s(c.org_id) === s(v.org_id)) || orgKeys(c).some((k) => orgs.includes(k));
+    const mails = [v.email1, v.email2].map(mailKey).filter(Boolean);
+    const tels = [v.phone1, v.phone2].map(telKey).filter(Boolean);
+    const viaMail = [...new Set(mails.flatMap((k) => byMail.get(k) || []))];
+    const viaTel = [...new Set(tels.flatMap((k) => byTel.get(k) || []))];
+    for (const [list, by] of [[viaMail, '기업+메일'], [viaTel, '기업+전화']]) {
+      const c = list.find((x) => inOrg(x) && sameName(v, x));
+      if (c) return { contact: c, by };
+    }
+    const sameNamed = [...new Set(nameKeys(v).flatMap((k) => byName.get(k) || []))];
+    const namedInOrg = sameNamed.find(inOrg);
+    if (namedInOrg) return { suspect: namedInOrg, why: '이 기업에 이름이 같은 사람이 있어요 — 메일·전화가 달라요' };
+    const inOrgOther = [...viaMail, ...viaTel].find(inOrg);
+    if (inOrgOther) return { suspect: inOrgOther, why: '이 기업에 메일·전화가 같은데 이름이 다른 사람이 있어요' };
+    const elsewhere = [...viaMail, ...viaTel][0];
+    if (elsewhere) return { suspect: elsewhere, why: '메일·전화가 같은 사람이 다른 기업에 있어요' };
+    if (sameNamed.length) return { suspect: sameNamed[0], why: '이름만 같아요' };
+    return {};
+  }
+
   /* 같은 사람 찾기 — { contact, by } 또는 { suspect } 또는 {} */
   function match(v){
+    if (sameRule === 'org-contact') return matchOrgContact(v);
     const mails = [v.email1, v.email2].map(mailKey).filter(Boolean);
     let other = null;
     for (const k of mails) for (const c of byMail.get(k) || []) {
