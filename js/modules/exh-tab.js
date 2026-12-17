@@ -1068,7 +1068,7 @@ function exhListCountHtml(all, shown){
   const filtered = !!bookN || base.length !== all.length || ['cancelled', 'refund', 'removed'].includes(exhUi.exhFilter);
   return `<span class="exh-ff-ct">${filtered
       ? `<b>${shown.length}곳</b> 보는 중${bookN ? ` (${BOOK_ONLY_LABEL} ${bookN}곳 포함)` : ''} <span class="exh-ff-sub">/ 전체 ${all.length}곳</span>`
-      : `전체 <b>${all.length}곳</b> <span class="exh-ff-sub">· ${booths}부스${countries ? ` · ${countries}개국` : ''}${
+      : `전체 <b>${all.length}곳</b> <span class="exh-ff-sub"><span title="신청서·부스 배정 전 기업도 센 숫자예요 — 요약 보기는 확정 기업만 셉니다">(확정 전 포함)</span> · ${booths}부스${countries ? ` · ${countries}개국` : ''}${
           dueTxt ? ` · 미수금 <b class="am">${dueTxt}</b>` : ''}</span>`}
     <button class="exh-sum-go" onclick="setExhView('dash')" title="참가 구성·단계별 진행·정산·처리 필요를 한 화면에">요약 보기 ›</button></span>`;
 }

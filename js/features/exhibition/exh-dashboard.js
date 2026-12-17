@@ -326,7 +326,7 @@ function renderDashboard(all, sum){
               // 타입은 눌러서 그 부스 기업 목록으로 간다 — 센 숫자를 눌렀는데
               // 아무 일이 없으면 셀 수만 있고 쓸 수는 없는 숫자가 된다
               `<span class="pill ${cls || gradeCls(k)}"${
-                clickable ? ` onclick="setBoothTypeFil('${escAttr(k)}')" style="cursor:pointer" title="${escapeHtml(k)} 부스 기업 보기"` : ''
+                clickable ? ` onclick="setBoothTypeFil('${escAttr(k)}')" style="cursor:pointer" title="${escapeHtml(k)} 부스 기업 보기 — 확정 전 기업도 목록에는 보여요"` : ''
               }>${escapeHtml(k)} ${cnt[k]}${unit}</span>`).join('')}
             ${none ? `<span class="pill p-amber" title="부스 타입이 비어 있는 기업의 부스예요">타입 미지정 ${none}부스</span>` : ''}
           </div></div>`;
