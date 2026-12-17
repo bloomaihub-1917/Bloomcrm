@@ -573,6 +573,8 @@ tr.row-sel{background:var(--ad)}
 .empty svg{width:30px;height:30px;opacity:.3}.empty p{font-size:var(--fs-11)}
 .mw{position:fixed;inset:0;background:rgba(0,0,0,.22);z-index:200;display:none;align-items:center;justify-content:center}
 .mw.on{display:flex}
+/* 창이 열려 있는 동안 하루 한 번 알림(#health-toast, data-health.js)은 숨긴다 — 모바일에서 창 단추를 가리지 않게. 창을 닫으면 다시 보인다 */
+body:has(.mw.on) #health-toast{display:none}
 .modal{background:var(--W);border-radius:var(--rx);width:470px;max-height:84vh;overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--shl)}
 .mh{padding:14px 18px;border-bottom:1px solid var(--i6);display:flex;align-items:center;background:var(--i9)}
 .mt2{font-size:var(--fs-14);font-weight:700;color:var(--i0);flex:1;letter-spacing:-.01em}

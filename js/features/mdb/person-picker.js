@@ -237,7 +237,7 @@ export async function personPickerSave(force){
     const other = otherOrgContact(u, fo.id);
     if(other){
       pk.check = null;
-      pk.done = { warn: true, text: `저장했어요 — ${otherOrgNote(other)} 옮겨야 하면 Master DB에서 그 사람의 소속을 고쳐 주세요.` };
+      pk.done = { warn: true, text: `이 기업 담당자로는 저장하지 않았어요 — ${otherOrgNote(other)} 옮겨야 하면 Master DB에서 그 사람의 소속을 고쳐 주세요.` };
       render(); return;
     }
     if(!u.created && force !== true){
