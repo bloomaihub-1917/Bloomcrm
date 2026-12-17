@@ -1,4 +1,4 @@
-/* 요약 탭 «확정 기업» 기준과 부스 숫자(오너 12-17) — node --test backend-node/test/exh-summary-confirmed.test.js */
+/* 요약 탭 «부스 참여» 기준과 부스 숫자(오너 12-17) — node --test backend-node/test/exh-summary-confirmed.test.js */
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
@@ -21,20 +21,27 @@ function browserish(){
   globalThis.document ??= el; globalThis.addEventListener ??= () => {};
 }
 
-test('확정 = 신청서 받음 또는 부스 배정(배정 확정·부스 번호) — 둘 다 없으면 확정 전', async () => {
-  const { exhConfirmed, appReceived, boothAssigned } = await js('domain/exh-done.js');
-  assert.equal(exhConfirmed({ app_received_at: '2026-12-01' }), true);
-  assert.equal(exhConfirmed({ app_received: 'yes' }), true);
-  assert.equal(exhConfirmed({ booth_confirmed: 'yes' }), true);
-  assert.equal(exhConfirmed({ booth_confirmed_at: '2026-12-02' }), true);
-  assert.equal(exhConfirmed({ booth_no: 'A-1' }), true);
-  assert.equal(exhConfirmed({}), false);
-  assert.equal(exhConfirmed({ app_received: 'no', booth_no: '  ', booth_confirmed: '' }), false);
+test('부스 참여 = 부스 번호 또는 배정 확정 — 신청서만 받은 곳은 신청 중, 협력사·부스 진행 안함·공동 부스·취소·뺌은 빠진다', async () => {
+  const { exhParticipation, boothParticipant, appReceived, boothAssigned } = await js('domain/exh-done.js');
+  assert.equal(exhParticipation({ booth_confirmed: 'yes' }), 'booth');
+  assert.equal(exhParticipation({ booth_confirmed_at: '2026-12-02' }), 'booth');
+  assert.equal(exhParticipation({ booth_no: 'A-1' }), 'booth');
+  assert.equal(exhParticipation({ app_received_at: '2026-12-01' }), 'pre');   // 949005d에서는 확정이었다
+  assert.equal(exhParticipation({ app_received: 'yes' }), 'pre');
+  assert.equal(exhParticipation({}), 'pre');
+  assert.equal(exhParticipation({ app_received: 'no', booth_no: '  ', booth_confirmed: '' }), 'pre');
+  assert.equal(exhParticipation({ scope: 'book', booth_no: '1' }), 'book');
+  assert.equal(exhParticipation({ booth_type: 'No Booth', booth_confirmed: 'yes' }), 'etc');
+  assert.equal(exhParticipation({ booth_shared: 'yes', booth_no: '1' }), 'etc');
+  assert.equal(exhParticipation({ status: '취소', booth_no: '1' }), 'off');
+  assert.equal(exhParticipation({ status: '제외', booth_no: '1' }), 'off');
+  assert.equal(boothParticipant({ booth_no: '1' }), true);
+  assert.equal(boothParticipant({ app_received: 'yes' }), false);
   assert.equal(appReceived({ app_received_at: ' ' }), false);
   assert.equal(boothAssigned({ booth_confirmed_at: null }), false);
 });
 
-test('요약 명단 — 확정만 list, 확정 전은 pending, 협력사는 book(확정이어도), 취소·뺌은 어디에도 없다', async () => {
+test('요약 명단 — 부스 참여만 list, 신청 중은 pending, 협력사는 book(번호가 있어도), 부스 진행 안함·공동 부스는 etc, 취소·뺌은 어디에도 없다', async () => {
   browserish();
   const S = await js('state.js'), C = await js('features/exhibition/exh-calc.js');
   S.EXHIBITORS.length = 0;
@@ -43,13 +50,17 @@ test('요약 명단 — 확정만 list, 확정 전은 pending, 협력사는 book
     { id: 'b', event_id: 'E', status: '준비중', booth_confirmed: 'yes' },
     { id: 'c', event_id: 'E', status: '준비중' },
     { id: 'd', event_id: 'E', status: '준비중', scope: 'book', booth_no: '1' },
-    { id: 'e', event_id: 'E', status: '취소', app_received: 'yes' },
-    { id: 'f', event_id: 'E', status: '제외', app_received: 'yes' },
+    { id: 'e', event_id: 'E', status: '취소', booth_no: '2' },
+    { id: 'f', event_id: 'E', status: '제외', booth_no: '3' },
+    { id: 'g', event_id: 'E', status: '준비중', booth_no: '4' },
+    { id: 'h', event_id: 'E', status: '준비중', booth_type: 'No Booth', booth_confirmed: 'yes' },
+    { id: 'i', event_id: 'E', status: '준비중', booth_shared: 'yes', booth_no: '4' },
   );
   const s = C.summaryExhibitors('E');
-  assert.equal(ids(s.list), 'a,b');
-  assert.equal(ids(s.pending), 'c');
+  assert.equal(ids(s.list), 'b,g');
+  assert.equal(ids(s.pending), 'a,c');
   assert.equal(ids(s.book), 'd');
+  assert.equal(ids(s.etc), 'h,i');
 });
 
 test('부스 숫자 — 한 기업 부스 수는 boothQtyInfo 하나, 타입 칩 + 타입 미지정 = 부스 합, 미배정은 기업 수(공동 부스 뺌)', async () => {

@@ -1,4 +1,4 @@
-/* 여러 기업에 메일 — 확정/미정/해당 없음 판정과 안내 한 줄(오너 12-16). node --test backend-node/test/exh-bulkmail-conf.test.js */
+/* 여러 기업에 메일 — 부스 참여/신청 중/협력사/기타 판정과 안내 한 줄(오너 12-16·12-17). node --test backend-node/test/exh-bulkmail-conf.test.js */
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
@@ -19,36 +19,41 @@ async function load(f){
 }
 const notice = async (o) => (await load('exh-bulkmail.js')).confNotice(o);
 
-const n = { yes: 5, no: 2, na: 3, all: 10 };
+const n = { booth: 5, pre: 2, book: 3, etc: 0, all: 10 };
 
-test('판정 — 부스 진행 안함·공동부스 손님·협력사는 확정을 눌렀어도 해당 없음, 나머지는 배정 확정으로 가른다', async () => {
+test('판정 — 협력사가 먼저, 부스 진행 안함·공동부스 손님은 기타, 나머지는 부스 번호 또는 배정 확정이면 부스 참여', async () => {
   const { confKind } = await load('exh-tab.js');
   const ok = { booth_confirmed: 'yes' };
-  for (const x of [{ booth_type: 'No Booth' }, { booth_shared: 'yes', booth_no: '39' }, { scope: 'book' }]) {
-    assert.equal(confKind(x), 'na'); assert.equal(confKind({ ...x, ...ok }), 'na');
+  assert.equal(confKind({ scope: 'book' }), 'book'); assert.equal(confKind({ scope: 'book', booth_no: '1', ...ok }), 'book');
+  for (const x of [{ booth_type: 'No Booth' }, { booth_shared: 'yes', booth_no: '39' }]) {
+    assert.equal(confKind(x), 'etc'); assert.equal(confKind({ ...x, ...ok }), 'etc');
   }
-  assert.equal(confKind(ok), 'yes');                                    // 번호 없이 확정
-  assert.equal(confKind({ booth_confirmed_at: '2026-12-01' }), 'yes');
-  assert.equal(confKind({ booth_no: 'A-1' }), 'no');                    // 번호만 있으면 미정
-  assert.equal(confKind({ grade: '자문위원' }), 'no');                  // 등급만으로는 부스가 없다고 보지 않는다
-  assert.equal(confKind({ host_key: 'parent', ...ok }), 'yes');         // 모기업만 적힌 예하 기업은 제 부스가 있을 수 있다
+  assert.equal(confKind(ok), 'booth');                                  // 번호 없이 확정
+  assert.equal(confKind({ booth_confirmed_at: '2026-12-01' }), 'booth');
+  assert.equal(confKind({ booth_no: 'A-1' }), 'booth');                 // 번호가 있으면 배정된 것(12-17)
+  assert.equal(confKind({ app_received: 'yes' }), 'pre');               // 신청서만 받은 곳은 신청 중
+  assert.equal(confKind({ grade: '자문위원' }), 'pre');                 // 등급만으로는 부스가 없다고 보지 않는다
+  assert.equal(confKind({ host_key: 'parent', ...ok }), 'booth');       // 모기업만 적힌 예하 기업은 제 부스가 있을 수 있다
+  assert.equal(confKind({ status: '취소', booth_no: '1' }), 'off');
+  assert.equal(confKind({ status: '제외', booth_no: '1' }), 'off');
 });
-test('«확정»에서 열면 뺀 미정·해당 없음 수와, 다른 보기에서는 달라진다는 말', async () => {
-  const r = await notice({ conf: 'yes', cut: 'yes', fromConf: true, n });
-  assert.equal(r.text, '확정 5곳만(미정 2곳·해당 없음 3곳 제외)');
-  assert.match(r.why, /다른 보기에서 열면 미정·해당 없음도 받아요/);
+test('«부스 참여»에서 열면 뺀 쪽 수와, 다른 보기에서는 달라진다는 말', async () => {
+  const r = await notice({ conf: 'booth', cut: 'booth', fromConf: true, n });
+  assert.equal(r.text, '부스 참여 5곳만(신청 중(부스 전) 2곳·협력사 3곳 제외)');
+  assert.match(r.why, /다른 보기에서 열면 신청 중\(부스 전\)·협력사도 받아요/);
 });
-test('«미정»·«해당 없음»에서 열었을 때', async () => {
-  assert.equal((await notice({ conf: 'no', cut: 'no', fromConf: true, n })).text, '미정 2곳만(확정 5곳·해당 없음 3곳 제외)');
-  assert.equal((await notice({ conf: 'na', cut: 'na', fromConf: true, n })).text, '해당 없음 3곳만(확정 5곳·미정 2곳 제외)');
+test('«신청 중»·«협력사»에서 열었을 때', async () => {
+  assert.equal((await notice({ conf: 'pre', cut: 'pre', fromConf: true, n })).text, '신청 중(부스 전) 2곳만(부스 참여 5곳·협력사 3곳 제외)');
+  assert.equal((await notice({ conf: 'book', cut: 'book', fromConf: true, n })).text, '협력사 3곳만(부스 참여 5곳·신청 중(부스 전) 2곳 제외)');
 });
 test('다른 보기에서 열면 모두 받는다고 적는다', async () => {
-  const r = await notice({ conf: 'all', cut: 'yes', fromConf: false, n });
-  assert.equal(r.text, '확정 5곳·미정 2곳·해당 없음 3곳 모두');
-  assert.match(r.why, /«진행 단계»에서 «확정»만 보던 중에 열면 확정만 받아요/);
+  const r = await notice({ conf: 'all', cut: 'booth', fromConf: false, n });
+  assert.equal(r.text, '부스 참여 5곳·신청 중(부스 전) 2곳·협력사 3곳 모두');
+  assert.match(r.why, /기업리스트에서 «부스 참여»만 보던 중에 열면 그쪽만 받아요/);
 });
-test('뺄 곳이 없으면 안내도 없고, 0곳인 쪽은 적지 않으며, 확정이 0곳이면 안내가 남는다', async () => {
-  assert.equal(await notice({ conf: 'yes', cut: 'yes', fromConf: true, n: { yes: 5, no: 0, na: 0 } }), null);
-  assert.equal((await notice({ conf: 'yes', cut: 'yes', fromConf: true, n: { yes: 5, no: 2, na: 0 } })).text, '확정 5곳만(미정 2곳 제외)');
-  assert.equal((await notice({ conf: 'yes', cut: 'yes', fromConf: true, n: { yes: 0, no: 2, na: 0 } })).text, '확정 0곳만(미정 2곳 제외)');
+test('뺄 곳이 없으면 안내도 없고, 0곳인 쪽은 적지 않으며, 부스 참여가 0곳이면 안내가 남는다', async () => {
+  const z = { booth: 0, pre: 0, book: 0, etc: 0 };
+  assert.equal(await notice({ conf: 'booth', cut: 'booth', fromConf: true, n: { ...z, booth: 5 } }), null);
+  assert.equal((await notice({ conf: 'booth', cut: 'booth', fromConf: true, n: { ...z, booth: 5, pre: 2 } })).text, '부스 참여 5곳만(신청 중(부스 전) 2곳 제외)');
+  assert.equal((await notice({ conf: 'booth', cut: 'booth', fromConf: true, n: { ...z, pre: 2 } })).text, '부스 참여 0곳만(신청 중(부스 전) 2곳 제외)');
 });

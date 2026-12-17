@@ -6,8 +6,8 @@
    기업마다 남지 않는다. 그래서 기업마다 따로 한 통씩 보내고 그 기업 기록에 남긴다.
 
    - 받는 곳: 지금 전시 목록에서 걸러 보고 있는 기업(visibleList) 중 체크한 곳. 협력사는 어느 보기에서 열어도
-     기본으로 빼고, «보기»를 켠 때만 넣는다(기업리스트의 «보기» 또는 이 창의 «보기», 오너 12-16 — mailList)
-     «진행 단계»에서 확정/미정/해당 없음만 보던 중에 열면 그쪽만 받고, 다른 보기에서 열면 모두 받는다 — 창 머리 한 줄(confBarHtml)이
+     기본으로 빼고, 기업리스트에서 «협력사»·«전체»를 보던 중이거나 이 창의 «보기»를 켠 때만 넣는다(오너 12-16·12-17 — mailList)
+     기업리스트에서 «부스 참여 / 신청 중(부스 전) / 협력사 / 기타» 한 쪽만 보던 중에 열면 그쪽만 받고, 다른 보기에서 열면 모두 받는다 — 창 머리 한 줄(confBarHtml)이
      몇 곳을 뺐는지·넣었는지 말하고, 그 자리에서 바꾼다
      보낼 차례인 곳이 미리 골라진다(exhMailState). 부스 변경 안내는 알린 부스와 지금
      부스가 다른 곳만 잡힌다(exh-mail.js boothChange)
@@ -29,7 +29,7 @@ import { pendingMarkMsg } from '../shared/mail/pending-mark.js';
 import { escapeHtml, escAttr, nowStamp } from '../utils.js';
 import { normalizeCompanyKey } from '../domain/org-names.js';
 import { BOOK_ONLY_LABEL, isBookOnly, withoutBookOnly } from '../domain/exh-scope.js';
-import { confLabel, confRest, countConf, splitConf } from '../features/exhibition/exh-ui.js';
+import { CONF_KINDS, confLabel, confRest, countConf, splitConf } from '../features/exhibition/exh-ui.js';
 import { isOff } from '../features/exhibition/exh-calc.js';
 /* exhFollowOf(리마인더 차례)는 진행 단계(STEPS·cellState)로 정해져 전시 탭에 둔다 — 전시 탭이 이 파일을 import하지 않게 */
 import { visibleList, confCut, confKind, mailWithBook, exhNames, exhContacts, exhMailCtx, exhLocked, exhLockNotice, STEPS, recordState, exhFollowOf } from './exh-tab.js';
@@ -44,7 +44,7 @@ import { cleanHtml, htmlToText, looksHtml } from '../shared/mail/html-body.js';
 import { aiDraftHtml, registerAiDraft } from '../shared/mail/ai-mail-draft.js';
 import './exh-mail-editor.js';
 
-let bm = null;   // { withBook(협력사도 넣나), conf(yes 확정만 | no 미정만 | na 해당 없음만 | all), cut(conf를 좁힐 때 남기는 쪽), fromConf(진행 단계에서 좁혀 둔 채 열었나), evKey, ids:Set, step, variant, lang, who, tpl, sending, pi, failed:Set, photos }
+let bm = null;   // { withBook(협력사도 넣나), conf(booth 부스 참여만 | pre 신청 중만 | book 협력사만 | etc 기타만 | all — exh-ui.js CONF_TABS), cut(conf를 좁힐 때 남기는 쪽), fromConf(기업리스트에서 한 쪽으로 좁혀 둔 채 열었나), evKey, ids:Set, step, variant, lang, who, tpl, sending, pi, failed:Set, photos }
 const isLib = (key) => String(key || '').startsWith('lib:');
 
 /* ── 기업별 사진 폴더 ──
@@ -261,7 +261,7 @@ const confPool = () => visibleList({ withBook: true, anyConf: true });   // 협�
 const mailPool = () => splitConf(confPool(), bm.conf, confKind);
 const mailList = () => withoutBookOnly(mailPool(), !bm.withBook);
 const shownList = () => mailList().filter(x => !bm.langF || (enOf(x) ? 'en' : 'ko') === bm.langF);
-/* 넣기·빼기(협력사, 확정/미정) — 새로 들어온 곳은 보낼 차례만 더 고르고, 빠진 곳은 고른 것에서도 지운다(다른 기업 체크는 그대로) */
+/* 넣기·빼기(협력사, 부스 참여/신청 중 등) — 새로 들어온 곳은 보낼 차례만 더 고르고, 빠진 곳은 고른 것에서도 지운다(다른 기업 체크는 그대로) */
 function changeList(change){
   if(!bm || bm.sending) return;
   const was = new Set(mailList().map(x => x.id));
@@ -280,17 +280,17 @@ function bookBarHtml(){
     title="프로그램북에만 실리는 ${BOOK_ONLY_LABEL}예요 — 기본으로 빼고 보냅니다">${bm.withBook
       ? `${BOOK_ONLY_LABEL} ${n}곳 포함 · <b>빼기</b>` : `${BOOK_ONLY_LABEL} ${n}곳 뺌 · <b>보기</b>`}</button>` : '';
 }
-/* 창 머리 한 줄 — 같은 창인데 «진행 단계»에서 열면 확정만, 다른 보기에서 열면 미정·해당 없음까지 받는다. 어느 쪽인지 글로 적는다(휴대폰에는 title이 안 보인다).
-   취소 기업을 보던 중이면 확정/미정이 없으니 두지 않는다. n: countConf 결과 */
+/* 창 머리 한 줄 — 같은 창인데 기업리스트에서 한 쪽(부스 참여 등)만 보던 중에 열면 그쪽만, 다른 보기에서 열면 모두 받는다. 어느 쪽인지 글로 적는다(휴대폰에는 title이 안 보인다).
+   취소 기업을 보던 중이면 가를 쪽이 없으니 두지 않는다. n: countConf 결과 */
 export function confNotice({ conf, cut, fromConf, n }){
   const rest = confRest(n, cut);
   if(!rest) return null;   // 뺄 곳이 없으면 어디서 열어도 받는 곳이 같다
-  const keep = confLabel(cut), drop = ['yes', 'no', 'na'].filter(k => k !== cut && n[k]).map(confLabel).join('·');
+  const keep = confLabel(cut), drop = CONF_KINDS.filter(k => k !== cut && n[k]).map(confLabel).join('·');
   return conf === 'all'
     ? { text: `${keep} ${n[cut]}곳·${rest} 모두`, act: `${keep}만`,
-        why: fromConf ? `${drop}도 넣었어요` : '지금 목록은 확정 여부로 좁혀 있지 않아요 — «진행 단계»에서 «확정»만 보던 중에 열면 확정만 받아요' }
+        why: fromConf ? `${drop}도 넣었어요` : `지금 목록은 한 쪽으로 좁혀 있지 않아요 — 기업리스트에서 «${confLabel('booth')}»만 보던 중에 열면 그쪽만 받아요` }
     : { text: `${keep} ${n[cut]}곳만(${rest} 제외)`, act: '보기',
-        why: fromConf ? `«진행 단계»에서 «${keep}»을 보던 중이라서예요 — 다른 보기에서 열면 ${drop}도 받아요` : `${drop}을 뺐어요` };
+        why: fromConf ? `기업리스트에서 «${keep}»을 보던 중이라서예요 — 다른 보기에서 열면 ${drop}도 받아요` : `${drop}을 뺐어요` };
 }
 function confBarHtml(){
   const base = withoutBookOnly(confPool(), !bm.withBook);
@@ -305,7 +305,7 @@ export function bmLangF(v){ if(!bm || bm.sending) return; bm.langF = v; render()
 /* stepKey를 주면 그 단계가 골라진 채로 연다(전시 메일 단계 편집 창의 «📨 여러 기업에») */
 export async function openExhBulkMail(stepKey){
   if(bm?.sending){ alert('여러 기업에 메일을 보내는 중이에요 — 다 보낸 뒤에 다시 열어 주세요.'); return; }
-  const list = confPool();   // 협력사만·미정만 남은 목록이어도 창은 열고, 창 안 «협력사 N곳 뺌 · 보기»·«확정 0곳만(미정 N곳 제외)»로 알린다
+  const list = confPool();   // 협력사만·미정만 남은 목록이어도 창은 열고, 창 안 «협력사 N곳 뺌 · 보기»·«부스 참여 0곳만(신청 중 N곳 제외)»로 알린다
   if(!list.length){ alert('지금 전시 목록에 기업이 없어요 — 전시 탭에서 행사를 열고 보내 주세요.'); return; }
   const evKey = list[0].event_id;
   const steps = exhMailSteps(evKey);
@@ -313,7 +313,7 @@ export async function openExhBulkMail(stepKey){
   const st = steps.find(s => s.key === stepKey) || steps[0];
   const cut = confCut();
   const conf = cut ? cut.k : 'all';
-  bm = { withBook: mailWithBook(), conf, cut: cut ? conf : 'yes', fromConf: !!cut, evKey, ids: new Set(), step: st.key, variant: '', lang: 'auto', who: 'primary', tpl: pickTpl(evKey, st.key),
+  bm = { withBook: mailWithBook(), conf, cut: cut ? conf : 'booth', fromConf: !!cut, evKey, ids: new Set(), step: st.key, variant: '', lang: 'auto', who: 'primary', tpl: pickTpl(evKey, st.key),
     sending: false, pi: 0, failed: new Set() };
   pickTurn();
   await loadMailFiles(evKey);

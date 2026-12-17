@@ -3,8 +3,8 @@
    (modules/exh-tab.js에서 옮겼다 — 탭 화면 파일에 기대지 않게)
 ═══════════════════════════════════════════════════════════════ */
 
-import { REMOVED_LABEL, isBookOnly, isRemoved } from '../../domain/exh-scope.js';
-import { exhConfirmed } from '../../domain/exh-done.js';
+import { CANCELLED, REMOVED_LABEL, isRemoved } from '../../domain/exh-scope.js';
+import { exhParticipation } from '../../domain/exh-done.js';
 import { EXH_CFG, EXHIBITORS, API_BASE_URL, currentUser, exhibitorsForEvent, exhEvent, appsFor, getExhibitorById, invoicesFor, liveItemsFor, openInquiriesFor, paymentsFor, taxInvoicesFor } from '../../state.js';
 import { resolveDue } from '../../shared/mail/follow-up.js';
 
@@ -13,7 +13,7 @@ import { resolveDue } from '../../shared/mail/follow-up.js';
 ══════════════════════════════════════════ */
 /* 참가 취소된 기업은 지우지 않고 상태로 남긴다 — 왜 빠졌는지 나중에 알 수 있어야 하고,
    그동안 주고받은 문의·정산 기록도 보존해야 하기 때문. 기본 목록과 집계에서는 빠진다. */
-export const CANCELLED = '취소';
+export { CANCELLED };
 /* 참가 취소 또는 리스트에서 뺀 기업 — 줄을 흐리게 하고 할 일·손 체크를 막는 자리에서 함께 본다 */
 export const isOff = (x) => x.status === CANCELLED || isRemoved(x);
 export const offLabel = (x) => isRemoved(x) ? REMOVED_LABEL : '참가 취소';
@@ -26,14 +26,16 @@ export function activeExhibitors(evKey){
 }
 
 /* 요약 숫자의 정본 명단(오너 12-17) — 요약 맨 위·«부스 현황»·«정산 현황»이 이 list 하나로 센다.
-   list    = 확정 기업(exhConfirmed: 신청서 받음 또는 부스 배정). 협력사는 넣지 않는다
-   pending = 확정 전 기업 — 요약 숫자에서 빠지고 기업리스트에는 그대로 보인다
-   book    = 협력사 — 참가기업 수에 섞지 않고 따로 «협력사 N곳»으로 보인다
-   취소·리스트에서 뺌은 activeExhibitors에서 이미 빠졌다. */
+   가르는 기준은 domain/exh-done.js exhParticipation 하나다.
+   list    = 부스 참여(부스 번호 또는 배정 확정)
+   pending = 신청 중(부스 전) — 요약 숫자에서 빠지고 기업리스트 «신청 중» 보기에 있다
+   book    = 협력사 — 참가기업 수에 섞지 않고 따로 «협력사 N곳»
+   etc     = 부스 진행 안함·공동 부스 — 제 부스가 없어 빠진다
+   취소·리스트에서 뺌은 activeExhibitors에서 이미 빠졌다(판정도 off). */
 export function summaryExhibitors(evKey){
-  const act = activeExhibitors(evKey);
-  const own = act.filter(x => !isBookOnly(x));
-  return { list: own.filter(exhConfirmed), pending: own.filter(x => !exhConfirmed(x)), book: act.filter(isBookOnly) };
+  const by = { booth: [], pre: [], book: [], etc: [], off: [] };
+  activeExhibitors(evKey).forEach(x => by[exhParticipation(x)].push(x));
+  return { list: by.booth, pending: by.pre, book: by.book, etc: by.etc };
 }
 
 /* 층은 층이 나뉜 행사(KIC 등)에서만 쓴다 — 일반 전시는 층이 없어 빈 칸·빈 열만 남았다(오너 지시, 2026-12-08).

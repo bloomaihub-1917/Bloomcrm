@@ -1632,5 +1632,7 @@ tr.xs-off td{background:var(--i9);color:var(--i4)}
   .xs-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
   .xs-chip{flex:none}
   .xs-chips-gap{display:none}
+  /* 기업리스트 보기 단추(부스 참여·신청 중·협력사·기타·전체)는 옆으로 밀어 숨기지 않고 줄을 바꿔 다 보인다(오너 12-17 «한 번 눌러 볼 수 있게») */
+  #exh-conf.xs-chips{flex-wrap:wrap;overflow-x:visible}
   .xs-legend{display:none}
 }

@@ -18,3 +18,12 @@ export const isBookOnly = (x) => !!x && x.scope === 'book';
 
 /* hide가 켜져 있으면 협력사를 뺀 목록, 아니면 그대로 */
 export const withoutBookOnly = (list, hide) => (hide ? list.filter((x) => !isBookOnly(x)) : list);
+
+/* 참가 취소 — exhibitors.status의 값. 정본 이름은 exh-calc.js CANCELLED(같은 값을 다시 내보낸다) */
+export const CANCELLED = '취소';
+
+/* 부스 진행 안함(booth_type 'No Booth')·공동 부스(booth_shared) — 판별 정본. 이름·설명은 modules/exh-tab.js가 다시 내보낸다.
+   «부스 참여» 판정(domain/exh-done.js exhParticipation)이 쓰려고 여기로 옮겼다(12-17) */
+export const NO_BOOTH_TYPE = 'No Booth';
+export const isNoBooth = (x) => !!x && x.booth_type === NO_BOOTH_TYPE;
+export const isSharedBooth = (x) => !!x && x.booth_shared === 'yes';
