@@ -17,7 +17,7 @@ import { ffButtonHtml, ffChipsHtml, ffPanelHtml, ffGroup } from '../shared/filte
 import { fitOverflow } from '../shared/overflow-more.js';
 import { seoulDay } from '../domain/today-tm.js';
 import { SELF_BUILD_TYPE, boothKindOf, isSelfBuild } from '../domain/booth-kind.js';   // 부스 타입 → 독립/간판/출력
-import { boothConfirmed, boothNoText, equipOrderState, graphicOrdered } from '../domain/exh-done.js';   // 그래픽 해당·비품 발주·배정 확정 판정
+import { boothAssigned, boothConfirmed, boothNoText, equipOrderState, graphicOrdered } from '../domain/exh-done.js';   // 그래픽 해당·비품 발주·배정 확정 판정
 import { BOOK_ONLY_LABEL, REMOVED_LABEL, isBookOnly, withoutBookOnly } from '../domain/exh-scope.js';   // 협력사(부스 없이 프로그램북에만) 이름·판별·숨기기 필터   // 오늘 = 서울 날짜 YYYY-MM-DD
 import {
   EXHIBITORS, EXH_ITEMS, EXH_INVOICES, EXH_TAX, EXH_PAYMENTS, EXH_LOGS, EXH_CFG,
@@ -158,7 +158,7 @@ export function setPayFil(v){ exhUi.payFil = exhUi.payFil === v && v !== 'all' ?
 /* 41개 함수를 ../features/exhibition/exh-calc.js로 옮겼다 — 이 파일에서도 쓰고, 옛 경로로 가져가는 곳도 있어 다시 내보낸다 */
 import { num, EXH_ROLES, activeExhibitors, reloadExhibitors, CANCELLED, money, TCELL, TPILL, liveInvoices, currencyOf, mixedCurrency, isBillable, billableItems, EXRENTAL_CHANNEL, isExrentalApp, exrentalBilled, ourBillableItems, needsReissue, billedAmount, invoiceGap, billedByCategory, isDoneRefund, isPendingRefund, paidAmount, paidBreakdown, pendingRefunds, payGroup, taxNeed, settleByCurrency, payDueDate, settleState, isOwing, isOverdue, isWaiting, refundDue, TAX_STAGES, GRAPHIC_STAGES, stageOf, stageAge, exhibitorTradeFor, fmtMoney, exhCfg, setExhCfg, daysSince, eventDeadlines } from '../features/exhibition/exh-calc.js';
 import { boothQtyInfo, isOff } from '../features/exhibition/exh-calc.js';   // 청구 부스 수 ≠ 실제 필터
-import { eventUsesFloor } from '../features/exhibition/exh-calc.js';  // 층 없는 행사는 요약의 층 칸을 숨긴다
+import { eventUsesFloor, summaryExhibitors } from '../features/exhibition/exh-calc.js';  // 층 없는 행사는 요약의 층 칸을 숨긴다
 import { categorySummary } from '../features/exhibition/exh-category.js';  // 요약의 카테고리별 기업·부스 수
 export { EXH_ROLES, activeExhibitors, reloadExhibitors, CANCELLED, money, TCELL, TPILL, liveInvoices, currencyOf, mixedCurrency, isBillable, billableItems, EXRENTAL_CHANNEL, isExrentalApp, exrentalBilled, ourBillableItems, needsReissue, billedAmount, invoiceGap, billedByCategory, isDoneRefund, isPendingRefund, paidAmount, paidBreakdown, pendingRefunds, payGroup, taxNeed, settleByCurrency, payDueDate, settleState, isOwing, isOverdue, isWaiting, refundDue, TAX_STAGES, GRAPHIC_STAGES, stageOf, stageAge, exhibitorTradeFor, fmtMoney, exhCfg, setExhCfg, daysSince, eventDeadlines } from '../features/exhibition/exh-calc.js';
 
@@ -717,7 +717,7 @@ function exhFilterChipsHtml(withSteps, shown, bookOnlyBar = false){
   const bookChip = !withSteps && exhUi.hideBook && { label: `${BOOK_ONLY_LABEL} ${bookN}곳 숨김`, clear: () => toggleHideBook() };
   if(bookOnlyBar) return bookN || exhUi.hideBook
     ? `<div class="sec sec-bar ff-bar" id="exh-ff">${ffButtonHtml('exh', bookChip ? 1 : 0)}${ffChipsHtml('exh', [bookChip])}
-    <span class="exh-ff-sub">요약 숫자·금액은 늘 전체 기준 — 숨김은 부스·금액 등 다른 보기 목록에 걸립니다(기업리스트는 거기서 따로)</span>
+    <span class="exh-ff-sub">요약 숫자·금액은 늘 확정 기업 기준(협력사는 따로 셈) — 숨김은 부스·금액 등 다른 보기 목록에 걸립니다(기업리스트는 거기서 따로)</span>
     ${ffPanelHtml('exh', ffGroup('보기', bookBtn))}</div>` : '';
   /* 기업리스트에서 협력사를 숨긴 동안에는 칩 숫자도 숨긴 뒤로 센다 — 눌렀을 때 나오는 줄 수와 같게(리뷰 12-16).
      위쪽 «전체 N곳·부스·미수금»(exhListCountHtml)도 숨긴 동안에는 빼고 센다(오너 12-16). 다른 보기는 전과 같다.
@@ -1021,7 +1021,9 @@ export function renderExh(){
 
   const bodyHtml = searchOverride ? searchNote + renderChecklist(list, listAll)
     /* 요약 = 대시보드. 기업리스트 위에 있던 참가 구성 요약(renderExhSummary)을 여기 맨 위로 옮겼다(안 A) */
-    : exhUi.exhView === 'dash'    ? `<div class="sec">${renderExhSummary(all)}</div>` + window.renderDashboard(all)   /* 요약 숫자·금액은 필터와 상관없이 늘 전체(12-15 오너) */
+    /* 요약 숫자·금액은 필터와 상관없이 늘 확정 기업 전체(12-15·12-17 오너) — 처리 필요·단계·메일은 참가기업 전부(all)로 본다 */
+    : exhUi.exhView === 'dash'    ? (() => { const sum = summaryExhibitors(exhEvent);
+        return `<div class="sec">${renderExhSummary(sum)}</div>` + window.renderDashboard(all, sum); })()
     : exhUi.exhView === 'booth'   ? window.renderBoothView(list)
     : exhUi.exhView === 'floor'   ? window.renderFloorView(list)
     : exhUi.exhView === 'equip'   ? window.renderEquipView(list)
@@ -1276,7 +1278,10 @@ export const NO_BOOTH_LABEL = '부스 진행 안함';
 export const isNoBooth = (x) => x.booth_type === NO_BOOTH_TYPE;
 export const boothTypeText = (t) => (t === NO_BOOTH_TYPE ? NO_BOOTH_LABEL : (t || ''));
 
-const boothQty = (x) => (isSharedBooth(x) || isBookOnly(x) || isNoBooth(x) ? 0 : Math.max(1, num(x.booth_qty) || 1));
+/* 한 기업의 부스 수 — 요약·기업리스트·부스 현황이 같이 쓴다(오너 12-17). 실제 부스 수는 boothQtyInfo().actual 하나로 정한다
+   (부스 수 칸, 비었으면 정산 «부스» 줄 수량 합 — 기업리스트 «N부스»와 같은 값). 그것도 없으면 1부스로 본다.
+   공동 부스·협력사·부스 진행 안함은 0 — confKind의 «해당 없음»과 같은 셋이다. */
+export const boothQty = (x) => (isSharedBooth(x) || isBookOnly(x) || isNoBooth(x) ? 0 : boothQtyInfo(x).actual || 1);
 
 /* ── 모기업 · 예하 기업 ──
    host_key에 모기업의 company_key를 적는다. 한 단계만 둔다 — 예하의 예하까지
@@ -1326,7 +1331,9 @@ export function bookOnlyTip(x){
     : `프로그램북에만 실리는 ${BOOK_ONLY_LABEL}예요 — 부스 수와 체크리스트에서 빠집니다.`;
 }
 
-function exhSummary(all){
+/* 요약 숫자 — all은 summaryExhibitors().list(확정 기업, 협력사 없음). «부스 현황» 카드(exh-dashboard.js)도 이 값을 쓴다 */
+const nonZero = (c) => Object.fromEntries(Object.entries(c).filter(([, v]) => v));
+export function exhSummary(all){
   const of = (x) => {
     const o = x.org_id ? getOrgById(x.org_id) : null;
     return (o && o.country) || '';
@@ -1338,6 +1345,7 @@ function exhSummary(all){
   });
   const boothsOf = (arr) => arr.reduce((a, x) => a + boothQty(x), 0);
   const countries = new Set(all.map(of).filter(Boolean).map(countryName));
+  const typeOf = (x) => (isNoBooth(x) ? '' : String(x.booth_type || '').trim());
 
   return {
     all, countries,
@@ -1345,14 +1353,16 @@ function exhSummary(all){
     booth: { home: boothsOf(g.home), away: boothsOf(g.away), unknown: boothsOf(g.unknown),
              total: boothsOf(all) },
     /* 층과 부스 타입은 부스 수로 센다 — 도면·안내·조립부스 발주가 전부 부스
-       단위로 움직인다. 한 기업이 두 부스를 쓰면 조립도 두 벌이다.
+       단위로 움직인다. 한 기업이 두 부스를 쓰면 조립도 두 벌이다. 0부스(공동 부스 등)만 있는 칩은 두지 않는다.
+       타입이 빈 기업의 부스는 typeNone으로 따로 센다 — 칩 합 + typeNone = booth.total(12-17).
        등급은 스폰서 계약이라 기업 수로 센다. */
-    floor: sumBy(all, x => (x.booth_floor ? x.booth_floor + '층' : ''), boothQty),
-    type:  sumBy(all, x => (isNoBooth(x) ? '' : x.booth_type || ''), boothQty),
+    floor: nonZero(sumBy(all, x => (x.booth_floor ? x.booth_floor + '층' : ''), boothQty)),
+    type:  nonZero(sumBy(all, typeOf, boothQty)),
+    typeNone: boothsOf(all.filter(x => !typeOf(x))),
     grade: countBy(all.filter(x => x.grade && x.grade !== 'Exhibitor'), x => x.grade),
-    noBooth: all.filter(x => !isBookOnly(x) && !isNoBooth(x) && !boothConfirmed(x) && !String(x.booth_no || '').trim()).length,
+    /* 부스 미배정 = 기업 수. 배정할 제 부스가 있는데(confKind «해당 없음»이 아닌 곳) 배정 확정도 번호도 없는 곳 */
+    noBooth: all.filter(x => confKind(x) !== 'na' && !boothAssigned(x)).length,
     shared: all.filter(isSharedBooth).length,
-    bookOnly: all.filter(isBookOnly).length,
     prev: (() => {
       const keys = prevOrgKeys();
       if(!keys) return null;
@@ -1364,12 +1374,13 @@ function exhSummary(all){
 }
 
 /* 요약 카드. 숫자 하나를 크게 놓고 그 아래에 무엇을 나눈 값인지 적는다 —
-   "23"만 있으면 기업 수인지 부스 수인지 알 수 없다. */
-export function renderExhSummary(all){
-  if(!all.length) return '';
+   "23"만 있으면 기업 수인지 부스 수인지 알 수 없다.
+   sum = summaryExhibitors(행사) — 확정 기업(list)만 세고, 확정 전(pending)·협력사(book)는 몇 곳인지만 따로 적는다(오너 12-17) */
+export function renderExhSummary(sum){
+  const { list: all, pending, book } = sum;
+  if(!all.length && !pending.length && !book.length) return '';
   const s = exhSummary(all);
   const useFloor = eventUsesFloor(exhEvent);
-  const noBoothSub = s.noBooth ? `<span style="color:var(--am)">부스 미배정 ${s.noBooth}곳</span>` : '부스 수 기준';
   const n = (v) => `<b style="font-size:var(--fs-17);font-weight:800">${v}</b>`;
   const sub = (t) => `<div style="font-size:var(--fs-10_5);color:var(--i4);margin-top:2px">${t}</div>`;
 
@@ -1381,23 +1392,27 @@ export function renderExhSummary(all){
 
   const cnt = (obj, cls) => Object.entries(obj).sort((x, y) => y[1] - x[1])
     .map(([k, v]) => `<span class="pill ${cls}" style="font-size:var(--fs-9_5)">${escapeHtml(k)} ${v}</span>`).join('');
+  const typeNone = s.typeNone ? `<span class="pill p-amber" style="font-size:var(--fs-9_5)" title="부스 타입이 비어 있는 기업의 부스예요 — 기업리스트에서 타입을 고르면 빠집니다">타입 미지정 ${s.typeNone}</span>` : '';
 
   return `<div class="uc" style="margin:12px 0 10px;padding:11px 4px">
     <div style="display:flex;flex-wrap:wrap;gap:10px 0;align-items:flex-start">
       ${block('참가기업', `${n(s.all.length)}<span style="font-size:var(--fs-11);color:var(--i4)"> 개사</span>
         <span style="color:var(--i6);margin:0 5px">·</span>${n(s.countries.size)}<span style="font-size:var(--fs-11);color:var(--i4)"> 개국</span>
-        ${sub(`국내 ${s.co.home} · 해외 ${s.co.away}${s.co.unknown ? ` · 국가 미확인 ${s.co.unknown}` : ''}`)}`)}
+        ${sub(`국내 ${s.co.home} · 해외 ${s.co.away}${s.co.unknown ? ` · 국가 미확인 ${s.co.unknown}` : ''}`)}
+        ${sub(`<span title="신청서를 받았거나 부스가 배정된 기업만 셉니다 — 참가 취소·리스트에서 뺀 기업은 없어요">확정 기업 기준</span>${pending.length
+          ? ` · <span style="color:var(--am);white-space:nowrap" title="신청서도 부스 배정도 아직 없는 기업이에요 — 요약 숫자에서 빠지고 기업리스트에는 그대로 있어요">확정 전 ${pending.length}곳 빠짐</span>` : ''}`)}
+        ${book.length ? sub(`<span title="프로그램북에만 실리는 ${BOOK_ONLY_LABEL}예요 — 참가기업 수·부스 수에 넣지 않고 따로 셉니다">${BOOK_ONLY_LABEL} ${book.length}곳 (따로)</span>`) : ''}`)}
 
       ${block('부스', `${n(s.booth.total)}<span style="font-size:var(--fs-11);color:var(--i4)"> 부스</span>
         ${sub(`국내 ${s.booth.home} · 해외 ${s.booth.away}${s.booth.unknown ? ` · 미확인 ${s.booth.unknown}` : ''}`)}
         ${s.shared ? sub(`<span title="한 부스를 나눠 쓰는 기업이에요 — 기업 수에는 있고 부스 수에는 없습니다">공동 부스 ${s.shared}곳 제외</span>`) : ''}
-        ${s.bookOnly ? sub(`<span title="프로그램북에만 실리는 ${BOOK_ONLY_LABEL}예요 — 부스도 체크리스트도 세지 않습니다">${BOOK_ONLY_LABEL} ${s.bookOnly}곳 제외</span>`) : ''}`)}
+        ${s.noBooth ? sub(`<span style="color:var(--am)" title="부스가 필요한데 배정 확정도 부스 번호도 아직 없는 확정 기업 수예요(부스 수가 아니라 기업 수)">부스 미배정 기업 ${s.noBooth}곳</span>`) : ''}`)}
 
       ${useFloor ? block('층', `<div style="display:flex;flex-wrap:wrap;gap:3px">${cnt(s.floor, 'p-gray')}</div>
-        ${sub(noBoothSub)}`) : ''}
+        ${sub('부스 수 기준')}`) : ''}
 
-      ${block('부스 타입', `<div style="display:flex;flex-wrap:wrap;gap:3px">${cnt(s.type, 'p-blue')}</div>
-        ${sub(useFloor ? '부스 수 기준' : noBoothSub)}`, 2)}
+      ${block('부스 타입', `<div style="display:flex;flex-wrap:wrap;gap:3px">${cnt(s.type, 'p-blue')}${typeNone}</div>
+        ${sub('부스 수 기준')}`, 2)}
 
       ${s.prev ? block('지난 행사 대비', `<div>${n(s.prev.back)}<span style="font-size:var(--fs-11);color:var(--i4)"> 재참가</span>
         <span style="color:var(--i6);margin:0 5px">·</span>${n(s.prev.fresh)}<span style="font-size:var(--fs-11);color:var(--i4)"> 신규</span></div>

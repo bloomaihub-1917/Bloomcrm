@@ -14,7 +14,7 @@ import { auditLog, exhEvent, invoicesFor, logsFor, openInquiriesFor, taxInvoices
 import { escAttr, escapeHtml, leftPill, td, isMobile } from '../../utils.js';
 import { GRAPHIC_STAGES, isOff, offLabel, boothQtyInfo, TAX_STAGES, billableItems, billedAmount, billedByCategory, currencyOf, daysSince, eventDeadlines, fmtMoney, money, num, paidAmount, settleByCurrency, settleState, stageAge, stageOf, taxNeed } from './exh-calc.js';
 import { exhUi } from './exh-ui.js';
-import { DUE_STEPS, DUE_TAB, STEPS, applyCell, bookOnlyTip, boothAlertHtml, boothTypes, cancelledExhibitors, cellState, dueInfo, exhContacts, exhFollowOf, exhNames, gradeCls, isBookOnly, isReturning, onsiteAddCard, prevOrgKeys, progressBar, progressOf, rawCellState, recordState, setBoothTypeFil, setStepFil, shortCell, toggleStepWarn } from '../../modules/exh-tab.js';
+import { DUE_STEPS, DUE_TAB, STEPS, applyCell, bookOnlyTip, boothAlertHtml, boothTypes, cancelledExhibitors, cellState, countBy, dueInfo, exhSummary, exhContacts, exhFollowOf, exhNames, gradeCls, isBookOnly, isReturning, onsiteAddCard, prevOrgKeys, progressBar, progressOf, rawCellState, recordState, setBoothTypeFil, setStepFil, shortCell, toggleStepWarn } from '../../modules/exh-tab.js';
 import { openExhCfg } from './exh-settings-modal.js';
 import { exhMemoCell, exhMemoLine } from './exh-memo.js';   // 참가사 메모(진행 탭 «기타 › 메모») — 표 칸·카드 줄
 
@@ -55,9 +55,13 @@ export function stepTally(all, step){
   return { n: live.filter(x => cellState(x, step).state === 'done').length, of: live.length };
 }
 
-function renderDashboard(all){
+/* all = 참가기업 전부(취소·뺀 곳 제외) — 단계별 진행·처리 필요·메일·최근 변경은 이것으로 본다(할 일은 확정 전 기업에도 있다).
+   sum = summaryExhibitors(행사) — 참가기업 수·«부스 현황»·«정산 현황»·미수금은 확정 기업(sum.list)만 센다(오너 12-17, 요약 맨 위와 같은 명단) */
+function renderDashboard(all, sum){
   if(!all.length) return '';
   const n = all.length;
+  const S = sum ? sum.list : all;
+  const inS = new Set(S.map(x => x.id));
 
   // 정산은 통화별로 따로 집계한다 — 섞어서 더하면 안 되는 값이다
   const cash = {};
@@ -65,11 +69,11 @@ function renderDashboard(all){
   const overdue = [], attention = [];
   all.forEach(x => {
     const s = settleState(x);
-    byState[s.state] = (byState[s.state] || 0) + 1;
+    if(inS.has(x.id)) byState[s.state] = (byState[s.state] || 0) + 1;
     /* 통화마다 따로 센다 — 주 통화(settleState)만 보면 원화·달러가 섞인 기업의 다른 통화 몫
        (포트리아·카탈란트의 원화 비품, 프리시전·PSI의 달러 항목)이 미수금에서 빠졌다.
        «완납 처리»한 곳은 잔액 0(settleByCurrency) — 정산 탭과 같은 기준 */
-    Object.entries(settleByCurrency(x.id)).forEach(([cur, v]) => {
+    if(inS.has(x.id)) Object.entries(settleByCurrency(x.id)).forEach(([cur, v]) => {
       if(!v.billed) return;
       const m = cash[cur] || (cash[cur] = { billed:0, paid:0, due:0, n:0 });
       m.billed += v.billed; m.paid += v.paid; m.n++;
@@ -197,7 +201,7 @@ function renderDashboard(all){
       if(!out[cur]) out[cur] = { 전체: 0, 청구: 0, 입금: 0, n: 0, taxN: 0 };
       out[cur][key] += v;
     };
-    all.forEach(x => {
+    S.forEach(x => {
       billableItems(x.id).forEach(i => put(i.currency || 'KRW', '전체', num(i.amount)));
       const s = settleState(x);
       // 세금계산서는 이제 줄마다 통화를 갖는다(1:N 전환) — 각 줄 통화를 그대로 쓴다
@@ -233,7 +237,7 @@ function renderDashboard(all){
     /* 위 «미수금» 카드와 차이를 만드는 기업 — 카드는 기업별 (청구−입금)을 더하고 완납 처리한 곳은 빼지만,
        여기 «남은 금액»은 전체 항목 − 전체 입금이다. 두 계산이 기업마다 얼마나 갈리는지 보인다 */
     const gaps = [];
-    all.forEach(x => {
+    S.forEach(x => {
       const v = settleByCurrency(x.id)[c];
       if(!v) return;
       const items = billableItems(x.id).filter(i => (i.currency || 'KRW') === c).reduce((a, i) => a + num(i.amount), 0);
@@ -304,27 +308,35 @@ function renderDashboard(all){
      한눈에 보는 것(요약 → 부스 → 단계 → 정산) 다음에 해야 할 일(처리 필요)과
      방금 무슨 일이 있었나(최근 변경)로 간다. */
 
-  const cardBooth = `<div class="uc">
-      <div class="uc-ttl">부스 현황</div>
-      ${[['booth_floor','층'],['booth_type','타입'],['grade','등급']].map(f => {
-        const cnt = {};
-        all.forEach(x => { const v = String(x[f[0]] || '').trim(); if(v) cnt[v] = (cnt[v] || 0) + 1; });
-        const ks = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]);
-        if(!ks.length) return '';
-        return `<div style="margin-bottom:8px">
-          <div style="font-size:var(--fs-10_5);color:var(--i4);margin-bottom:3px">${f[1]}</div>
+  /* 부스 현황 — 층·타입은 요약 맨 위와 같은 값(exhSummary, 확정 기업의 부스 수), 등급은 기업 수(오너 12-17).
+     전에는 booth_type 글자대로 기업을 1씩 세어(협력사·공동 부스도 1곳) 위 칩과 같은 이름에 다른 숫자가 나왔다 */
+  const bs = exhSummary(S);
+  const cardBooth = (() => {
+    const rows = [
+      ['층', 'p-gray', bs.floor, '부스', false, 0],
+      ['타입', 'p-blue', bs.type, '부스', true, bs.typeNone],
+      ['등급', null, countBy(S, x => String(x.grade || '').trim()), '곳', false, 0],
+    ].filter(r => Object.keys(r[2]).length || r[5]);
+    const body = rows.map(([label, cls, cnt, unit, clickable, none]) => {
+      const ks = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]);
+      return `<div style="margin-bottom:8px">
+          <div style="font-size:var(--fs-10_5);color:var(--i4);margin-bottom:3px">${label} <span style="color:var(--i5)">· ${unit === '부스' ? '부스 수' : '기업 수'}</span></div>
           <div style="display:flex;flex-wrap:wrap;gap:5px">
-            ${ks.map(k => {
+            ${ks.map(k =>
               // 타입은 눌러서 그 부스 기업 목록으로 간다 — 센 숫자를 눌렀는데
               // 아무 일이 없으면 셀 수만 있고 쓸 수는 없는 숫자가 된다
-              const clickable = f[0] === 'booth_type';
-              return `<span class="pill ${f[0] === 'grade' ? gradeCls(k) : clickable ? 'p-blue' : 'p-gray'}"${
+              `<span class="pill ${cls || gradeCls(k)}"${
                 clickable ? ` onclick="setBoothTypeFil('${escAttr(k)}')" style="cursor:pointer" title="${escapeHtml(k)} 부스 기업 보기"` : ''
-              }>${escapeHtml(k)}${f[0] === 'booth_floor' ? '층' : ''} ${cnt[k]}</span>`;
-            }).join('')}
+              }>${escapeHtml(k)} ${cnt[k]}${unit}</span>`).join('')}
+            ${none ? `<span class="pill p-amber" title="부스 타입이 비어 있는 기업의 부스예요">타입 미지정 ${none}부스</span>` : ''}
           </div></div>`;
-      }).join('') || '<div style="font-size:var(--fs-11_5);color:var(--i5)">아직 부스 정보가 없어요</div>'}
+    }).join('');
+    return `<div class="uc">
+      <div class="uc-ttl">부스 현황</div>
+      ${body || '<div style="font-size:var(--fs-11_5);color:var(--i5)">아직 부스 정보가 없어요</div>'}
+      ${body ? `<div style="font-size:var(--fs-10);color:var(--i5)">확정 기업 ${S.length}곳 · ${bs.booth.total}부스 — 요약 맨 위와 같은 숫자예요</div>` : ''}
     </div>`;
+  })();
 
   const cardSteps = `<div class="uc">
       <div class="uc-ttl">단계별 진행
@@ -344,7 +356,7 @@ function renderDashboard(all){
     </div>`;
 
   /* 분류별로 얼마어치 신청됐나 — 발주가 분류 단위로 갈린다 */
-  const byCat = billedByCategory(all);
+  const byCat = billedByCategory(S);
   const CAT_ROWS = [['booth', '부스'], ['equip', '비품'], ['graphic', '그래픽'], ['etc', '기타']];
   /* 분류를 세로로, 통화를 가로로 놓는다. 통화별로 표를 따로 그리면 "부스가
      원화로 얼마, 달러로 얼마"를 두 군데서 찾아 맞춰야 한다. 한 줄에서 읽힌다. */
@@ -379,7 +391,7 @@ function renderDashboard(all){
      부스 분류 항목만 센다. 비품·그래픽까지 더하면 타입과 무관한 돈이 섞인다. */
   const boothByType = (() => {
     const t = {};
-    all.forEach(x => {
+    S.forEach(x => {
       const k = String(x.booth_type || '').trim() || '(타입 미지정)';
       billableItems(x.id).filter(i => i.category === 'booth').forEach(i => {
         const cur = i.currency || 'KRW';
@@ -389,7 +401,7 @@ function renderDashboard(all){
       if(t[k]) t[k].n = (t[k].n || 0);
     });
     // 기업 수는 금액이 있든 없든 그 타입을 쓰는 곳 전부로 센다
-    all.forEach(x => {
+    S.forEach(x => {
       const k = String(x.booth_type || '').trim() || '(타입 미지정)';
       if(t[k]) t[k].n++;
     });
@@ -426,6 +438,15 @@ function renderDashboard(all){
     </div>`;
   })();
 
+  /* 확정 기업 밖(확정 전·협력사)에 걸린 금액 — 정산 현황에서 빠진 만큼을 적어 둔다. 금액이 사라진 것으로 읽히지 않게 */
+  const outMoney = (() => {
+    const out = all.filter(x => !inS.has(x.id)), by = {};
+    let co = 0;
+    out.forEach(x => { const it = billableItems(x.id); if(it.length) co++; it.forEach(i => { const c = i.currency || 'KRW'; by[c] = (by[c] || 0) + num(i.amount); }); });
+    const txt = Object.keys(by).sort().filter(c => by[c]).map(c => escapeHtml(fmtMoney(by[c], c))).join(' · ');
+    return txt ? `<div style="font-size:var(--fs-10_5);color:var(--i5);margin-top:6px" title="정산 현황은 확정 기업만 셉니다 — 확정 전 기업과 ${BOOK_ONLY_LABEL}의 금액은 기업마다 정산 탭에 그대로 있어요">확정 전·${BOOK_ONLY_LABEL} ${co}곳 금액 ${txt}은 빼고 셌어요</div>` : '';
+  })();
+
   const cardCash = `<div class="uc">
       <div class="uc-ttl">정산 현황</div>
       ${(() => { const ks = Object.keys(money3).filter(c => money3[c].전체 || money3[c].입금);
@@ -433,6 +454,7 @@ function renderDashboard(all){
           : '<div style="font-size:var(--fs-11_5);color:var(--i5)">아직 금액 내역이 없어요</div>'; })()}
       ${catBlock}
       ${typeBlock}
+      ${outMoney}
       <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px">
         ${STATE_PILLS.filter(p => byState[p[1]]).map(p => `<span class="pill ${p[2]}">${p[0]} ${byState[p[1]]}</span>`).join('')}
       </div>
@@ -495,7 +517,9 @@ function renderDashboard(all){
   return `<div class="exh-dash">
 
     <div class="cost exh-dash-kpi" style="margin:0">
-      ${card('참가기업', n + '곳', cancelledExhibitors(exhEvent).length ? ('취소 ' + cancelledExhibitors(exhEvent).length) : '')}
+      ${card('참가기업', S.length + '곳', [sum && sum.pending.length ? `확정 전 ${sum.pending.length}` : '',
+        sum && sum.book.length ? `${BOOK_ONLY_LABEL} ${sum.book.length} 따로` : '',
+        cancelledExhibitors(exhEvent).length ? '취소 ' + cancelledExhibitors(exhEvent).length : ''].filter(Boolean).join(' · '))}
       ${card('평균 진행률', avg + '%')}
       ${card('미수금', curs.length ? curs.map(c => fmtMoney(cash[c].due, c)).join(' · ') : '-',
         '', dueAny ? 'var(--am)' : 'var(--g)')}

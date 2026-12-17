@@ -3,7 +3,8 @@
    (modules/exh-tab.js에서 옮겼다 — 탭 화면 파일에 기대지 않게)
 ═══════════════════════════════════════════════════════════════ */
 
-import { REMOVED_LABEL, isRemoved } from '../../domain/exh-scope.js';
+import { REMOVED_LABEL, isBookOnly, isRemoved } from '../../domain/exh-scope.js';
+import { exhConfirmed } from '../../domain/exh-done.js';
 import { EXH_CFG, EXHIBITORS, API_BASE_URL, currentUser, exhibitorsForEvent, exhEvent, appsFor, getExhibitorById, invoicesFor, liveItemsFor, openInquiriesFor, paymentsFor, taxInvoicesFor } from '../../state.js';
 import { resolveDue } from '../../shared/mail/follow-up.js';
 
@@ -22,6 +23,17 @@ export const EXH_ROLES = ['전시참가기업', '전시기업', '전시참가'];
 
 export function activeExhibitors(evKey){
   return exhibitorsForEvent(evKey).filter(x => x.status !== CANCELLED);
+}
+
+/* 요약 숫자의 정본 명단(오너 12-17) — 요약 맨 위·«부스 현황»·«정산 현황»이 이 list 하나로 센다.
+   list    = 확정 기업(exhConfirmed: 신청서 받음 또는 부스 배정). 협력사는 넣지 않는다
+   pending = 확정 전 기업 — 요약 숫자에서 빠지고 기업리스트에는 그대로 보인다
+   book    = 협력사 — 참가기업 수에 섞지 않고 따로 «협력사 N곳»으로 보인다
+   취소·리스트에서 뺌은 activeExhibitors에서 이미 빠졌다. */
+export function summaryExhibitors(evKey){
+  const act = activeExhibitors(evKey);
+  const own = act.filter(x => !isBookOnly(x));
+  return { list: own.filter(exhConfirmed), pending: own.filter(x => !exhConfirmed(x)), book: act.filter(isBookOnly) };
 }
 
 /* 층은 층이 나뉜 행사(KIC 등)에서만 쓴다 — 일반 전시는 층이 없어 빈 칸·빈 열만 남았다(오너 지시, 2026-12-08).

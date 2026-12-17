@@ -32,3 +32,13 @@ export function equipOrderState(items){
 export const boothConfirmed = (x) => x.booth_confirmed === 'yes' || on(x.booth_confirmed_at);
 /* 번호가 빈 부스를 부르는 말 — 확정한 곳을 «미배정»이라 부르지 않는다 */
 export const boothNoText = (x) => (boothConfirmed(x) ? '번호 없이 확정' : '미배정');
+
+/* ── 요약 숫자의 «확정 기업»(오너 12-17) ──
+   신청서를 받았거나 부스가 배정된 기업. 요약 맨 위·«부스 현황»·«정산 현황»이 모두 이 기준으로 센다
+   (명단은 exh-calc.js summaryExhibitors). 취소·리스트에서 뺌·협력사는 거기서 먼저 빠진다.
+   - 신청서 받음 = 진행 단계 «신청서»가 완료로 보는 것과 같다(받은 날 또는 받음 체크)
+   - 부스 배정 = «배정 확정» 또는 부스 번호(요약 «부스 미배정»이 배정으로 보는 것과 같다)
+   기업리스트 «진행 단계»의 확정/미정 단추(부스 배정 확정만 본다)와는 다른 기준이다 — 그 단추는 그대로 둔다. */
+export const appReceived = (x) => on(x.app_received_at) || x.app_received === 'yes';
+export const boothAssigned = (x) => boothConfirmed(x) || on(x.booth_no);
+export const exhConfirmed = (x) => appReceived(x) || boothAssigned(x);
