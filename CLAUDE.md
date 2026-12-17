@@ -37,6 +37,8 @@
   `orgResolver`로 기업DB 연결까지 한 번에 한다. 연락처를 `INSERT INTO contacts`로 직접 넣지 않는다.
 - 같은 사람 기준: 메일(+이름 맞음) → 전화 끝 8자리(+이름 맞음) → 이름+소속. 메일만 같고 이름이 다르거나 이름만 같으면
   «의심» — 새 사람으로 넣고 목록으로 보여 준다. 화면 엑셀 업로드(`js/modules/upload-tab.js`)도 같은 기준이니 한쪽을 바꾸면 다른 쪽도 바꾼다.
+- 기준을 자리마다 따로 두지 않는다. 같은 기업 동명이인이 걱정되면 화면이 «이름+소속»만 맞을 때 «같은 사람인가요?»로 묻고,
+  «다른 사람»이면 `upsertContact(raw, { differentFrom: id })`(서버 `/api/contacts/upsert-different`)로 넣는다 — 기업DB «담당자 추가»(2026-12-17).
 - 일회성 가져오기는 `runImport({ name, source }, async ({ client, put }) => …)` 틀로 쓴다 — 기본 시험 실행, `--apply`로 저장,
   끝에 새로/붙임/의심/새 기업 수와 점검을 찍는다. 점검만 할 때는 `node db/contact-upsert.js`.
 

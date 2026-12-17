@@ -8,8 +8,10 @@
    기업 상세의 «담당자» 탭은 contacts를 org_id로 모아 보여 줄 뿐이다(domain/co-db.js).
 
    - 소속 칸은 묻지 않는다. 이 기업의 org_id·이름으로 넣는다(다른 기업이 새로 생기지 않는다).
-   - 같은 사람은 «같은 기업 + 메일·전화가 맞을 때»만(sameRule:'org-contact').
-     이름만 같으면 새 담당자로 넣고, 넣기 전에 «닮은 사람이 있어요»로 알려 준다.
+   - 같은 사람 기준은 다른 «추가»와 같은 한 가지(메일+이름 → 전화+이름 → 이름+소속, contactUpserter).
+     메일·전화가 맞으면 묻지 않고 그 사람에 잇고, 이 기업에 이름만 같은 사람이 있으면 저장 전에
+     «같은 사람인가요?»로 묻는다(«같은 사람(정보 보충)» / «다른 사람(새로 추가)») — person-picker.js 머리 설명.
+   - 단추는 기업 정보 줄(co-detail.js)의 «＋ 담당자 추가» 하나다. «담당자» 탭 위에는 두지 않는다(2026-12-17).
 ═══════════════════════════════════════════════════════════════ */
 import { CO_DB, selCo, setCoTab } from '../../state.js';
 import { buildCoDB } from '../../domain/co-db.js';
@@ -30,7 +32,6 @@ export function openCoContactAdd(key){
     startNew: true,
     fixedOrg: { id: co.key, nameKo: co.nameKo, nameEn: co.nameEn },
     scopeOrg: { org_id: co.key, name },
-    sameRule: 'org-contact',
     source: `기업DB 담당자 추가 · ${name}`,
     newDefaults: { cat: 'attendee' },
     pickLabel: '추가',

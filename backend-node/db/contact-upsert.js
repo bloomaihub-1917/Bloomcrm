@@ -19,10 +19,9 @@
    의심은 기본으로 «새 사람»으로 넣고 따로 모아 보여 준다 — 남의 행사 기록이 붙는 것보다
    한 사람이 둘인 편이 고치기 쉽다(«중복 찾기»로 합친다). onSuspect:'skip'이면 넣지 않는다.
 
-   sameRule:'org-contact' — 기업이 정해진 자리(기업DB 상세 «담당자 추가», 2026-12-17)에서 쓴다.
-     같은 기업(org_id 또는 소속 이름)이고 메일이나 전화 끝 8자리가 맞고 이름도 맞을 때만 같은 사람이다.
-     «이름+소속»만 같거나(연락처가 다르거나 없음) 다른 기업에 같은 메일·전화가 있으면 의심 — 새 사람으로 넣는다.
-     기본값(위 기준)은 그대로라 엑셀 업로드와의 짝은 바뀌지 않는다.
+   put(v, { differentFrom: id }) — 사람이 «다른 사람이에요»라고 확인한 경우(2026-12-17, 기업DB 상세 «담당자 추가»).
+     기준은 그대로 두고, 가장 약한 «이름+소속»으로 그 id에 붙을 때만 새 사람으로 넣는다(의심으로 셈).
+     메일·전화가 맞으면 확인과 상관없이 같은 사람이다 — 같은 기업 동명이인만 사람이 가른다.
 
    쓰는 법 — 스크립트:
      const { runImport } = require('../contact-upsert');
@@ -81,7 +80,7 @@ function tidy(raw){
   return v;
 }
 
-async function contactUpserter(client, { source = '', onSuspect = 'new', orgKind, sameRule = '' } = {}){
+async function contactUpserter(client, { source = '', onSuspect = 'new', orgKind } = {}){
   const resolveOrg = await orgResolver(client, { source: source || '연락처 소속', ...(orgKind ? { kind: orgKind } : {}) });
   const nextId = await contactIdAllocator(client);
   const byMail = new Map(), byTel = new Map(), byName = new Map();
@@ -95,32 +94,8 @@ async function contactUpserter(client, { source = '', onSuspect = 'new', orgKind
 
   const stat = { created: 0, attached: 0, by: {}, suspects: [], skipped: 0, filled: 0 };
 
-  /* 기업이 정해진 자리의 같은 사람 찾기 — 같은 기업 + 연락처(메일·전화) + 이름이 모두 맞아야 같은 사람 */
-  function matchOrgContact(v){
-    const orgs = orgKeys(v);
-    const inOrg = (c) => (v.org_id && s(c.org_id) === s(v.org_id)) || orgKeys(c).some((k) => orgs.includes(k));
-    const mails = [v.email1, v.email2].map(mailKey).filter(Boolean);
-    const tels = [v.phone1, v.phone2].map(telKey).filter(Boolean);
-    const viaMail = [...new Set(mails.flatMap((k) => byMail.get(k) || []))];
-    const viaTel = [...new Set(tels.flatMap((k) => byTel.get(k) || []))];
-    for (const [list, by] of [[viaMail, '기업+메일'], [viaTel, '기업+전화']]) {
-      const c = list.find((x) => inOrg(x) && sameName(v, x));
-      if (c) return { contact: c, by };
-    }
-    const sameNamed = [...new Set(nameKeys(v).flatMap((k) => byName.get(k) || []))];
-    const namedInOrg = sameNamed.find(inOrg);
-    if (namedInOrg) return { suspect: namedInOrg, why: '이 기업에 이름이 같은 사람이 있어요 — 메일·전화가 달라요' };
-    const inOrgOther = [...viaMail, ...viaTel].find(inOrg);
-    if (inOrgOther) return { suspect: inOrgOther, why: '이 기업에 메일·전화가 같은데 이름이 다른 사람이 있어요' };
-    const elsewhere = [...viaMail, ...viaTel][0];
-    if (elsewhere) return { suspect: elsewhere, why: '메일·전화가 같은 사람이 다른 기업에 있어요' };
-    if (sameNamed.length) return { suspect: sameNamed[0], why: '이름만 같아요' };
-    return {};
-  }
-
   /* 같은 사람 찾기 — { contact, by } 또는 { suspect } 또는 {} */
   function match(v){
-    if (sameRule === 'org-contact') return matchOrgContact(v);
     const mails = [v.email1, v.email2].map(mailKey).filter(Boolean);
     let other = null;
     for (const k of mails) for (const c of byMail.get(k) || []) {
@@ -143,10 +118,13 @@ async function contactUpserter(client, { source = '', onSuspect = 'new', orgKind
   }
 
   /* 한 사람 넣기 → { id, created, by, suspect } (onSuspect:'skip'에서 건너뛰면 id가 '') */
-  async function put(raw){
+  async function put(raw, { differentFrom = '' } = {}){
     const v = tidy(raw);
     if (!v.nameKo && !v.nameEn && !v.email1) throw new Error('이름도 메일도 없는 줄은 넣지 않아요');
-    const m = match(v);
+    let m = match(v);
+    if (differentFrom && m.contact && m.by === '이름+소속' && String(m.contact.id) === String(differentFrom)) {
+      m = { suspect: m.contact, why: '같은 기업에 이름이 같은 사람 — 다른 사람으로 확인함' };
+    }
     if (m.suspect) {
       stat.suspects.push({ name: v.nameKo || v.nameEn, org: v.orgKo || v.orgEn, email: v.email1 || '',
         withId: m.suspect.id, withName: m.suspect.nameKo || m.suspect.nameEn, withOrg: m.suspect.orgKo || m.suspect.orgEn, why: m.why });
@@ -179,7 +157,7 @@ async function contactUpserter(client, { source = '', onSuspect = 'new', orgKind
       VALUES (${cols.map((_, i) => `$${i + 1}`).join(',')})`, cols.map((c) => rec[c]));
     index(rec);
     stat.created++;
-    return { id: rec.id, created: true, by: '', suspect: m.suspect || null };
+    return { id: rec.id, created: true, by: '', suspect: m.suspect || null, why: m.why || '' };
   }
 
   put.stat = stat;

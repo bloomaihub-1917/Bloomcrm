@@ -10,8 +10,10 @@
                                                                      기업DB에 잇는다. 넣은 줄·새 기업을 돌려준다
    한 번에 200명까지. 한 트랜잭션 — 한 줄이 틀리면 모두 되돌린다(반쪽만 들어가지 않게).
    «의심»(메일만 같고 이름이 다름 · 이름만 같음)은 기본으로 새 사람으로 넣고 무엇과 닮았는지 돌려준다.
-   sameRule:'org-contact'(두 길 모두) — 기업이 정해진 «담당자 추가»용. 같은 기업 + 메일·전화가 맞을 때만 같은 사람
-   (db/contact-upsert.js 머리 설명). 없으면 기본 기준.
+   POST /api/contacts/upsert-different { contact, differentFrom, source } — /upsert와 같되, 사람이 «다른 사람이에요»라고
+     확인한 한 명. «이름+소속»으로 differentFrom에 붙을 자리면 새 사람으로 넣는다(메일·전화가 맞으면 그대로 붙인다).
+     길을 따로 둔 까닭: 이 길을 모르는 옛 서버는 404로 끝나 아무것도 안 넣는다 — 옵션으로 보냈다면 옛 서버가
+     무시하고 동명이인에게 붙였을 것이다(2026-12-17 기업DB «담당자 추가»).
 ══════════════════════════════════════════════════════════════ */
 const express = require('express');
 const crypto = require('crypto');
@@ -30,7 +32,6 @@ const clean = (raw) => {
 };
 const listOf = (body) => (Array.isArray(body?.contacts) ? body.contacts : body?.contact ? [body.contact] : []).slice(0, MAX + 1);
 const brief = (c) => c && ({ id: String(c.id), name: c.nameKo || c.nameEn || '', org: c.orgKo || c.orgEn || '', email: c.email1 || '' });
-const sameRuleOf = (body) => (body?.sameRule === 'org-contact' ? 'org-contact' : '');
 const kstNow = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
 
 /* 미리보기 — 넣지 않고 같은 사람만 찾는다(«새로 만들기» 전에 «이미 있어요»를 보여 주려고) */
@@ -40,7 +41,7 @@ router.post('/match', async (req, res, next) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const put = await contactUpserter(client, { source: '미리보기', sameRule: sameRuleOf(req.body) });
+    const put = await contactUpserter(client, { source: '미리보기' });
     const out = list.map((raw) => {
       const m = put.match(clean(raw));
       return { contact: brief(m.contact), by: m.by || '', suspect: brief(m.suspect), why: m.why || '' };
@@ -51,23 +52,27 @@ router.post('/match', async (req, res, next) => {
   finally { client.release(); }
 });
 
-router.post('/upsert', async (req, res, next) => {
+router.post(['/upsert', '/upsert-different'], async (req, res, next) => {
   const list = listOf(req.body);
   if (!list.length) return res.status(400).json({ ok: false, error: '넣을 사람이 없어요' });
+  const differentFrom = req.path === '/upsert-different' ? String(req.body?.differentFrom || '').trim() : '';
+  if (req.path === '/upsert-different' && (!differentFrom || list.length !== 1)) {
+    return res.status(400).json({ ok: false, error: '«다른 사람» 확인은 한 명씩, 누구와 다른지 함께 보내 주세요' });
+  }
   if (list.length > MAX) return res.status(400).json({ ok: false, error: `한 번에 ${MAX}명까지예요` });
   const source = String(req.body?.source || '화면에서 추가').slice(0, 200);
   const onSuspect = req.body?.onSuspect === 'skip' ? 'skip' : 'new';
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const put = await contactUpserter(client, { source, onSuspect, sameRule: sameRuleOf(req.body) });
+    const put = await contactUpserter(client, { source, onSuspect });
     const results = [];
     for (let i = 0; i < list.length; i++) {
       const v = clean(list[i]);
       if (!v.nameKo && !v.nameEn && !v.email1) { results.push({ error: '이름도 메일도 없어요' }); continue; }
       const m = put.match(v);
-      const r = await put(v);
-      results.push({ id: r.id, created: r.created, by: r.by, suspect: brief(r.suspect), why: m.why || '' });
+      const r = await put(v, { differentFrom });
+      results.push({ id: r.id, created: r.created, by: r.by, suspect: brief(r.suspect), why: r.why || m.why || '' });
     }
     const ids = results.map((r) => r.id).filter(Boolean);
     const rows = ids.length ? (await client.query('SELECT * FROM contacts WHERE id::text = ANY($1)', [ids])).rows : [];
