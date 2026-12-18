@@ -125,8 +125,11 @@ function netError(e) {
 }
 const fixed = (s) => String(s || '전송 실패').slice(0, ERR_MAX);
 
-/* 시트 응답을 기다리는 최대 시간 — 접수 응답이 이만큼 늦어질 수 있다 */
-const TIMEOUT_MS = 3000;
+/* 시트 응답을 기다리는 최대 시간 — 접수 응답이 이만큼 늦어질 수 있다(접수 길이 전송을 기다린 뒤 응답한다).
+   12-18 16:04 바이어 접수가 3초에 시간 초과로 남아 6초로 늘렸다(오너 결정). Vercel 함수 한도(vercel.json maxDuration 60초) 안 */
+const TIMEOUT_MS = 6000;
+/* 관리자 재전송(scripts/resend-sheet.js)은 신청자가 기다리지 않으니 더 길게 */
+const RESEND_TIMEOUT_MS = 15000;
 
 /* 보낸다. 돌려주는 것: { sent:false, reason:'off'|'no-url' } 또는 { sent:true, ok, error? }
    opts.url / opts.fetch / opts.timeoutMs — 시험용 */
@@ -146,11 +149,18 @@ async function sendToSheet(link, v, opts = {}) {
     let j = null;
     try { j = JSON.parse(text); } catch (e) { /* JSON이 아니면 아래에서 실패로 */ }
     if (!j || j.result !== 'success') return { sent: true, ok: false, cfg, error: fixed(appsScriptError(j)) };
-    return { sent: true, ok: true, cfg };
+    /* duplicate: Code.gs가 그 탭 접수 번호 칸에 같은 번호가 이미 있어 줄을 안 더했다(재전송·늦게 쓴 줄) — 성공으로 본다 */
+    return j.duplicate ? { sent: true, ok: true, cfg, duplicate: true } : { sent: true, ok: true, cfg };
   } catch (e) {
     return { sent: true, ok: false, cfg, error: fixed(netError(e)) };
   } finally { clearTimeout(timer); }
 }
+
+const FAIL_ACTION = '구글 시트 전송 실패';
+const RESEND_ACTION = '구글 시트 재전송';
+/* 실패 기록 detail 모양: «<링크 제목> · <type> → «<탭>» 탭 · 신청 <접수 번호> · <오류>» — 접수 번호는 여기서 읽는다.
+   link 칸에는 넣지 않는다(연락처 id 바꾸기가 link 글자를 통째로 replace해 긴 숫자가 섞인 번호를 건드릴 수 있다 — routes/data.js) */
+const failDetail = (link, cfg, subId, tail) => `${clip(link && link.title, 80) || '(제목 없음)'} · ${cfg.type} → «${cfg.tab}» 탭 · 신청 ${subId || '?'} · ${tail}`;
 
 /* 접수 뒤 부른다 — 보내고, 실패하면 활동 기록에 남긴다. 어떤 경우에도 throw하지 않는다(접수는 이미 됐다) */
 async function sheetAfterStage(pool, link, v, subId, opts = {}) {
@@ -158,16 +168,73 @@ async function sheetAfterStage(pool, link, v, subId, opts = {}) {
   try { res = await sendToSheet(link, v, { ...opts, submissionId: subId }); } catch (e) { res = { sent: true, ok: false, error: '전송 오류' }; }
   if (!res.sent || res.ok) return res;
   const cfg = res.cfg || sheetOf(link) || { type: '?', tab: '?' };
-  const detail = `${clip(link && link.title, 80) || '(제목 없음)'} · ${cfg.type} → «${cfg.tab}» 탭 · 신청 ${subId || '?'} · ${res.error}`;
+  const detail = failDetail(link, cfg, subId, res.error);
   console.warn('[register] 구글 시트 전송 실패 (접수는 됨):', detail);
   try {
     const id = 'L-' + Date.now() + Math.random().toString(16).slice(2, 8);
     await pool.query(`INSERT INTO activity_log (id, ts, email, name, type, action, target, detail, link)
-      VALUES ($1,$2,'','등록 링크','edit','구글 시트 전송 실패',$3,$4,$5)`,
+      VALUES ($1,$2,'','등록 링크','edit',$6,$3,$4,$5)`,
     [id, new Date().toISOString(), (link && link.event_id) || '', detail,
-      '']);
+      '', FAIL_ACTION]);
   } catch (e) { console.warn('[register] 시트 실패 기록도 못 남김:', e.message); }
   return res;
 }
 
-module.exports = { TIMEOUT_MS, SHEET_TYPES, sheetOf, cleanSheet, sheetParams, sendToSheet, sheetAfterStage };
+/* ── 관리자 재전송 (scripts/resend-sheet.js) ──
+   신청 내용은 활동 기록에 없으니 register_submissions.data에서 다시 읽어 같은 칸으로 보낸다.
+   돌려주는 값·찍는 값에 이름·메일·전화·웹훅 주소를 넣지 않는다(접수 번호·링크 제목·type·탭·보낼 칸 이름만) */
+const SUB_ID = /^R-[A-Za-z0-9]{1,40}$/;
+const FAIL_RE = /^(.*) · (\w+) → «([^»]*)» 탭 · 신청 (\S+) · (.*)$/;
+/* 시트에 접수 번호 칸이 있는 탭 — Code.gs가 이 칸으로 같은 접수를 두 번 안 쓴다(지금은 «일반참관» Q열만) */
+const DEDUP_TYPES = new Set(['general']);
+
+/* 실패 기록 목록(새것 먼저) — 뒤에 재전송 성공 기록이 있으면 resent */
+async function listSheetFailures(pool, { limit = 200 } = {}) {
+  const fails = (await pool.query(`SELECT ts, target, detail FROM activity_log WHERE action = $1 ORDER BY ts DESC LIMIT $2`,
+    [FAIL_ACTION, Math.max(1, Math.min(1000, Number(limit) || 200))])).rows;
+  const done = new Set((await pool.query(`SELECT detail FROM activity_log WHERE action = $1`, [RESEND_ACTION])).rows
+    .map((r) => (FAIL_RE.exec(String(r.detail || '')) || [])[4]).filter(Boolean));
+  return fails.map((r) => {
+    const m = FAIL_RE.exec(String(r.detail || '')) || [];
+    const submissionId = SUB_ID.test(m[4] || '') ? m[4] : '';
+    return { ts: r.ts, eventId: r.target || '', title: m[1] || '', type: m[2] || '', tab: m[3] || '', submissionId,
+      error: m[5] || '', resent: !!submissionId && done.has(submissionId) };
+  });
+}
+
+/* 한 건 재전송. 기본은 시험(보내지 않고 무엇을 보낼지만). opts.apply면 실제로 보내고 성공을 활동 기록에 남긴다.
+   opts.checked — 접수 번호 칸이 없는 탭(바이어 등)은 시트에 이미 있는지 Code.gs가 못 보니, 사람이 시트를 보고 없다고 확인했을 때만 보낸다.
+   opts.force — 이미 재전송한 접수를 또 보낼 때. opts.url / fetch / timeoutMs — 시험용 */
+async function resendSubmission(pool, subId, opts = {}) {
+  const id = str(subId);
+  if (!SUB_ID.test(id)) return { ok: false, error: '접수 번호 모양이 아니에요(R-…)' };
+  const sub = (await pool.query(`SELECT id, token, event_id, role, data, status, created_at FROM register_submissions WHERE id = $1`, [id])).rows[0];
+  if (!sub) return { ok: false, error: '그 접수 번호가 없어요' };
+  const link = (await pool.query(`SELECT l.*, e.name AS event_name FROM register_links l LEFT JOIN events e ON e.id = l.event_id
+    WHERE l.token = $1`, [sub.token || ''])).rows[0];
+  if (!link) return { ok: false, error: '접수한 등록 링크가 없어요' };
+  const cfg = sheetOf(link);
+  if (!cfg) return { ok: false, error: '이 링크는 지금 시트 전송이 꺼져 있어요(링크 «구글 시트»)' };
+  let v = {};
+  try { v = JSON.parse(sub.data || '{}') || {}; } catch (e) { return { ok: false, error: '접수 내용을 읽지 못했어요' }; }
+  const resentBefore = (await pool.query(`SELECT 1 FROM activity_log WHERE action = $1 AND detail LIKE $2 LIMIT 1`,
+    [RESEND_ACTION, `% · 신청 ${id} · %`])).rows.length > 0;
+  const canDedup = DEDUP_TYPES.has(cfg.type);
+  const fields = [...new Set([...sheetParams(cfg, v, { eventName: link.event_name || '', submissionId: id }).keys()])];
+  const info = { submissionId: id, eventId: sub.event_id || '', title: clip(link.title, 80), type: cfg.type, tab: cfg.tab,
+    createdAt: sub.created_at || '', status: sub.status || '', canDedup, resentBefore, fields };
+  if (!opts.apply) return { ok: true, dryRun: true, ...info };
+  if (resentBefore && !opts.force) return { ok: false, ...info, error: '이미 재전송한 접수예요(또 보내려면 --force)' };
+  if (!canDedup && !opts.checked) return { ok: false, ...info, error: `«${cfg.tab}» 탭에는 접수 번호 칸이 없어 중복을 못 막아요 — 시트에 이 신청이 없는 걸 본 뒤 --checked` };
+  const res = await sendToSheet(link, v, { url: opts.url, fetch: opts.fetch, timeoutMs: opts.timeoutMs || RESEND_TIMEOUT_MS, submissionId: id });
+  if (!res.sent) return { ok: false, ...info, error: res.reason === 'no-url' ? '서버에 시트 주소(SHEET_WEBHOOK_URL)가 없어요' : '시트 전송이 꺼져 있어요' };
+  if (!res.ok) return { ok: false, ...info, error: res.error };
+  await pool.query(`INSERT INTO activity_log (id, ts, email, name, type, action, target, detail, link)
+    VALUES ($1,$2,'',$3,'edit',$4,$5,$6,'')`,
+  ['L-' + Date.now() + Math.random().toString(16).slice(2, 8), new Date().toISOString(), clip(opts.by, 40) || '관리자 재전송',
+    RESEND_ACTION, sub.event_id || '', failDetail(link, cfg, id, res.duplicate ? '이미 있음(건너뜀)' : '재전송 성공')]);
+  return { ok: true, ...info, sent: true, duplicate: !!res.duplicate };
+}
+
+module.exports = { TIMEOUT_MS, RESEND_TIMEOUT_MS, FAIL_ACTION, RESEND_ACTION, SHEET_TYPES, sheetOf, cleanSheet, sheetParams, sendToSheet, sheetAfterStage,
+  listSheetFailures, resendSubmission };

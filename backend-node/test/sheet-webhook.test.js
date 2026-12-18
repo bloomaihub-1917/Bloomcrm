@@ -5,14 +5,14 @@ const test = require('node:test');
 const assert = require('node:assert');
 const http = require('http');
 const path = require('path');
-const { sheetParams, sheetOf, cleanSheet, sendToSheet, sheetAfterStage } = require('../lib/sheet-webhook');
+const { sheetParams, sheetOf, cleanSheet, sendToSheet, sheetAfterStage, listSheetFailures, resendSubmission } = require('../lib/sheet-webhook');
 
 const V = { name: '김테스트', org: '가나상사', title: '과장', email: 'kim@gana.test', phone: '010-0000-0000',
   extra: { 참관목적: '기타', 선호분야: '음향, 조명', 문의사항: '없음', 신청언어: 'ko' } };
 const GENERAL = { token: 'tok-general-0000000', event_id: 'EVK', title: '일반 참관 사전등록', event_name: '이벤트코리아 2027',
   sheet: JSON.stringify({ type: 'general', tab: '일반참관' }) };
 
-/* 모의 웹훅 — mode: ok(성공 JSON) · err(Apps Script 오류 JSON) · 500 · slow(응답 안 함) */
+/* 모의 웹훅 — mode: ok(성공 JSON) · dup(이미 있음 — Code.gs 중복 건너뜀) · err(Apps Script 오류 JSON) · 500 · slow(응답 안 함) · late(지연 뒤 성공) */
 function mockHook(mode) {
   const got = [];
   const srv = http.createServer((req, res) => {
@@ -20,6 +20,8 @@ function mockHook(mode) {
     req.on('end', () => {
       got.push(new URLSearchParams(b));
       if (mode === 'slow') return;   // 응답하지 않는다 — 시간 초과
+      if (mode === 'dup') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ result: 'success', duplicate: true })); }
+      if (typeof mode === 'number') { setTimeout(() => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"result":"success"}'); }, mode); return; }
       if (mode === '500') { res.writeHead(500); return res.end('boom'); }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       const msg = { err: '시트를 찾을 수 없습니다: general', leak: 'Exception: 김테스트 kim@gana.test 010-0000-0000 가나상사 http://127.0.0.1/x', name: 'script_error: TypeError' }[mode];
@@ -143,10 +145,10 @@ test('홈페이지 접수(/submit)·CRM 신청서(POST /r/<열쇠>) — 웹훅�
   }
 });
 
-/* 시트가 응답하지 않아도 접수 응답은 기본 시간 초과(3초) 안에 200 — 실측 대기 시간을 찍는다 */
-test('웹훅이 응답 안 함 — /submit 200이 3초 남짓에 온다(기본 시간 초과)', async () => {
+/* 시트가 응답하지 않아도 접수 응답은 기본 시간 초과(6초) 안에 200 — 실측 대기 시간을 찍는다 */
+test('웹훅이 응답 안 함 — /submit 200이 6초 남짓에 온다(기본 시간 초과)', async () => {
   const { TIMEOUT_MS } = require('../lib/sheet-webhook');
-  assert.strictEqual(TIMEOUT_MS, 3000);
+  assert.strictEqual(TIMEOUT_MS, 6000);
   const h = await mockHook('slow');
   const LINK = { token: 'tokGeneral0000000000', event_id: 'EVK', role: '참가자', title: '일반 참관 사전등록', enabled: 'yes',
     fields: null, header: null, sheet: JSON.stringify({ type: 'general', tab: '일반참관' }), event_name: '이벤트코리아 2027' };
@@ -166,9 +168,138 @@ test('웹훅이 응답 안 함 — /submit 200이 3초 남짓에 온다(기본 �
     assert.strictEqual(r.status, 200);
     assert.deepStrictEqual(await r.json(), { ok: true });
     console.log(`[실측] 시트 무응답일 때 /submit 응답까지 ${ms}ms`);
-    assert.ok(ms >= 2900 && ms < 3800, `대기 ${ms}ms`);
+    assert.ok(ms >= 5900 && ms < 6800, `대기 ${ms}ms`);
   } finally {
     pool.query = prevQuery; delete process.env.SHEET_WEBHOOK_URL;
     srv.closeAllConnections?.(); srv.close(); h.close();
   }
+});
+
+/* ── 시간 초과 한도·중복 건너뜀·재전송 (12-18 16:04 바이어 접수 3초 시간 초과 뒤) ── */
+
+test('기본 시간 초과 6초 — 4초 늦게 오는 성공 응답도 성공으로 받는다(3초였으면 실패)', async () => {
+  const h = await mockHook(4000);
+  try {
+    const r = await sendToSheet(GENERAL, V, { url: h.url, submissionId: 'R-4' });
+    assert.deepStrictEqual([r.sent, r.ok], [true, true]);
+    const r3 = await sendToSheet(GENERAL, V, { url: h.url, submissionId: 'R-4', timeoutMs: 3000 });
+    assert.deepStrictEqual([r3.ok, r3.error], [false, '시간 초과']);
+  } finally { h.close(); }
+});
+
+test('Code.gs가 «이미 있음»(duplicate)으로 답하면 성공 — 실패 기록 안 남김', async () => {
+  const h = await mockHook('dup');
+  try {
+    const pool = fakePool();
+    const r = await sheetAfterStage(pool, GENERAL, V, 'R-5', { url: h.url });
+    assert.deepStrictEqual([r.sent, r.ok, r.duplicate], [true, true, true]);
+    assert.strictEqual(pool.q.length, 0);
+  } finally { h.close(); }
+});
+
+/* 재전송용 가짜 DB — register_submissions·register_links·activity_log만 흉내 */
+function resendPool(link) {
+  const subs = { 'R-100': { id: 'R-100', token: link.token, event_id: 'EVK', role: '참가자', data: JSON.stringify(V), status: '', created_at: '2026-12-18 16:04' } };
+  const log = [];
+  return {
+    log, links: [link],
+    async query(sql, a = []) {
+      if (/INSERT INTO activity_log/.test(sql)) {
+        // sheetAfterStage: [id, ts, target, detail, link, action] / resendSubmission: [id, ts, name, action, target, detail]
+        const fromStage = /\$6,\$3,\$4,\$5/.test(sql);
+        log.push(fromStage ? { ts: a[1], action: a[5], target: a[2], detail: a[3], args: a }
+          : { ts: a[1], action: a[3], target: a[4], detail: a[5], args: a });
+        return { rowCount: 1 };
+      }
+      if (/FROM register_submissions WHERE id/.test(sql)) return { rows: subs[a[0]] ? [subs[a[0]]] : [] };
+      if (/FROM register_links l LEFT JOIN events/.test(sql)) return { rows: this.links.filter((l) => l.token === a[0]) };
+      if (/SELECT ts, target, detail FROM activity_log WHERE action/.test(sql)) return { rows: log.filter((x) => x.action === a[0]).reverse().slice(0, a[1]) };
+      if (/SELECT detail FROM activity_log WHERE action/.test(sql)) return { rows: log.filter((x) => x.action === a[0]) };
+      if (/SELECT 1 FROM activity_log WHERE action = \$1 AND detail LIKE/.test(sql)) {
+        const mid = a[1].replace(/^%|%$/g, '');
+        return { rows: log.filter((x) => x.action === a[0] && x.detail.includes(mid)) };
+      }
+      throw new Error('모르는 SQL: ' + sql.slice(0, 60));
+    },
+  };
+}
+const PII = ['김테스트', 'kim@gana.test', '010-0000-0000', '가나상사', '127.0.0.1'];
+const noPII = (x, what) => { const t = JSON.stringify(x); for (const b of PII) assert.ok(!t.includes(b), `${what}에 ${b}`); };
+
+test('재전송 — 실패 목록(접수 번호를 기록에서 읽음) → 시험 → --apply → 재전송함 표시', async () => {
+  const slow = await mockHook('slow');
+  const h = await mockHook('ok');
+  const pool = resendPool({ ...GENERAL, token: 'tokG' });
+  try {
+    await sheetAfterStage(pool, pool.links[0], V, 'R-100', { url: slow.url, timeoutMs: 200 });
+    let list = await listSheetFailures(pool);
+    assert.strictEqual(list.length, 1);
+    assert.deepStrictEqual([list[0].submissionId, list[0].type, list[0].tab, list[0].error, list[0].resent], ['R-100', 'general', '일반참관', '시간 초과', false]);
+    noPII(list, '실패 목록');
+
+    const dry = await resendSubmission(pool, 'R-100', { url: h.url });
+    assert.deepStrictEqual([dry.ok, dry.dryRun, dry.canDedup, dry.type], [true, true, true, 'general']);
+    assert.ok(dry.fields.includes('submissionId') && dry.fields.includes('name'));
+    assert.strictEqual(h.got.length, 0, '시험은 보내지 않는다');
+    noPII(dry, '시험 결과');
+
+    const r = await resendSubmission(pool, 'R-100', { apply: true, url: h.url, by: '시험' });
+    assert.deepStrictEqual([r.ok, r.sent, r.duplicate], [true, true, false]);
+    assert.strictEqual(h.got.length, 1);
+    assert.strictEqual(h.got[0].get('submissionId'), 'R-100');
+    assert.strictEqual(h.got[0].get('name'), '김테스트', '시트에는 신청 내용 그대로');
+    noPII(r, '재전송 결과');
+    noPII(pool.log.map((x) => x.args), '활동 기록');
+
+    list = await listSheetFailures(pool);
+    assert.strictEqual(list[0].resent, true);
+
+    const again = await resendSubmission(pool, 'R-100', { apply: true, url: h.url });
+    assert.strictEqual(again.ok, false, '이미 재전송한 건 --force 없이 안 보냄');
+    assert.strictEqual(h.got.length, 1);
+    const forced = await resendSubmission(pool, 'R-100', { apply: true, force: true, url: h.url });
+    assert.strictEqual(forced.ok, true);
+  } finally { slow.close(); h.close(); }
+});
+
+test('재전송 — 시트가 «이미 있음»이면 줄 안 더한 성공으로 기록', async () => {
+  const h = await mockHook('dup');
+  const pool = resendPool({ ...GENERAL, token: 'tokG' });
+  try {
+    const r = await resendSubmission(pool, 'R-100', { apply: true, url: h.url });
+    assert.deepStrictEqual([r.ok, r.duplicate], [true, true]);
+    assert.match(pool.log[0].detail, /신청 R-100 · 이미 있음\(건너뜀\)$/);
+  } finally { h.close(); }
+});
+
+test('재전송 — 접수 번호 칸 없는 탭(바이어)은 --checked 없이 안 보냄, 실패해도 성공 기록 없음', async () => {
+  const h = await mockHook('ok');
+  const bad = await mockHook('500');
+  const pool = resendPool({ ...GENERAL, token: 'tokV', title: '바이어 사전등록', sheet: JSON.stringify({ type: 'visitor' }) });
+  pool.links[0].token = 'tokV';
+  try {
+    const sub = await pool.query('SELECT id FROM register_submissions WHERE id = $1', ['R-100']);
+    sub.rows[0].token = 'tokV';
+    const dry = await resendSubmission(pool, 'R-100', { url: h.url });
+    assert.deepStrictEqual([dry.ok, dry.canDedup, dry.tab], [true, false, '바이어']);
+    const no = await resendSubmission(pool, 'R-100', { apply: true, url: h.url });
+    assert.strictEqual(no.ok, false);
+    assert.match(no.error, /--checked/);
+    assert.strictEqual(h.got.length, 0);
+    const fail = await resendSubmission(pool, 'R-100', { apply: true, checked: true, url: bad.url });
+    assert.deepStrictEqual([fail.ok, fail.error], [false, 'HTTP 500']);
+    assert.strictEqual(pool.log.length, 0, '실패한 재전송은 성공 기록 안 남김');
+    const ok = await resendSubmission(pool, 'R-100', { apply: true, checked: true, url: h.url });
+    assert.strictEqual(ok.ok, true);
+    assert.strictEqual(h.got[0].get('type'), 'visitor');
+  } finally { h.close(); bad.close(); }
+});
+
+test('재전송 — 잘못된 번호·없는 번호·링크 꺼짐·주소 없음', async () => {
+  const pool = resendPool({ ...GENERAL, token: 'tokG' });
+  assert.match((await resendSubmission(pool, "R-1' OR 1=1")).error, /모양/);
+  assert.match((await resendSubmission(pool, 'R-999')).error, /없어요/);
+  assert.match((await resendSubmission(pool, 'R-100', { apply: true, url: '' })).error, /SHEET_WEBHOOK_URL/);
+  pool.links[0].sheet = null;
+  assert.match((await resendSubmission(pool, 'R-100', { apply: true, url: 'http://127.0.0.1:9/x' })).error, /꺼져/);
 });
