@@ -106,10 +106,32 @@ export function fullDbInput(k){
   };
 }
 
+/* 일반 안내 토스트 — 오류가 아닌 알림(만드는 중·기록 없음)은 빨간 저장 오류 토스트(showSaveErrorToast)와 구분한다 */
+let infoTimer = null;
+function infoToast(msg){
+  let el = document.getElementById('fulldb-info-toast');
+  if(!el){
+    el = document.createElement('div');
+    el.id = 'fulldb-info-toast';
+    el.setAttribute('role', 'status');
+    el.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:99999;max-width:90vw;text-align:center;'
+      + 'background:var(--i1);color:var(--W);padding:10px 18px;border-radius:var(--r);font-size:var(--fs-13);font-weight:600;box-shadow:0 4px 16px rgba(0,0,0,.25)';
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(infoTimer);
+  infoTimer = setTimeout(() => { el.style.display = 'none'; }, 4000);
+}
+
+let busy = false;   // 만드는 중 — 큰 행사는 몇 초 걸려 두 번 누르면 파일이 두 번 받아진다
 export async function exportContactFullDb(k){
   if(!k) return showSaveErrorToast('행사를 먼저 고르세요');
+  if(busy) return infoToast('컨택 전체 파일을 만드는 중이에요 — 잠시만 기다려 주세요');
   const inp = fullDbInput(k);
-  if(!inp.attempts.length) return showSaveErrorToast(`${evLabel(k)} — 아직 연락 기록이 없어 파일을 만들지 않았어요`);
+  if(!inp.attempts.length) return infoToast(`${evLabel(k)} — 아직 연락 기록이 없어 파일을 만들지 않았어요`);
+  busy = true;
+  infoToast('컨택 전체 파일을 만드는 중…');
   try {
     const ExcelJS = await loadExcelJs();
     const data = buildFullDb(inp);
@@ -131,6 +153,8 @@ export async function exportContactFullDb(k){
   } catch(err){
     console.error('[contact] 컨택 전체 다운로드 실패:', err);
     showSaveErrorToast(err.message || '엑셀을 만들지 못했어요');
+  } finally {
+    busy = false;
   }
 }
 

@@ -147,3 +147,22 @@ test('바이어 차수가 없으면 바이어 시트는 비고 기업 단위는 
   assert.strictEqual(d.buyer.length, 0);
   assert.strictEqual(d.company.length, 2);
 });
+
+test('요약 «제외» — 기업을 못 찾은 기록·연락 전 기업(0이어도 줄은 남는다)', async () => {
+  const { buildFullDb } = await load();
+  const K1 = '기업을 못 찾은 기록(기록·명단 줄 모두 기업 id 없음) — 기록 수';
+  const K2 = '기업 단위·바이어는 연락 기록 1건 이상인 기업만 담음 — 연락 전 기업(명단에만 있음) 기업 수';
+  const sum = (d, b) => d.summary.find(r => r[0] === '제외' && r[1] === b)?.[2];
+  const d0 = buildFullDb(fixture());
+  assert.strictEqual(sum(d0, K1), 0);
+  assert.strictEqual(sum(d0, K2), 0);
+  const f = fixture();
+  f.members.push({ id: 'M7', round_id: 'R1', org_id: 'O9' }, { id: 'M8', round_id: 'R2', org_id: 'O9' }, { id: 'M9', round_id: 'R1', org_id: '' });
+  f.attempts.push({ id: 'A10', round_id: 'R1', member_id: 'M9', org_id: '', channel: 'TM', at: '2026-12-09 10:00', reaction: 'noanswer' },
+    { id: 'A11', round_id: 'R1', member_id: 'M-없음', channel: 'TM', at: '2026-12-09 11:00', reaction: 'noanswer' });
+  const d = buildFullDb(f);
+  assert.strictEqual(sum(d, K1), 2, '기록·명단 줄 어디에도 기업 id가 없으면 못 찾은 기록');
+  assert.strictEqual(sum(d, K2), 1, '명단 줄이 둘이어도 기업 하나 — 기록이 없으면 연락 전');
+  assert.strictEqual(d.company.length + d.buyer.length, 2, '연락 전 기업·못 찾은 기록은 시트에 안 들어간다');
+  assert.strictEqual(d.records.length, 7);
+});

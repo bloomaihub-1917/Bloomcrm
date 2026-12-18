@@ -104,7 +104,10 @@ export function buildFullDb(inp){
 
   /* 기업별로 묶고 제외 */
   const byOrg = new Map();
-  inp.attempts.forEach(a => { const id = orgIdOf(a); if(!id) return; if(!byOrg.has(id)) byOrg.set(id, []); byOrg.get(id).push(a); });
+  let noOrgAtts = 0;   // 기록에도 명단 줄에도 기업 id가 없어 어느 기업에도 못 붙인 기록 — 요약 «제외»에 건수만
+  inp.attempts.forEach(a => { const id = orgIdOf(a); if(!id){ noOrgAtts++; return; } if(!byOrg.has(id)) byOrg.set(id, []); byOrg.get(id).push(a); });
+  /* 연락 전 기업 — 이 행사 명단에는 있지만 기록이 한 건도 없는 기업(기업 단위·바이어에 넣지 않는다) */
+  const notContacted = new Set(inp.members.map(m => s(m.org_id)).filter(id => id && !byOrg.has(id))).size;
   const ex = { testOrgs: 0, testAtts: 0, bounceOrgs: 0, bounceAtts: 0 };
   const orgIds = [];
   byOrg.forEach((atts, id) => {
@@ -219,6 +222,8 @@ export function buildFullDb(inp){
     ['담당자 수(담당자 출처)', '채움', people.filter(r => r[7]).length], ['담당자 수(담당자 출처)', '비어 있음', people.filter(r => !r[7]).length],
     ...tally(people.map(r => r[8] || '(비어 있음)')).map(([k, v]) => ['담당자 수(담당자 출처 구분)', k, v]),
     ['제외', '다른 행사 기록 — 이 파일은 이 행사 차수 기록만 — 기록 수', inp.otherAttempts || 0],
+    ['제외', '기업을 못 찾은 기록(기록·명단 줄 모두 기업 id 없음) — 기록 수', noOrgAtts],
+    ['제외', '기업 단위·바이어는 연락 기록 1건 이상인 기업만 담음 — 연락 전 기업(명단에만 있음) 기업 수', notContacted],
     ['제외', '테스트 기업(스튜디오블룸) — 기업 수', ex.testOrgs], ['제외', '테스트 기업 — 기록 수', ex.testAtts],
     ['제외', '반송만 있는 기업(DM 반송 외 기록 없음) — 기업 수', ex.bounceOrgs], ['제외', '반송만 있는 기업 — 기록 수', ex.bounceAtts],
     ['참고', '문자 기록(DM으로 분류, 분류 애매)', C(2).filter(v => v === '문자').length],
