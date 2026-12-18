@@ -38,6 +38,8 @@ async function registerApi(path, method = 'GET', body){
 export const loadRegisterLinks = (evKey) => registerApi(`/${encodeURIComponent(evKey)}`);
 export const createRegisterLink = (evKey, body) => registerApi(`/${encodeURIComponent(evKey)}`, 'POST', body);
 export const setRegisterLink   = (token, body) => registerApi(`/link/${encodeURIComponent(token)}`, 'PUT', body);
+/* 접수 때 구글 시트에도 보내기 — { type, tab }, 빈 type = 안 보냄 */
+export const setRegisterSheet  = (token, body) => registerApi(`/link/${encodeURIComponent(token)}/sheet`, 'PUT', body);
 /* 받을 항목 — 읽기(응답이 든 key 포함)·저장·저장 전 신청서 미리 보기 */
 export const loadRegisterFields    = (token) => registerApi(`/link/${encodeURIComponent(token)}/fields`);
 export const saveRegisterFields    = (token, fields) => registerApi(`/link/${encodeURIComponent(token)}/fields`, 'PUT', { fields });

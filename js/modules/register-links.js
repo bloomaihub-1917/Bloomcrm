@@ -12,7 +12,7 @@
    서버는 routes/register.js.
 ══════════════════════════════════════════════════════════════ */
 import { PART_TYPES, contacts, participations } from '../state.js';
-import { loadRegisterLinks, createRegisterLink, setRegisterLink, importRegisterRows, decideRegisterSub, loadRegisterDecided, shareUrl } from '../api/share-register.js';
+import { loadRegisterLinks, createRegisterLink, setRegisterLink, setRegisterSheet, importRegisterRows, decideRegisterSub, loadRegisterDecided, shareUrl } from '../api/share-register.js';
 import { escapeHtml, escAttr } from '../utils.js';
 import { trackAction } from '../core/audit-log.js';
 import { openRegisterFields } from './register-fields.js';
@@ -33,6 +33,8 @@ let links = [];
 let subs = [];
 let decided = null;   // 최근 확정 — 펼칠 때 받아 온다(null = 아직 안 받음)
 let decidedOpen = false;
+let sheetTypes = [];     // 구글 시트 type·탭 목록(서버 lib/sheet-webhook.js)
+let sheetReady = false;  // 서버에 웹훅 주소(SHEET_WEBHOOK_URL)가 있나
 
 /* ── 신청 대기 — 행사 참여자 목록(event-tab.js)도 같은 것을 «타겟» 줄로 보여 준다.
    마스터DB에는 없는 사람이라 목록이 따로 받아 둔다. 확정은 어느 쪽에서 눌러도 acceptPending 하나로 */
@@ -146,6 +148,8 @@ async function reload(){
   if(!r.ok){ if(bd) bd.innerHTML = `<span style="color:var(--re)">${escapeHtml(r.error || '불러오지 못했어요')}</span>`; return; }
   links = r.links || [];
   subs = r.submissions || [];
+  sheetTypes = r.sheetTypes || [];
+  sheetReady = !!r.sheetReady;
   pending.set(openEv, subs);
   changed(openEv);
   render();
@@ -166,7 +170,29 @@ function linkRow(l){
       <button class="btn" style="font-size:11px" onclick="copyRegisterLink('${escAttr(url)}',this)">복사</button>
       <a class="btn" style="font-size:11px" href="${escapeHtml(url)}" target="_blank" rel="noopener">열기</a></div>` : ''}
     <div style="font-size:11px;color:var(--i4)">신청 ${l.submits}건${l.last_at ? ` · 마지막 ${escapeHtml(l.last_at)}` : ''} · 만든 날 ${escapeHtml(l.created_at)}${l.created_by ? ` · ${escapeHtml(l.created_by)}` : ''}</div>
+    ${sheetHtml(l)}
   </div>`;
+}
+
+/* 구글 시트 — 접수할 때 서버가 Apps Script로도 보낸다(실패해도 접수는 됨, 실패는 활동 기록에).
+   홈페이지 신청서가 아직 시트에 직접 보내는 링크를 켜면 시트에 두 줄씩 쌓인다 */
+function sheetHtml(l){
+  if(!sheetTypes.length || !l.token) return '';
+  const cur = l.sheet ? l.sheet.type : '';
+  const opts = [`<option value="">안 보냄</option>`, ...sheetTypes.map(s =>
+    `<option value="${escAttr(s.type)}"${s.type === cur ? ' selected' : ''}>«${escapeHtml(s.tab)}» 탭 · ${escapeHtml(s.label)} (${escapeHtml(s.type)})</option>`)].join('');
+  return `<div style="display:flex;gap:6px;align-items:center;margin-top:6px;font-size:11px;color:var(--i4)">
+    <span>구글 시트</span>
+    <select class="fi" style="font-size:11px;width:auto;max-width:100%" onchange="setRegisterSheetType('${escAttr(l.token)}',this.value,this)">${opts}</select>
+    ${cur && !sheetReady ? '<span style="color:var(--re)">서버에 시트 주소가 없어 지금은 안 보내요</span>' : ''}</div>`;
+}
+export async function setRegisterSheetType(token, type, sel){
+  if(sel) sel.disabled = true;
+  const r = await setRegisterSheet(token, { type });
+  if(!r.ok){ alert(r.error || '바꾸지 못했어요'); render(); return; }
+  links = links.map(l => l.token === token ? r.link : l);
+  render();
+  trackAction('edit', '등록 링크', openEv, `${r.link.role} 링크 구글 시트 ${r.link.sheet ? `«${r.link.sheet.tab}» 탭으로 보냄` : '안 보냄'}`);
 }
 
 /* 홈페이지 신청서의 기본 칸 밖 항목 — 확정하면 참가 메모로 옮겨진다.
@@ -448,6 +474,7 @@ window.addRegisterOne = addRegisterOne;
 window.openRegisterLinks = openRegisterLinks;
 window.makeRegisterLink = makeRegisterLink;
 window.toggleRegisterLink = toggleRegisterLink;
+window.setRegisterSheetType = setRegisterSheetType;
 window.editRegisterFields = editRegisterFields;
 window.copyRegisterLink = copyRegisterLink;
 window.decideRegister = decideRegister;
