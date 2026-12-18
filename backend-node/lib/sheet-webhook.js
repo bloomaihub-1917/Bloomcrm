@@ -14,10 +14,11 @@
      웹훅 주소는 남기지 않는다(링크 제목·type·탭·신청 번호·오류 종류만).
 ══════════════════════════════════════════════════════════════ */
 
-/* type → 시트 탭(Code.gs 분기와 같게). general은 일반 참관 사전등록 — 시트 «방문자» 탭(오너가 만들어 둠) */
+/* type → 시트 탭(Code.gs 분기와 같게). 탭은 Code.gs가 type으로 고르니 여기 이름은 보여 주기·실패 기록용.
+   12-18 오너 지시: 바이어 사전등록 «참관객» 탭 → «바이어», 일반 참관 사전등록은 «일반참관» 탭(«방문자» 아님) */
 const SHEET_TYPES = {
-  visitor:          { tab: '참관객',   label: '바이어 사전등록' },
-  general:          { tab: '방문자',   label: '일반 참관 사전등록' },
+  visitor:          { tab: '바이어',   label: '바이어 사전등록' },
+  general:          { tab: '일반참관', label: '일반 참관 사전등록' },
   exhibitor:        { tab: '참가업체', label: '전시부스 참가신청' },
   performance:      { tab: '공연팀',   label: '공연 참가 신청' },
   lecture:          { tab: '렉처',     label: '렉처 청강' },
@@ -33,7 +34,9 @@ const list = (x) => str(x).split(',').map((s) => s.trim()).filter(Boolean);
 /* 같은 값이 다른 이름으로 들어온 경우(홈페이지 폼 key ↔ CRM 링크 항목 key) 먼저 있는 것 */
 const pick = (ex, ...keys) => { for (const k of keys) { if (str(ex[k])) return str(ex[k]); } return ''; };
 
-/* 링크 설정 → { type, tab } 또는 null(보내지 않음) */
+/* 링크 설정 → { type, tab } 또는 null(보내지 않음).
+   탭은 저장된 값이 아니라 늘 type의 탭 — 시트 탭을 실제로 고르는 건 Code.gs의 type 분기라,
+   저장된 옛 탭 이름(예: 12-18 전 «방문자»·«참관객»)이 화면·실패 기록에 남아 헷갈리지 않게 */
 function sheetOf(link) {
   const raw = link && link.sheet;
   if (!raw) return null;
@@ -41,16 +44,15 @@ function sheetOf(link) {
   if (typeof raw === 'string') { try { o = JSON.parse(raw); } catch (e) { return null; } }
   const type = str(o && o.type);
   if (!SHEET_TYPES[type]) return null;
-  return { type, tab: clip(o.tab, 40) || SHEET_TYPES[type].tab };
+  return { type, tab: SHEET_TYPES[type].tab };
 }
 
-/* 화면이 보낸 값 → 저장할 JSON 글자(빈 type = 끄기 → null). 모르는 type이면 error */
+/* 화면이 보낸 값 → 저장할 JSON 글자(빈 type = 끄기 → null). 모르는 type이면 error. 탭은 type의 탭으로 정한다(받은 tab은 안 씀) */
 function cleanSheet(input) {
   const type = str(input && input.type);
   if (!type) return { value: null };
   if (!SHEET_TYPES[type]) return { error: `모르는 시트 type이에요: ${clip(type, 30)}` };
-  const tab = clip(input.tab, 40) || SHEET_TYPES[type].tab;
-  return { value: JSON.stringify({ type, tab }) };
+  return { value: JSON.stringify({ type, tab: SHEET_TYPES[type].tab }) };
 }
 
 /* 접수한 신청(v = { name, org, title, email, phone, extra }) → Apps Script에 보낼 폼 본문 */
@@ -63,11 +65,11 @@ function sheetParams(cfg, v, meta = {}) {
   put('tab', cfg.tab);   // 지금 Code.gs는 type으로 탭을 고른다. tab은 참고로 같이 보낸다
   const t = cfg.type;
   if (t === 'visitor' || t === 'general') {
-    // Code.gs «참관객» 분기와 같은 칸: 신청일시, 이름, 소속, 전화, 메일, 참관목적, 선호분야, 문의사항, 직함
+    // Code.gs «바이어»(visitor) 분기와 같은 칸: 신청일시, 이름, 소속, 전화, 메일, 참관목적, 선호분야, 문의사항, 직함
     put('name', v.name); put('company', v.org); put('phone', v.phone); put('email', v.email);
     put('purpose', ex.참관목적); many('preferredFields', ex.선호분야); put('message', ex.문의사항); put('jobTitle', v.title);
     if (t === 'general') {
-      // «방문자» 탭 뒤 8칸(a1-Code.gs general 분기). 지금 일반 참관 링크는 기본 칸이라 행사·신청언어·접수 번호만 찬다.
+      // «일반참관» 탭 뒤 8칸(a1-Code.gs general 분기). 지금 일반 참관 링크는 기본 칸이라 행사·신청언어·접수 번호만 찬다.
       // 링크 «받을 항목»에 아래 이름(보내는 이름)으로 항목을 더하면 그 칸도 찬다
       put('eventName', pick(ex, '행사', '행사선택', '행사 선택') || (meta.eventName || ''));
       put('address', pick(ex, '주소')); put('ageGroup', pick(ex, '연령', '연령대')); put('occupation', pick(ex, '직업군', '직업'));

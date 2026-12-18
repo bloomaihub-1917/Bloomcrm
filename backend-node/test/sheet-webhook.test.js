@@ -10,7 +10,7 @@ const { sheetParams, sheetOf, cleanSheet, sendToSheet, sheetAfterStage } = requi
 const V = { name: '김테스트', org: '가나상사', title: '과장', email: 'kim@gana.test', phone: '010-0000-0000',
   extra: { 참관목적: '기타', 선호분야: '음향, 조명', 문의사항: '없음', 신청언어: 'ko' } };
 const GENERAL = { token: 'tok-general-0000000', event_id: 'EVK', title: '일반 참관 사전등록', event_name: '이벤트코리아 2027',
-  sheet: JSON.stringify({ type: 'general', tab: '방문자' }) };
+  sheet: JSON.stringify({ type: 'general', tab: '일반참관' }) };
 
 /* 모의 웹훅 — mode: ok(성공 JSON) · err(Apps Script 오류 JSON) · 500 · slow(응답 안 함) */
 function mockHook(mode) {
@@ -31,7 +31,7 @@ function mockHook(mode) {
 }
 const fakePool = () => { const q = []; return { q, async query(sql, args) { q.push({ sql, args }); return { rows: [], rowCount: 1 }; } }; };
 
-test('general → Code.gs general 분기 칸 이름(앞 9칸 참관객과 같음 + 뒤 칸)', () => {
+test('general → Code.gs general 분기 칸 이름(앞 9칸 바이어 탭과 같음 + 뒤 칸)', () => {
   const p = sheetParams(sheetOf(GENERAL), V, { eventName: '이벤트코리아 2027', submissionId: 'R-1' });
   assert.strictEqual(p.get('type'), 'general');
   assert.strictEqual(p.get('name'), '김테스트');
@@ -49,8 +49,12 @@ test('링크 설정 — 빈 값은 끔, 모르는 type은 거절, 탭 기본값'
   assert.strictEqual(sheetOf({ sheet: '{"type":"nope"}' }), null);
   assert.deepStrictEqual(cleanSheet({ type: '' }), { value: null });
   assert.ok(cleanSheet({ type: 'nope' }).error);
-  assert.deepStrictEqual(JSON.parse(cleanSheet({ type: 'general' }).value), { type: 'general', tab: '방문자' });
-  assert.deepStrictEqual(JSON.parse(cleanSheet({ type: 'visitor' }).value), { type: 'visitor', tab: '참관객' });
+  assert.deepStrictEqual(JSON.parse(cleanSheet({ type: 'general' }).value), { type: 'general', tab: '일반참관' });
+  assert.deepStrictEqual(JSON.parse(cleanSheet({ type: 'visitor' }).value), { type: 'visitor', tab: '바이어' });
+  // 탭은 type으로 정한다 — 받은 tab·저장된 옛 탭 이름(12-18 전 «방문자»·«참관객»)은 쓰지 않는다
+  assert.deepStrictEqual(JSON.parse(cleanSheet({ type: 'general', tab: '방문자' }).value), { type: 'general', tab: '일반참관' });
+  assert.deepStrictEqual(sheetOf({ sheet: '{"type":"general","tab":"방문자"}' }), { type: 'general', tab: '일반참관' });
+  assert.deepStrictEqual(sheetOf({ sheet: '{"type":"visitor","tab":"참관객"}' }), { type: 'visitor', tab: '바이어' });
 });
 
 test('전송 성공 — 모의 웹훅이 받은 본문', async () => {
@@ -102,7 +106,7 @@ for (const mode of ['err', 'leak', 'name', '500', 'slow', 'down']) {
 test('홈페이지 접수(/submit)·CRM 신청서(POST /r/<열쇠>) — 웹훅이 실패해도 접수 성공', async () => {
   const h = await mockHook('500');
   const LINK = { token: 'tokGeneral0000000000', event_id: 'EVK', role: '참가자', title: '일반 참관 사전등록', enabled: 'yes',
-    fields: null, header: null, sheet: JSON.stringify({ type: 'general', tab: '방문자' }), event_name: '이벤트코리아 2027' };
+    fields: null, header: null, sheet: JSON.stringify({ type: 'general', tab: '일반참관' }), event_name: '이벤트코리아 2027' };
   const pool = fakePool();
   pool.query = async (sql, args) => {
     pool.q.push({ sql, args });
@@ -145,7 +149,7 @@ test('웹훅이 응답 안 함 — /submit 200이 3초 남짓에 온다(기본 �
   assert.strictEqual(TIMEOUT_MS, 3000);
   const h = await mockHook('slow');
   const LINK = { token: 'tokGeneral0000000000', event_id: 'EVK', role: '참가자', title: '일반 참관 사전등록', enabled: 'yes',
-    fields: null, header: null, sheet: JSON.stringify({ type: 'general', tab: '방문자' }), event_name: '이벤트코리아 2027' };
+    fields: null, header: null, sheet: JSON.stringify({ type: 'general', tab: '일반참관' }), event_name: '이벤트코리아 2027' };
   const pool = require('../db/pool');   // 앞 시험이 넣어 둔 가짜 pool
   const prevQuery = pool.query;
   pool.query = async (sql) => (/FROM register_links l JOIN events/.test(sql) ? { rows: [LINK] } : { rows: [], rowCount: 1 });
