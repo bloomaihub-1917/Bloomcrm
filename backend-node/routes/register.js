@@ -13,6 +13,7 @@
             POST /api/register/link/<열쇠>/preview  { fields, lang } 저장 전 신청서 미리 보기(같은 그리기 함수)
             GET  /api/register/headers               고를 수 있는 헤더 이미지 파일 이름
             PUT  /api/register/link/<열쇠>/header   { header } 신청서 맨 위 헤더 이미지(허용 목록의 파일 이름만, 빈 값 = 없앰)
+            PUT  /api/register/link/<열쇠>/sheet    { type, tab } 접수 때 구글 시트에도 보내기(빈 type = 안 보냄, lib/sheet-webhook.js)
      공개   GET  /r/h/<파일>        헤더 이미지(assets/register-headers/ 안의 파일만)
             POST /api/register/sub/<id>/accept  확정 → 마스터DB(연락처 + 참가 확정)로 옮긴다
             POST /api/register/sub/<id>/drop    버린다(마스터DB에 안 남는다)
@@ -34,6 +35,7 @@ const path = require('path');
 const express = require('express');
 const pool = require('../db/pool');
 const { contactUpserter } = require('../db/contact-upsert');
+const { SHEET_TYPES, sheetOf, cleanSheet, sheetAfterStage } = require('../lib/sheet-webhook');
 
 let ready = null;
 const ensure = () => ready || (ready = pool.query(`CREATE TABLE IF NOT EXISTS register_links (
@@ -48,6 +50,8 @@ const ensure = () => ready || (ready = pool.query(`CREATE TABLE IF NOT EXISTS re
   .then(() => pool.query(`ALTER TABLE register_links ADD COLUMN IF NOT EXISTS fields TEXT`))
   /* 링크마다 헤더 이미지 파일 이름 — db/migrations/add-register-link-header.js를 먼저 돌린다. 여기서도 한 번 더 */
   .then(() => pool.query(`ALTER TABLE register_links ADD COLUMN IF NOT EXISTS header TEXT`))
+  /* 링크마다 구글 시트 전송 설정 JSON { type, tab } — db/migrations/add-register-link-sheet.js를 먼저 돌린다. 여기서도 한 번 더 */
+  .then(() => pool.query(`ALTER TABLE register_links ADD COLUMN IF NOT EXISTS sheet TEXT`))
   .catch((e) => { ready = null; throw e; }));
 
 const newToken = () => crypto.randomBytes(15).toString('base64url');
@@ -308,6 +312,8 @@ const shape = (r) => ({
   items: itemsOf(r), custom: !!parseItems(r.fields),
   /* 헤더 이미지 파일 이름 — 비면 헤더 없음 */
   header: r.header || '',
+  /* 구글 시트 전송 { type, tab } — null이면 안 보냄(lib/sheet-webhook.js) */
+  sheet: sheetOf(r),
 });
 const subShape = (r) => {
   let data = {};
@@ -319,10 +325,13 @@ const subShape = (r) => {
 const VIA = { link: ['등록 링크', '🔗 등록 링크', '등록 링크 신청'], excel: ['엑셀 명단', '📄 엑셀 명단', '엑셀 명단'], manual: ['직접 입력', '✍️ 직접 입력', '직접 입력'] };
 const viaOf = (v) => VIA[v] || VIA.link;
 
+/* 임시 표에 넣고 신청 번호를 돌려준다 — 시트 «CRM 접수 번호» 칸·전송 실패 기록에 쓴다 */
 async function stage(eventId, role, token, via, v) {
+  const id = newId('R-');
   await pool.query(`INSERT INTO register_submissions (id, token, event_id, role, data, status, created_at, decided_at, decided_by, contact_id, via)
     VALUES ($1,$2,$3,$4,$5,'',$6,'','','',$7)`,
-  [newId('R-'), token || '', eventId, role, JSON.stringify(v), kstStamp(Date.now()), via]);
+  [id, token || '', eventId, role, JSON.stringify(v), kstStamp(Date.now()), via]);
+  return id;
 }
 
 /* ── CRM 쪽 (로그인 필요 — app.js에서 requireAuth) ── */
@@ -342,7 +351,10 @@ router.get('/:eventId', async (req, res) => {
     // 시험 계정은 열쇠도, 신청자 개인정보도 주지 않는다 — 실제 DB다
     const subs = test ? [] : (await pool.query(`SELECT * FROM register_submissions
       WHERE event_id = $1 AND COALESCE(status,'') = '' ORDER BY created_at`, [eventId])).rows.map(subShape);
-    res.json({ ok: true, links: rows.map(shape).map((l) => (test ? { ...l, token: '', path: '' } : l)), submissions: subs });
+    res.json({ ok: true, links: rows.map(shape).map((l) => (test ? { ...l, token: '', path: '' } : l)), submissions: subs,
+      /* 링크 줄 «구글 시트» 고르기 — 주소가 서버에 있나(주소 자체는 안 준다) */
+      sheetTypes: Object.entries(SHEET_TYPES).map(([type, s]) => ({ type, tab: s.tab, label: s.label })),
+      sheetReady: !!String(process.env.SHEET_WEBHOOK_URL || '').trim() });
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 
@@ -461,6 +473,21 @@ router.put('/link/:token/header', async (req, res) => {
   try {
     await ensure();
     const u = await pool.query('UPDATE register_links SET header = $2 WHERE token = $1', [req.params.token, name || null]);
+    if (!u.rowCount) return res.status(404).json({ ok: false, error: '없는 링크예요' });
+    res.json({ ok: true, link: shape((await pool.query('SELECT * FROM register_links WHERE token = $1', [req.params.token])).rows[0]) });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+/* 구글 시트 전송 설정 — { type, tab }. type이 비면 끈다(안 보냄). 탭을 비우면 type의 기본 탭.
+   type은 Apps Script(Code.gs)의 분기 이름만 — lib/sheet-webhook.js SHEET_TYPES */
+router.put('/link/:token/sheet', async (req, res) => {
+  if (req.user && req.user.isTest) return res.status(403).json({ ok: false, error: '시험 계정은 바꿀 수 없어요' });
+  if (!okToken(req.params.token)) return res.status(400).json({ ok: false, error: '모르는 링크예요' });
+  const c = cleanSheet(req.body || {});
+  if (c.error) return res.status(400).json({ ok: false, error: c.error });
+  try {
+    await ensure();
+    const u = await pool.query('UPDATE register_links SET sheet = $2 WHERE token = $1', [req.params.token, c.value]);
     if (!u.rowCount) return res.status(404).json({ ok: false, error: '없는 링크예요' });
     res.json({ ok: true, link: shape((await pool.query('SELECT * FROM register_links WHERE token = $1', [req.params.token])).rows[0]) });
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
@@ -864,11 +891,14 @@ publicRouter.post('/:token', async (req, res, next) => {
     if (items ? itemsMissing(items, v) : missingFor(row.role, v)) return back(t.need);
     if (!EMAIL.test(v.email)) return back(t.badMail);
     if (b.consent !== 'yes') return back(t.noConsent);
+    let subId;
     try {
-      await stage(row.event_id, row.role, row.token, 'link', v);
+      subId = await stage(row.event_id, row.role, row.token, 'link', v);
       await pool.query('UPDATE register_links SET submits = COALESCE(submits,0) + 1, last_at = $2 WHERE token = $1',
         [row.token, kstStamp(Date.now())]);
     } catch (e) { console.error('[register] 제출 실패:', e.message); return res.status(500).type('html').send(formPage(row, lang, { ...v, _pick: pick || {} }, t.fail)); }
+    /* 구글 시트에도 — 실패해도 접수는 됐다(실패는 활동 기록에) */
+    await sheetAfterStage(pool, row, v, subId);
     res.type('html').send(donePage(row, { ...v, _pick: pick || {} }, lang));
   } catch (e) { next(e); }
 });
@@ -894,9 +924,11 @@ publicRouter.post('/:token/submit', express.text({ type: '*/*', limit: '40kb' })
     if (missingFor(row.role, v)) return res.status(400).json({ ok: false, error: 'need' });
     if (!EMAIL.test(v.email)) return res.status(400).json({ ok: false, error: 'email' });
     if (b.consent !== 'yes') return res.status(400).json({ ok: false, error: 'consent' });
-    await stage(row.event_id, row.role, row.token, 'link', v);
+    const subId = await stage(row.event_id, row.role, row.token, 'link', v);
     await pool.query('UPDATE register_links SET submits = COALESCE(submits,0) + 1, last_at = $2 WHERE token = $1',
       [row.token, kstStamp(Date.now())]);
+    /* 구글 시트에도 — 실패해도 접수는 됐다. 링크 설정을 켜기 전에 홈페이지의 no-cors 시트 전송을 빼야 두 줄이 안 생긴다 */
+    await sheetAfterStage(pool, row, v, subId);
     res.json({ ok: true });
   } catch (e) { console.error('[register] 홈페이지 제출 실패:', e.message); res.status(500).json({ ok: false, error: 'fail' }); }
 });
