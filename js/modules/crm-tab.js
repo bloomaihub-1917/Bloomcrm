@@ -52,6 +52,7 @@ import { renderReport, copyDailyReport } from './contact-report.js';
 import './contact-mail.js';     // 차수 «메일 보내기» 창 (window.openRoundMail)
 import './contact-import.js';   // 옛 엑셀 기록 가져오기 (window.openRoundImport)
 import '../features/contact/today-export.js';   // 차수 «오늘 TM 결과 내려받기» (window.exportTodayTm)
+import '../features/contact/contact-fulldb-export.js';   // 행사 전체 컨택 «컨택 전체 다운로드» (window.exportContactFullDb)
 import '../features/contact/tm-sheet-io.js';   // 같은 메뉴 «TM 작업 엑셀 받기»·«엑셀 올리기» (window.exportTmSheet·openTmUpload)
 
 /* ── 타겟 1건을 crm_targets 시트에 upsert (신규) ──

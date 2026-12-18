@@ -656,6 +656,7 @@ function renderEventAll(el){
         <div style="font-size:var(--fs-15);font-weight:700">행사 전체 컨택</div>
         <span class="pill p-gray">${escapeHtml(evLabel(k))}</span>
         <span style="font-size:var(--fs-11);color:var(--i4)">차수 ${rounds.length} · 기업 ${orgN}곳 · 기록 ${evAtts.length}건</span>
+        <button class="btn bs" style="margin-left:auto" onclick="exportContactFullDb('${escAttr(k)}')" title="이 행사 모든 차수의 컨택을 엑셀 한 파일로 — 기업 단위 · 컨택 기록 전체 · 담당자 단위 · 요약">컨택 전체 다운로드</button>
       </div>
       <div style="display:inline-flex;gap:4px;margin-top:10px">${[['orgs', `전체 기업 (${orgN})`], ['rounds', `차수별 (${rounds.length})`], ['log', `연락 기록 (${evAtts.length})`]].map(([t, l]) =>
         `<button class="btn bs${evAllTab === t ? ' bp' : ''}" onclick="setEvAllTab('${t}')">${l}</button>`).join('')}</div>
