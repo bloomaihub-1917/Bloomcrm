@@ -1658,3 +1658,11 @@ tr.xs-off td{background:var(--i9);color:var(--i4)}
   #exh-conf.xs-chips{flex-wrap:wrap;overflow-x:visible}
   .xs-legend{display:none}
 }
+
+/* 등록 링크 창 «구글 시트» 줄(register-links.js) — 좁은 화면에서 라벨은 한 줄 그대로, 고르기는 남은 폭을 채우고
+   안내문은 다음 줄 전체 폭으로 내린다(390에서 라벨이 한 글자씩 꺾이던 것, 12-18) */
+.reg-sheet{display:flex;flex-wrap:wrap;align-items:center;gap:calc(var(--gap-sec) / 2) var(--gap-sec);
+  margin-top:calc(var(--gap-sec) / 2);font-size:var(--fs-11);color:var(--i4)}
+.reg-sheet-lab{flex:none;white-space:nowrap}
+.reg-sheet .fi{flex:1 1 220px;min-width:0;max-width:100%;width:auto;font-size:var(--fs-11)}
+.reg-sheet-note{flex:1 1 100%;color:var(--re);line-height:1.5}

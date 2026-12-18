@@ -181,10 +181,10 @@ function sheetHtml(l){
   const cur = l.sheet ? l.sheet.type : '';
   const opts = [`<option value="">안 보냄</option>`, ...sheetTypes.map(s =>
     `<option value="${escAttr(s.type)}"${s.type === cur ? ' selected' : ''}>«${escapeHtml(s.tab)}» 탭 · ${escapeHtml(s.label)} (${escapeHtml(s.type)})</option>`)].join('');
-  return `<div style="display:flex;gap:6px;align-items:center;margin-top:6px;font-size:11px;color:var(--i4)">
-    <span>구글 시트</span>
-    <select class="fi" style="font-size:11px;width:auto;max-width:100%" onchange="setRegisterSheetType('${escAttr(l.token)}',this.value,this)">${opts}</select>
-    ${cur && !sheetReady ? '<span style="color:var(--re)">서버에 시트 주소가 없어 지금은 안 보내요</span>' : ''}</div>`;
+  return `<div class="reg-sheet">
+    <span class="reg-sheet-lab">구글 시트</span>
+    <select class="fi" onchange="setRegisterSheetType('${escAttr(l.token)}',this.value,this)">${opts}</select>
+    ${cur && !sheetReady ? '<span class="reg-sheet-note">서버에 시트 주소가 없어 지금은 안 보내요</span>' : ''}</div>`;
 }
 export async function setRegisterSheetType(token, type, sel){
   if(sel) sel.disabled = true;
