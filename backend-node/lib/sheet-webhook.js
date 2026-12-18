@@ -104,10 +104,27 @@ function sheetParams(cfg, v, meta = {}) {
   return p;
 }
 
-/* 오류 글자에서 주소·메일 같은 것을 지운다 — 활동 기록·로그에 남기므로 */
-const safeError = (s) => clip(s, 160)
-  .replace(/https?:\/\/\S+/gi, '<주소>')
-  .replace(/[^\s@<>"]+@[^\s@<>"]+/g, '<메일>');
+/* 오류는 고정 문구로만 남긴다 — 활동 기록·로그에 남기므로. Apps Script 오류 글(error.toString())에는
+   신청값이 섞일 수 있어 그대로 옮기지 않는다. 남기는 것: HTTP 상태 숫자, 오류 종류(영문 이름 모양일 때만) */
+const ERR_MAX = 60;
+const NAME = /^[A-Za-z_]{1,40}$/;
+function appsScriptError(j) {
+  if (!j || typeof j !== 'object') return '응답 형식 아님';
+  const m = String(j.message || '');
+  if (/^sheet_not_found\b|^시트를 찾을 수 없습니다/.test(m)) return 'Apps Script 오류(탭 없음)';
+  const k = /^script_error:\s*(.*)$/.exec(m);
+  if (k && NAME.test(k[1].trim())) return `Apps Script 오류(${k[1].trim()})`;
+  return 'Apps Script 오류';
+}
+function netError(e) {
+  if (e && e.name === 'AbortError') return '시간 초과';
+  const code = String((e && e.cause && e.cause.code) || '');
+  return NAME.test(code) ? `연결 실패(${code})` : '연결 실패';
+}
+const fixed = (s) => String(s || '전송 실패').slice(0, ERR_MAX);
+
+/* 시트 응답을 기다리는 최대 시간 — 접수 응답이 이만큼 늦어질 수 있다 */
+const TIMEOUT_MS = 3000;
 
 /* 보낸다. 돌려주는 것: { sent:false, reason:'off'|'no-url' } 또는 { sent:true, ok, error? }
    opts.url / opts.fetch / opts.timeoutMs — 시험용 */
@@ -118,25 +135,25 @@ async function sendToSheet(link, v, opts = {}) {
   if (!url) return { sent: false, reason: 'no-url' };
   const doFetch = opts.fetch || fetch;
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs || 8000);
+  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs || TIMEOUT_MS);
   try {
     // Apps Script 웹 앱은 302로 결과 주소를 돌려준다 — 따라가서 JSON { result } 를 읽는다
     const r = await doFetch(url, { method: 'POST', body: sheetParams(cfg, v || {}, { eventName: (link && link.event_name) || '', submissionId: opts.submissionId || '' }), redirect: 'follow', signal: ctrl.signal });
     const text = await r.text();
-    if (!r.ok) return { sent: true, ok: false, cfg, error: `HTTP ${r.status}` };
+    if (!r.ok) return { sent: true, ok: false, cfg, error: fixed(`HTTP ${Number(r.status) || '?'}`) };
     let j = null;
     try { j = JSON.parse(text); } catch (e) { /* JSON이 아니면 아래에서 실패로 */ }
-    if (!j || j.result !== 'success') return { sent: true, ok: false, cfg, error: safeError(j ? (j.message || j.result || '실패') : '응답을 읽지 못함') };
+    if (!j || j.result !== 'success') return { sent: true, ok: false, cfg, error: fixed(appsScriptError(j)) };
     return { sent: true, ok: true, cfg };
   } catch (e) {
-    return { sent: true, ok: false, cfg, error: e && e.name === 'AbortError' ? '시간 초과' : safeError((e && e.message) || '전송 오류') };
+    return { sent: true, ok: false, cfg, error: fixed(netError(e)) };
   } finally { clearTimeout(timer); }
 }
 
 /* 접수 뒤 부른다 — 보내고, 실패하면 활동 기록에 남긴다. 어떤 경우에도 throw하지 않는다(접수는 이미 됐다) */
 async function sheetAfterStage(pool, link, v, subId, opts = {}) {
   let res;
-  try { res = await sendToSheet(link, v, { ...opts, submissionId: subId }); } catch (e) { res = { sent: true, ok: false, error: safeError(e && e.message) }; }
+  try { res = await sendToSheet(link, v, { ...opts, submissionId: subId }); } catch (e) { res = { sent: true, ok: false, error: '전송 오류' }; }
   if (!res.sent || res.ok) return res;
   const cfg = res.cfg || sheetOf(link) || { type: '?', tab: '?' };
   const detail = `${clip(link && link.title, 80) || '(제목 없음)'} · ${cfg.type} → «${cfg.tab}» 탭 · 신청 ${subId || '?'} · ${res.error}`;
@@ -151,4 +168,4 @@ async function sheetAfterStage(pool, link, v, subId, opts = {}) {
   return res;
 }
 
-module.exports = { SHEET_TYPES, sheetOf, cleanSheet, sheetParams, sendToSheet, sheetAfterStage };
+module.exports = { TIMEOUT_MS, SHEET_TYPES, sheetOf, cleanSheet, sheetParams, sendToSheet, sheetAfterStage };
