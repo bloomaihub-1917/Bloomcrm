@@ -630,9 +630,7 @@ function dApply(x){
   })())}
 
   ${sct('추가 비품 신청',
-    textRow(x, 'extra_equipment', '신청 내역 (받은 그대로)', '예: 추가 테이블 2, 전기 3kW', true) +
-    `<button class="btn bs" onclick="addItemFromEquip('${escAttr(x.id)}')" style="margin-top:2px"
-      title="메모의 품목을 하나씩 위 접수의 품목 칸에 채워 줍니다 — 확인하고 «추가»를 누르면 들어가요">이 내역을 접수 품목 칸으로 옮기기</button>`)}
+    textRow(x, 'extra_equipment', '받은 원문 메모 (품목은 위 접수에서 직접 넣기)', '예: 추가 테이블 2, 전기 3kW', true))}
 
   ${invoiceIssueSection(x)}
 

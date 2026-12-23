@@ -11,9 +11,8 @@ import { changed, removed, trackAction } from '../../core/audit-log.js';
 import { patchOrgFields } from '../../domain/org-save.js';
 import { exhMailState } from '../../modules/exh-bulkmail.js';
 import { exhIsEnglish, exhMailSteps } from '../../modules/exh-mail.js';
-import { isSelfBuild, STEPS, cellState, exhLockNotice, exhLocked, isBookOnly, patchExh, refreshExhViews } from '../../modules/exh-tab.js';
-import { EXH_CONTACTS, EXH_INVOICES, EXH_ITEMS, EXH_LOGS, EXH_PAYMENTS, EXH_TAX, catalogFor, contacts, contactsFor, currentUser, findCatalogByName, getExhibitorById, invoicesFor, liveItemsFor, logsFor, nextItemSort, openAppFor, openInquiriesFor } from '../../state.js';
-import { equipMemoLines } from '../../domain/equip-memo.js';
+import { isSelfBuild, STEPS, cellState, isBookOnly, patchExh, refreshExhViews } from '../../modules/exh-tab.js';
+import { EXH_CONTACTS, EXH_INVOICES, EXH_ITEMS, EXH_LOGS, EXH_PAYMENTS, EXH_TAX, contacts, contactsFor, currentUser, getExhibitorById, invoicesFor, logsFor, nextItemSort, openAppFor, openInquiriesFor } from '../../state.js';
 import { escAttr, escapeHtml, nowStamp, td } from '../../utils.js';
 import { REMOVED, isRemoved } from '../../domain/exh-scope.js';
 import { CANCELLED, TAX_STAGES, activeExhibitors, currencyOf, fmtMoney, isBillable, isOff, liveInvoices, settleState, stageOf, taxNeed } from './exh-calc.js';
@@ -229,41 +228,6 @@ export async function addExhItem(exhId){
 export function delExhItem(id){
   if(isBoothLine(EXH_ITEMS.find(r => r.id === id))){ alert(BOOTH_LOCK_MSG); return; }
   return removeRow(EXH_ITEMS, id, deleteExhItem, '금액 항목', 'exhibitor_items');
-}
-
-/* 신청서에 적은 추가 비품 내역을 접수의 품목 칸으로 옮겨 담는다 — 적어둔 걸 다시 타이핑하지 않게.
-   비품을 넣는 자리는 열린 접수 하나다(오너 12-11). 전에는 정산 탭으로 보냈는데 거기엔 넣는 칸이 없어 아무 일도 없었다.
-   저장은 하지 않는다 — 한 건씩 채워 주고, 사람이 보고 «추가»를 누른다. 다시 누르면 이미 들어간 품목은 건너뛴다. */
-export async function addItemFromEquip(exhId){
-  const x = getExhibitorById(exhId);
-  const memo = equipMemoLines(x?.extra_equipment);
-  if(!memo.length){ alert('바로 위 «신청 내역(받은 그대로)» 칸을 먼저 적어주세요.'); return; }
-  if(exhLocked()){ exhLockNotice(); return; }
-
-  const had = new Set(liveItemsFor(exhId).map(i => i.catalog_id).filter(Boolean));
-  const rows = memo.map(m => ({ ...m, hit: catalogFor(x.event_id, 'equip').find(c => c === findCatalogByName(x.event_id, m.name)) }));
-  /* 품목표에서 찾은 것부터. 못 찾은 것은 들어갔는지 알 수 없으니, 누를 때마다 다음 것으로 넘어간다 */
-  const lost = rows.filter(r => !r.hit);
-  const shown = lost.findIndex(r => r.name === val(`it-nm-${exhId}`));
-  const next = rows.find(r => r.hit && !had.has(r.hit.id)) || lost[(shown + 1) % lost.length];
-  if(!next){ alert('이 내역의 품목은 모두 들어가 있어요. 수량이 바뀌었으면 «지금 내역»을 보고 접수에서 고쳐주세요.'); return; }
-
-  if(!openAppFor(exhId)){
-    if(!confirm('열려 있는 접수가 없어요.\n오늘 날짜 «신청서» 접수를 열고 품목을 채울까요?\n\n메일·유선·현장으로 받은 거라면 취소하고 위에서 경로를 먼저 골라주세요.')) return;
-    await addExhApp(exhId, { channel: '신청서' });
-    if(!openAppFor(exhId)) return;   // 저장 실패 — addExhApp이 이미 알렸다
-  }
-  renderExhDr();   // 메모 칸에 커서가 남아 있으면 접수 줄이 아직 안 그려져 있다
-  const el = document.getElementById(`it-nm-${exhId}`);
-  if(!el) return;
-  el.value = next.hit ? `${next.hit.code} ${next.hit.name_ko || next.hit.name_en || ''}`.trim() : next.name;
-  document.getElementById(`it-qty-${exhId}`).value = next.qty;
-  document.getElementById(`it-up-${exhId}`).value = '';
-  document.getElementById(`it-amt-${exhId}`).value = '';
-  pickCatalogItem(exhId);
-  el.scrollIntoView({ block: 'center' });
-  el.focus();
-  if(!next.hit) alert(`«${next.name}»은(는) 비품 품목표에서 같은 이름을 못 찾았어요.\n항목명 칸을 지우고 목록에서 골라주세요. 목록에 없으면 설정 › 비품 목록에 먼저 추가하세요.`);
 }
 
 export async function addExhInvoice(exhId){
@@ -799,7 +763,6 @@ window.renderExhDr = renderExhDr;
 window.addExhItem = addExhItem;
 window.delExhItem = delExhItem;
 window.calcItemAmount = calcItemAmount;
-window.addItemFromEquip = addItemFromEquip;
 window.addExhInvoice = addExhInvoice;
 window.delExhInvoice = delExhInvoice;
 window.setInvField = setInvField;
