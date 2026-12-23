@@ -1545,7 +1545,7 @@ body:has(.mw.on) #health-toast{display:none}
 
 /* 표 — 머리 고정(전역 thead th sticky), 줄 구분선, 줄 위에 올리면 옅게 */
 .xs-tbl{width:100%;border-collapse:collapse;font-size:var(--fs-12)}
-.xs-tbl th,.xs-tbl td{padding:7px 5px}
+.xs-tbl th,.xs-tbl td{padding:7px 4px}
 .xs-tbl thead th{text-transform:none;letter-spacing:0;font-size:var(--fs-11);color:var(--i3);background:var(--i8);border-bottom:1px solid var(--i6)}
 .xs-tbl td{vertical-align:middle;border-bottom:1px solid var(--i7)}
 .xs-tbl tbody tr{cursor:pointer}
@@ -1568,6 +1568,13 @@ body:has(.mw.on) #health-toast{display:none}
 .xs-st{display:inline-flex;align-items:center;gap:4px}
 .xs-b{display:inline-block;width:64px;text-align:center;padding:2px 4px;border-radius:var(--rs);font-size:var(--fs-11);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:16px}
 .xs-b-sm{width:52px}
+.xs-tbl .xs-b:not(.xs-b-sm):not(.xs-b-doc){width:58px}
+/* 인보이스·세금계산서 — 큰 배지(발행 MM-DD / 미발행) + 아래 작은 방식 글(직접·선발행·N건) */
+.xs-doc{display:inline-flex;flex-direction:column;align-items:center;gap:1px}
+.xs-b.xs-b-doc{width:74px}
+.xs-doc-s{font-size:var(--fs-9_5);color:var(--i4);white-space:nowrap;line-height:1.25}
+.xs-doc-tg{display:inline-block;font-size:var(--fs-9);font-weight:700;color:var(--am);border:1px solid var(--am);border-radius:var(--rs);padding:0 3px;line-height:12px;margin-right:3px;vertical-align:1px}
+.xs-doc-tg:last-child{margin-right:0}
 .xs-done{background:var(--gb);color:var(--g)}
 .xs-warn{background:var(--ab);color:var(--am)}
 .xs-todo{background:var(--rb);color:var(--re)}
@@ -1585,21 +1592,24 @@ body:has(.mw.on) #health-toast{display:none}
 .xs-follow .xs-new{margin-right:5px;vertical-align:1px}
 
 /* 특이사항(채운 주황)·빠진 데이터(빨강 테두리) — 같은 크기·모양 */
-.xs-tags-w{width:160px;white-space:normal;display:flex;flex-wrap:wrap;gap:3px}
+.xs-tags-w{width:108px;white-space:normal;display:flex;flex-wrap:wrap;gap:3px}
 .xs-tg{display:inline-block;font:inherit;font-size:var(--fs-10_5);font-weight:600;padding:0 6px;line-height:18px;border-radius:var(--rs);white-space:nowrap;cursor:pointer;border:1px solid transparent}
 .xs-is{background:var(--ab);color:var(--am)}
 .xs-gap{background:var(--W);color:var(--re);border-color:#F3B8B2}
 .xs-tg.on{box-shadow:0 0 0 1.5px currentColor}
 
-.xs-booth .xs-ell{width:118px}
-.xs-bill{font-size:var(--fs-10_5);font-weight:700;color:var(--am)}
+/* 부스 수량·타입·카테고리 한 칸씩 — 타입·카테고리는 줄을 바꿔 다 보인다(말줄임 없음) */
+.xs-qty{white-space:nowrap}
+.xs-bill{font-size:var(--fs-10);font-weight:600;color:var(--am);white-space:nowrap}
+.xs-tbl td.xs-type{min-width:60px;max-width:76px;white-space:normal;overflow-wrap:anywhere;font-size:var(--fs-11);color:var(--i3);line-height:1.35}
+.xs-tbl td.xs-cat{min-width:64px;max-width:92px;white-space:normal;font-size:var(--fs-11);color:var(--i3);line-height:1.35}
 .xs-src{font-size:var(--fs-8_5);color:var(--i4);margin-left:2px;font-weight:600}
 .xs-got-row{display:grid;grid-template-columns:auto auto;gap:2px 6px;white-space:nowrap;justify-content:start}
 .xs-got{display:flex;align-items:center;gap:5px;border:0;background:none;font:inherit;font-size:var(--fs-11);color:var(--i4);cursor:pointer;padding:1px 0}
 .xs-got.on{color:var(--i2)}
 .xs-got:disabled{cursor:default}
-.xs-memo-t{width:150px;margin-top:3px;font-size:var(--fs-11);color:var(--i2);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal}
-.xs-rep{white-space:nowrap}
+.xs-memo-t{width:120px;margin-top:3px;font-size:var(--fs-11);color:var(--i2);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal}
+.xs-tbl td.xs-rep{max-width:56px;white-space:normal;font-size:var(--fs-11);line-height:1.35}
 tr.xs-off td{background:var(--i9);color:var(--i4)}
 .xs-empty{padding:30px;text-align:center;font-size:var(--fs-12);color:var(--i4)}
 
@@ -1615,6 +1625,10 @@ tr.xs-off td{background:var(--i9);color:var(--i4)}
 .xs-card-l{font-size:var(--fs-10);color:var(--i4);font-weight:600}
 .xs-card-s .xs-st{width:100%}
 .xs-card-s .xs-b{width:auto;flex:1;min-width:0}
+.xs-card-s .xs-doc{flex:1;min-width:0;align-items:stretch;text-align:center}
+.xs-card-s .xs-b.xs-b-doc{width:auto}
+/* 카드 진행 4칸 — 인보이스·세금계산서는 «발행 MM-DD» + 직접 체크 상자가 한 줄에 들어가게 조금 넓게 */
+.xs-card-st{grid-template-columns:minmax(0,.8fr) minmax(0,1.12fr) minmax(0,1.12fr) minmax(0,.96fr)}
 .xs-card-s .xs-ck-slot{display:none}
 .xs-card-row{display:flex;align-items:center;gap:6px;font-size:var(--fs-11)}
 .xs-card-k{color:var(--i4);font-weight:600}

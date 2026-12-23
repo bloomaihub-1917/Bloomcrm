@@ -23,8 +23,7 @@ import { escAttr, escapeHtml, isMobile } from '../../utils.js';
 import { BOOK_ONLY_LABEL, REMOVED, REMOVED_LABEL, isRemoved } from '../../domain/exh-scope.js';
 import { repLabel } from '../../domain/sales-reps.js';
 import { isPending, isInbound } from '../../shared/mail/mail-mark.js';
-import { CANCELLED, boothQtyInfo, fmtMoney, invoiceGap, isOff, liveInvoices, money, needsReissue, settleState, taxNeed } from './exh-calc.js';
-import { discountOf } from './exh-discount.js';
+import { boothQtyInfo, boothQtyLabel, fmtMoney, isOff, liveInvoices, money, settleState, taxNeed } from './exh-calc.js';
 import { exhCategory, exhCategoryTip } from './exh-category.js';
 import { exhMemoText } from './exh-memo.js';
 import { exhUi } from './exh-ui.js';
@@ -68,24 +67,12 @@ const stepOf = (key) => STEPS.find(s => s.key === key);
 const blankAmt = (v) => String(v ?? '').trim() === '';
 const needsReply = (x) => openInquiriesFor(x.id).length > 0 || logsFor(x.id).some(isPending);
 
-/* ── 특이사항(주황) — 틀린 건 아니지만 알고 있어야 하는 것. why는 배지에 마우스를 올리면 보이는 한 줄 ── */
+/* ── 특이사항(주황) — 우리가 처리할 요청(비품·추가 신청, 답 안 한 문의·메일)만 남긴다(오너 12-23).
+   조기가·할인·무상·청구≠실제·입금 상태·계산서 같은 꼬리표는 두지 않는다 — 입금·인보이스·세금계산서는
+   진행 칸이, 청구≠실제는 부스 수량 칸(«청구 x / 실제 y»)이 이미 말해서 같은 것을 두 번 읽게 됐다 ── */
 function issueTags(x){
-  const t = [];
-  const add = (k, label, why) => t.push({ k, label, why });
-  const b = boothQtyInfo(x), s = settleState(x);
-  if(isRemoved(x)) add('rm', REMOVED_LABEL, '참가기업으로 세지 않는 기업 — 열어서 «리스트로 되돌리기»를 누르면 돌아와요');
-  if(x.status === CANCELLED) add('cx', '취소', '참가 취소된 기업 — 목록과 금액 집계에서 빠져요');
-  if(b.differs) add('qty', '청구≠실제', `실제 ${b.actual}부스 · 청구 ${b.billed}부스${x.booth_qty_note ? ` — ${x.booth_qty_note}` : ''}`);
-  if(b.actual && b.billed === 0) add('free', '무상', '부스는 있는데 청구 부스 수가 0 — 후원·무상 제공');
-  if(s.state === 'unpaid' && liveInvoices(x.id).length) add('unpaid', '미입금', '인보이스가 있는데 입금 기록이 없어요');
-  if(s.state === 'partial') add('partial', '부분 입금', `${fmtMoney(s.paid, s.cur)} / ${fmtMoney(s.billed, s.cur)}`);
-  const tx = taxInvoicesFor(x.id).filter(v => v.status !== 'void');
-  if(tx.length && (s.state === 'unpaid' || s.state === 'partial')) add('taxpre', '계산서만 발행', '세금계산서를 먼저 끊었는데 입금이 다 안 됐어요');
-  if((s.state === 'paid' || s.state === 'settled') && !tx.length && taxNeed(x).kind !== 'na') add('notax', '계산서 없이 입금', '입금은 끝났는데 세금계산서 기록이 없어요');
-  if(needsReissue(x.id) || invoiceGap(x.id)) add('fix', '금액 정정', '인보이스 뒤에 신청이 바뀌었거나 인보이스 금액이 청구액과 달라요');
-  if(x.price_tier === 'early' || discountOf(x.id) > 0) add('early', '조기가·할인', x.price_tier === 'early' ? '조기 신청가 적용' : '특별할인 줄이 있어요');
-  if(openAppFor(x.id) || needsReply(x)) add('req', '요청 미처리', '반영 안 한 접수(추가·변경·비품 신청)나 답 안 한 문의·메일이 있어요');
-  return t;
+  return openAppFor(x.id) || needsReply(x)
+    ? [{ k: 'req', label: '요청 미처리', why: '반영 안 한 접수(추가·변경·비품 신청)나 답 안 한 문의·메일이 있어요' }] : [];
 }
 
 /* ── 빠진 데이터(빨강) — 채워야 하는 칸 ── */
@@ -100,8 +87,8 @@ function gapTags(x){
   if(!book && !String(x.booth_type || '').trim()) add('notype', '부스 종류', '부스 타입이 비어 있어요');
   if(!exhContacts(x).length) add('nocontact', '기업 담당자', '기업 담당자가 한 명도 없어요');
   if(!salesRepOf(x)) add('norep', '영업 담당', '이 행사 컨택 차수에 담당이 없어요');
-  const inv = liveInvoices(x.id), s = settleState(x);
-  if(s.billed && !inv.length) add('noinv', '인보이스 없음', '청구 항목은 있는데 인보이스가 없어요');
+  /* «인보이스 없음»은 두지 않는다 — 인보이스 칸의 «미발행»이 같은 말이다(오너 12-23) */
+  const inv = liveInvoices(x.id);
   if(inv.some(i => !i.sent_at)) add('nosent', '발송일', '발송일이 비어 있는 인보이스가 있어요');
   if(invoicesFor(x.id).some(i => i.status !== 'void' && blankAmt(i.amount))) add('invamt', '인보이스 금액', '금액이 비어 있는 인보이스가 있어요');
   if(taxInvoicesFor(x.id).some(v => v.status !== 'void' && (blankAmt(v.amount) || !v.sent_at))) add('taxblank', '세금계산서 빈 칸', '금액이나 발행일이 비어 있는 세금계산서 줄이 있어요');
@@ -115,8 +102,43 @@ const DASH = '<span class="xs-dash">—</span>';   // 빈 값은 어디서나 �
 
 /* ── 진행 칸 배지 — 폭이 같은 알약 하나. 색이 상태를 말하고, 완료만 ✓를 붙인다(다른 기호는 쓰지 않는다) ── */
 const DONE_TEXT = (c) => c.manual ? c.text : c.text ? shortCell(String(c.text).replace(/ 처리$/, '')) : '완료';   // «완납 처리» → «완납»(전체는 마우스 설명)
+/* 인보이스·세금계산서 — 큰 글씨는 «발행 MM-DD» / «미발행» 둘 중 하나로 읽히게, 방식(직접·여러 장·미발송·선발행…)은
+   그 아래 작은 글씨로(오너 12-23). 상태·색은 cellState 그대로 — 여기서는 글만 나눈다.
+   «선발행»은 입금이 다 끝나기 전에 끊었거나(발행) 끊어야 하는(미발행, taxNeed pre) 세금계산서 — 작은 꼬리표 */
+const latest = (rows) => rows.map(r => String(r.sent_at || '')).filter(Boolean).sort().pop() || '';
+function docBadge(x, key, c){
+  const tax = key === 'calc:tax';
+  const s = settleState(x);
+  const rows = (tax ? taxInvoicesFor(x.id) : invoicesFor(x.id)).filter(v => v.status !== 'void');
+  const sent = rows.filter(v => v.sent_at);
+  const subs = [];
+  let main, cls;
+  if(c.state === 'na') return `<span class="xs-doc"><span class="xs-b xs-b-doc xs-na" title="${escAttr(c.text || '해당 없음')}">${escapeHtml(c.text || '해당 없음')}</span></span>`;
+  if(!tax && c.state === 'todo' && !s.billed) return '<span class="xs-doc"><span class="xs-b xs-b-doc xs-na" title="청구할 항목이 없어요">청구 없음</span></span>';
+  const field = tax ? 'tax_done_at' : 'invoice_done_at';
+  if(sent.length){
+    main = `발행 ${shortCell(latest(sent))}`;
+    if(sent.length > 1) subs.push(`${sent.length}건`);
+    if(c.state !== 'done' && c.text) subs.push(shortCell(c.text));   // 금액 미입력 등 — 색은 주의
+    cls = c.state === 'done' ? 'xs-done' : 'xs-warn';
+  } else if(c.state === 'done'){   // 직접 체크로만 끝난 칸
+    main = `발행 ${shortCell(x[field])}`;
+    cls = 'xs-done';
+  } else {
+    main = '미발행';
+    cls = { warn: 'xs-warn', part: 'xs-part' }[c.state] || 'xs-todo';
+    const need = tax ? taxNeed(x) : null;
+    if(c.text && !(need && need.kind === 'pre')) subs.push(shortCell(c.text));
+  }
+  if(c.manual) subs.unshift('직접');
+  const pre = tax && (sent.length ? ['unpaid', 'partial'].includes(s.state) : taxNeed(x).kind === 'pre');
+  const tip = [c.text, c.manual ? `직접 체크 ${x[field]}` : '', pre ? '선발행 — 입금이 끝나기 전에 끊는 세금계산서' : ''].filter(Boolean).join(' · ');
+  return `<span class="xs-doc" title="${escAttr(tip || main)}"><span class="xs-b xs-b-doc ${cls}">${escapeHtml(main)}</span>${
+    subs.length || pre ? `<span class="xs-doc-s">${pre ? '<span class="xs-doc-tg">선발행</span>' : ''}${escapeHtml(subs.join(' · '))}</span>` : ''}</span>`;
+}
 function stepBadge(x, key){
   const step = stepOf(key);
+  if(key === 'calc:invoice' || key === 'calc:tax') return docBadge(x, key, cellState(x, step));
   const c = cellState(x, step);
   const billed = settleState(x).billed;
   if((key === 'calc:payment' || key === 'calc:invoice') && c.state === 'todo' && !billed) return '<span class="xs-b xs-na" title="청구할 항목이 없어요">청구 없음</span>';
@@ -145,7 +167,8 @@ function manualBox(x, key){
   return `<button class="xs-ck${on ? ' on' : ''}" title="${on ? `직접 체크 ${escAttr(x[f])} — 누르면 풀어요` : `직접 체크 — 진행 탭 «${label}»과 같은 칸`}"
     onclick="event.stopPropagation();toggleExhDate('${escAttr(x.id)}','${f}','${label}')">${on ? '✓' : ''}</button>`;
 }
-function stepInner(x, key){ return `<span class="xs-st">${stepBadge(x, key)}${manualBox(x, key)}</span>`; }
+/* 신청서는 손 체크가 없어 빈 자리도 두지 않는다(그 칸만큼 표 폭을 아낀다) */
+function stepInner(x, key){ return `<span class="xs-st">${stepBadge(x, key)}${key === 'app_received_at' ? '' : manualBox(x, key)}</span>`; }
 function stepCell(x, key){
   if(key === 'app_received_at') return `<td class="xs-c" title="신청서는 접수 이력으로 정해져요 — 누르면 신청서 탭" onclick="event.stopPropagation();openExhDr('${escAttr(x.id)}','apply')">${stepInner(x, key)}</td>`;
   return `<td class="xs-c">${stepInner(x, key)}</td>`;
@@ -223,7 +246,7 @@ const tagHtml = (t, cls) => {
   return `<button class="xs-tg ${cls}${on ? ' on' : ''}" title="${escAttr(t.why)} — 누르면 ${on ? '전체로' : '이 배지 있는 기업만'}"
     onclick="event.stopPropagation();setShareTag('${t.k}')">${escapeHtml(t.label)}</button>`;
 };
-const tagsOf = (x) => issueTags(x).filter(t => t.k !== 'cx').map(t => tagHtml(t, 'xs-is')).join('') + gapTags(x).map(t => tagHtml(t, 'xs-gap')).join('');
+const tagsOf = (x) => issueTags(x).map(t => tagHtml(t, 'xs-is')).join('') + gapTags(x).map(t => tagHtml(t, 'xs-gap')).join('');
 
 /* 카테고리 — 글자만. 기업DB에서 대신 가져온 값은 작은 «DB»와 마우스 설명으로(줄마다 꼬리표를 달지 않는다) */
 function catText(x){
@@ -232,12 +255,15 @@ function catText(x){
   /* 묶인 이름을 보이고(부스 탭·요약과 같게) 원래 적힌 이름(신청서 «기타» 포함)은 마우스 설명으로 — 설명 글은 부스 표와 같은 exhCategoryTip */
   return `<span title="${escAttr(exhCategoryTip(c))}">${escapeHtml(c.list.join(' · '))}${c.src === 'org' ? '<sup class="xs-src">DB</sup>' : ''}</span>`;
 }
-function boothCell(x){
+/* 부스 수량 · 타입 · 카테고리는 한 칸씩(오너 12-23) — 카테고리는 줄여 숨기지 않고 줄을 바꿔 다 보인다.
+   청구 부스 수가 실제와 다를 때만 수량 아래 작게 «청구 x / 실제 y»(boothQtyLabel — 부스 탭·엑셀과 같은 글) */
+function boothCells(x){
   const b = boothQtyInfo(x);
+  const diff = boothQtyLabel(x);
   const cat = catText(x);
-  return `<td class="xs-booth"><div class="xs-ell">${b.actual ? `${b.actual}부스` : DASH}${b.differs ? ` <span class="xs-bill" title="${escAttr(x.booth_qty_note || '청구 부스 수가 실제와 달라요')}">청구 ${b.billed}</span>` : ''}${
-    x.booth_type ? `<span class="xs-sub"> · ${escapeHtml(x.booth_type)}</span>` : ''}</div>
-    <div class="xs-sub xs-ell">${cat || '—'}</div></td>`;
+  return `<td class="xs-qty">${b.actual ? `${b.actual}부스` : DASH}${diff ? `<div class="xs-bill" title="${escAttr(x.booth_qty_note || '청구 부스 수가 실제와 달라요')}">${escapeHtml(diff)}</div>` : ''}</td>
+    <td class="xs-type">${x.booth_type ? escapeHtml(x.booth_type) : DASH}</td>
+    <td class="xs-cat">${cat || DASH}</td>`;
 }
 function moneyCell(x){
   const s = settleState(x);
@@ -247,7 +273,7 @@ function moneyCell(x){
 }
 /* ── 거르기 ── 기업리스트 «필터 ▾»로 거른 목록(list) 위에서 한 번 더 거른다 */
 const SHARE_FILS = {
-  issue: (x) => issueTags(x).some(t => t.k !== 'cx'),
+  issue: (x) => issueTags(x).length > 0,
   gap:   (x) => gapTags(x).length > 0,
   follow: (x) => followOf(x).length > 0,
 };
@@ -406,7 +432,7 @@ function tableHtml(g){
       <td class="xs-c" title="비품 줄·반영 안 한 추가 신청 — 누르면 신청서 탭" onclick="event.stopPropagation();openExhDr('${escAttr(x.id)}','apply')">${equipBadge(x)}</td>
       <td class="xs-tags">${tags ? `<div class="xs-tags-w">${tags}</div>` : DASH}</td>
       ${moneyCell(x)}
-      ${boothCell(x)}
+      ${boothCells(x)}
       <td class="xs-memo"${memo ? ` title="${escAttr(memo)}"` : ''}><div class="xs-got-row">${gotItems(x)}</div>${memo ? `<div class="xs-memo-t">${escapeHtml(memo)}</div>` : ''}</td>
       <td class="xs-rep">${rep ? escapeHtml(rep) : DASH}</td>
     </tr>`;
@@ -417,11 +443,11 @@ function tableHtml(g){
       ${SHARE_STEPS.map(k => `<th class="xs-c" title="${k === 'app_received_at' ? '접수 이력이 정해요 — 누르면 신청서 탭' : '기록 또는 직접 체크 — 옆 상자는 진행 탭과 같은 칸'}">${STEP_HEAD[k]}</th>`).join('')}
       <th class="xs-c">비품</th>
       <th title="주황 = 특이사항(알고 있을 것) · 빨강 테두리 = 빠진 데이터(채울 칸)">특이사항 · 빠진 데이터</th>
-      <th class="xs-r">청구 / 입금</th><th>부스 · 카테고리</th>
+      <th class="xs-r">청구 / 입금</th><th>부스 수량</th><th>타입</th><th>카테고리</th>
       <th title="체크: 진행 탭 «매뉴얼 회신»·프로그램북 탭 «자료 수신»과 같은 칸 · 글: 진행 탭 «기타 › 메모»">받은 것 · 진행 메모</th><th>영업 담당</th>
     </tr></thead>${groupsNow().map(gr => `<tbody class="xs-grp-b xs-grp-${gr.k}">
-      <tr class="xs-grp" id="xs-grp-${gr.k}"><td colspan="12" title="${escAttr(gr.tip)}">${groupHead(gr, g[gr.k])}</td></tr>
-      ${g[gr.k].length ? g[gr.k].map(row).join('') : `<tr class="xs-grp-0"><td colspan="12">${gr.empty}</td></tr>`}</tbody>`).join('')}</table></div></div>`;
+      <tr class="xs-grp" id="xs-grp-${gr.k}"><td colspan="14" title="${escAttr(gr.tip)}">${groupHead(gr, g[gr.k])}</td></tr>
+      ${g[gr.k].length ? g[gr.k].map(row).join('') : `<tr class="xs-grp-0"><td colspan="14">${gr.empty}</td></tr>`}</tbody>`).join('')}</table></div></div>`;
 }
 
 /* 휴대폰 — 기업 하나에 카드 하나: 이름·담당 → 진행 4칸(같은 폭 네 칸) → 비품·받은 것·금액 한 줄 → 배지 → 메모 */
@@ -434,7 +460,8 @@ function cardsHtml(g){
     const b = boothQtyInfo(x);
     const nm = exhNames(x);
     const off = isOff(x);
-    const meta = [b.actual ? `${b.actual}부스${b.differs ? `(청구 ${b.billed})` : ''}` : '부스 —', x.booth_type, exhCategory(x).list.join(' · ')].filter(Boolean).map(escapeHtml).join(' · ');
+    const meta = [b.actual ? `${b.actual}부스` : '부스 —', x.booth_type, exhCategory(x).list.join(' · ')].filter(Boolean).map(escapeHtml).join(' · ')
+      + (b.differs ? ` <span class="xs-bill">${escapeHtml(boothQtyLabel(x))}</span>` : '');
     const lbl = { app_received_at: '신청서', 'calc:invoice': '인보이스', 'calc:tax': '계산서', 'calc:payment': '입금' };
     return `<div class="xs-card${off ? ' xs-off' : ''}" onclick="openExhDr('${escAttr(x.id)}')">
       <div class="xs-card-h">${followMark(x)}<span class="pill p-gray" title="신청순">${escapeHtml(x.apply_order || '-')}</span><span class="xs-nm-ko${off ? ' off' : ''}">${escapeHtml(nm.ko)}</span>${
