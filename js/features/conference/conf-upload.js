@@ -15,6 +15,7 @@ import { confLockNotice, confLocked, saveConf } from './conf-common.js';
 import { confUi } from './conf-ui.js';
 import { buildConfEvList, gSaveAssign, gSaveSession, gSaveSpeaker, renderConf } from '../../modules/conf-tab.js';
 import { kindOf } from './conf-program.js';
+import { normDate, normTime, planSessions, sessKey, sessionPlanLines } from './conf-session-match.js';
 
 /* ══════════════════════════════════════════════════════════════
    엑셀로 한 번에 올리기
@@ -71,8 +72,6 @@ function readSheet(wb, sh){
     .filter(o => Object.values(o).some(v => v));
 }
 
-/* 엑셀이 시각을 0.4687500…으로 바꿔 놓는 일이 잦다. 되돌려 준다 —
-   여기서 안 받아 주면 «시간이 다 비어서 들어왔다»가 된다. */
 /* 엑셀의 종류 칸 — 사람마다 «오찬»«점심»«Lunch»로 적는다. 다 받아 준다.
    모르는 말이면 null을 돌려 올리기 전에 알린다. */
 function normKind(v){
@@ -83,39 +82,6 @@ function normKind(v){
   if(/디너|만찬|갈라|저녁|석식|dinner|gala/.test(s)) return 'dinner';
   if(/기타|세션아님|아님|기념촬영|촬영|사진|등록|이동|other|photo|registration/.test(s)) return 'other';
   return null;
-}
-
-function normTime(v){
-  const s = String(v || '').trim();
-  if(!s) return '';
-  const m = /^(\d{1,2}):(\d{2})/.exec(s);
-  if(m) return `${m[1].padStart(2, '0')}:${m[2]}`;
-  const n = Number(s);
-  if(Number.isFinite(n) && n > 0 && n < 1){
-    const mins = Math.round(n * 24 * 60);
-    return `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
-  }
-  return s;
-}
-function normDate(v){
-  const s = String(v || '').trim();
-  if(!s) return '';
-  const m = /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})/.exec(s);
-  if(m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
-  /* 엑셀이 날짜 칸을 «11/19/26»(월/일/연 두 자리)로 내보내는 일이 있다.
-     그대로 두면 화면이 날짜로 못 읽어 요일이 비고 정렬도 어긋난다 */
-  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(s);
-  if(us){
-    const y = us[3].length === 2 ? `20${us[3]}` : us[3];
-    return `${y}-${us[1].padStart(2, '0')}-${us[2].padStart(2, '0')}`;
-  }
-  /* 엑셀 일련번호(1900 기준) */
-  const n = Number(s);
-  if(Number.isFinite(n) && n > 20000 && n < 80000){
-    const d = new Date(Date.UTC(1899, 11, 30) + n * 86400000);
-    return d.toISOString().slice(0, 10);
-  }
-  return s;
 }
 
 export function pickConfFile(){
@@ -151,7 +117,6 @@ export async function handleConfFile(e){
 
   /* 무엇이 새로 만들어지고 무엇이 이미 있는지 먼저 보여준다 — 올리고 나서
      알려 주면 되돌릴 수 없다. */
-  const sessKey = (t) => String(t || '').trim().toLowerCase();
   /* 메일로 마스터DB 사람 찾기 — 비서실·공용 주소처럼 여럿이 쓰는 메일이면 이름까지 맞는 사람만.
      전에는 그 주소의 첫 사람에게 연사가 이어졌다 */
   const contactIdByMail = (m, name) => {
@@ -163,18 +128,6 @@ export async function handleConfFile(e){
     const same = hits.filter(k => n && [k.nameKo, k.nameEn].some(x => x && sessKey(x) === n));
     return same.length === 1 ? String(same[0].id) : '';
   };
-  /* 식사·휴식은 이름으로 찾지 않는다 — «오찬»은 날마다 있다. 이름으로 찾으면
-     둘째 날 오찬이 첫째 날 것을 덮는다. 종류·일자·시작으로 찾는다. */
-  const haveSess = new Map(), haveBreak = new Map();
-  const breakKey = (r) => `${r.kind}|${normDate(r.date)}|${normTime(r.start_at)}`;
-  const keep = (x) => {
-    if(x.kind){ haveBreak.set(breakKey(x), x); return; }
-    if(x.title_ko) haveSess.set(sessKey(x.title_ko), x);
-    if(x.title_en) haveSess.set(sessKey(x.title_en), x);
-  };
-  sessionsForEvent(ev.key).forEach(keep);
-  const findSess = (r) => r.kind ? haveBreak.get(breakKey(r))
-    : haveSess.get(sessKey(r.title_ko)) || haveSess.get(sessKey(r.title_en));
   const haveSp = new Map(speakersForEvent(ev.key).map(x => [sessKey(x.name_snapshot), x]));
 
   /* 종류를 먼저 읽는다 — 세션명이 비어 있으면 종류 이름을 세션명으로 쓴다.
@@ -189,17 +142,27 @@ export async function handleConfFile(e){
     if(r.kind && !r.title_ko && !r.title_en){ r.title_ko = d.ko; r.title_en = d.en; }
   });
 
-  const newSess = rowsS.filter(r => !findSess(r));
+  /* 세션은 «세션명|일자|시작»으로 찾는다(식사·휴식은 «종류|일자|시작») — 규칙은 conf-session-match.js 하나.
+     여기서 세운 계획을 확인 창이 세고, 저장·배정이 그대로 따른다 */
+  const sPlan = planSessions(sessionsForEvent(ev.key), rowsS);
   const newSp = rowsP.filter(r => !haveSp.has(sessKey(r.name_snapshot)));
-  /* 배정이 가리키는 세션·연사가 이 파일이나 화면에 있는지 미리 본다 */
-  const willSess = new Set([...haveSess.keys(), ...rowsS.flatMap(r => [sessKey(r.title_ko), sessKey(r.title_en)]).filter(Boolean)]);
+  /* 배정이 가리키는 세션·연사가 이 파일이나 화면에 있는지 미리 본다.
+     «세션 일자»«세션 시작»을 적었으면 그 세션과 맞아야 하고(어긋나면 건너뜀), 비우면 이름으로 찾는다 */
   const willSp = new Set([...haveSp.keys(), ...rowsP.map(r => sessKey(r.name_snapshot)).filter(Boolean)]);
-  const orphan = rowsA.filter(r => !willSess.has(sessKey(r._session)) || !willSp.has(sessKey(r._speaker)));
+  const assignSess = rowsA.map(r => sPlan.index.findForAssign(r._session, r._s_date, r._s_start));
+  const orphan = rowsA.filter((r, i) => !assignSess[i].hit || !willSp.has(sessKey(r._speaker)));
+  const assignAmbig = rowsA.filter((r, i) => assignSess[i].reason === 'ambiguous');
+  const assignNoMatch = rowsA.filter((r, i) => assignSess[i].reason === 'nomatch');
+  const sessLabel = (r) => `«${r._session}${[normDate(r._s_date), normTime(r._s_start)].filter(Boolean).map(x => ' ' + x).join('')}»`;
+  const fewNames = (rs) => [...new Set(rs.map(sessLabel))].slice(0, 5).join(', ');
 
   const msg = `«${ev.short || ev.key}»에 올립니다.\n\n`
-    + `세션 ${rowsS.length}줄 — 새로 ${newSess.length}, 이미 있는 것 ${rowsS.length - newSess.length}\n`
+    + sessionPlanLines(sPlan).join('\n') + '\n'
     + `연사 ${rowsP.length}줄 — 새로 ${newSp.length}, 이미 있는 것 ${rowsP.length - newSp.length}\n`
-    + `배정 ${rowsA.length}줄${orphan.length ? ` — 이 중 ${orphan.length}줄은 세션이나 연사를 못 찾아 건너뜁니다` : ''}\n\n`
+    + `배정 ${rowsA.length}줄${orphan.length ? ` — 이 중 ${orphan.length}줄은 세션이나 연사를 못 찾아 건너뜁니다` : ''}\n`
+    + (assignNoMatch.length ? `  └ 그중 ${assignNoMatch.length}줄은 적은 «세션 일자»«세션 시작»과 맞는 세션이 없어요: ${fewNames(assignNoMatch)}\n` : '')
+    + (assignAmbig.length ? `  └ 그중 ${assignAmbig.length}줄은 같은 이름 세션이 여럿인데 못 골랐어요 — «세션 일자»«세션 시작»을 적어 주세요: ${fewNames(assignAmbig)}\n` : '')
+    + '\n'
     + (badKind.length ? `종류를 못 알아본 ${badKind.length}줄(${[...new Set(badKind)].join(', ')})은 발표 세션으로 넣습니다
 
 ` : '')
@@ -221,16 +184,20 @@ export async function handleConfFile(e){
   if(homonyms.length && !confirm(`이름은 같은데 소속이 다른 연사가 ${homonyms.length}명 있어요:\n\n${homonyms.slice(0, 10).join('\n')}\n\n`
     + `같은 사람(소속이 바뀜)이면 확인을 누르세요 — 새 소속으로 덮어씁니다.\n다른 사람이면 취소하고, 파일에서 이름 뒤에 구분을 붙여(예: 김지훈(서울대)) 다시 올려 주세요.`)) return;
 
-  const msgEl = document.getElementById('conf-import-msg');
-  const say = (t, ok) => { if(msgEl){ msgEl.style.color = ok === false ? 'var(--re)' : 'var(--i4)'; msgEl.textContent = t; } };
+  /* 칸은 그때그때 찾는다 — 끝에 renderConf()가 머리를 다시 그려, 먼저 잡아 둔 칸에 적으면 화면에 안 남는다 */
+  const say = (t, ok) => { const msgEl = document.getElementById('conf-import-msg'); if(msgEl){ msgEl.style.color = ok === false ? 'var(--re)' : 'var(--i4)'; msgEl.textContent = t; } };
   const fail = (what) => { say(`${what}에서 멈췄어요 — 여기까지는 저장됐습니다.`, false); };
 
-  let nS = 0, nP = 0, nA = 0;
+  /* 새로 만든 것과 고친 것을 따로 센다 — 전에는 덮어쓴 횟수까지 «세션 3»으로 세어,
+     실제로 1개만 생긴 걸 알아챌 수 없었다 */
+  const n = { sNew: 0, sEdit: 0, sSkip: 0, pNew: 0, pEdit: 0, aNew: 0, aEdit: 0 };
+  const sMergeRows = sPlan.plan.filter(p => p.action === 'update' && p.isNew).length;
+  const editedS = new Set();
   say('올리는 중…');
 
-  /* ── 세션 ── */
-  for(const r of rowsS){
-    const exist = findSess(r);
+  /* ── 세션 ── 계획(sPlan)대로: 새로 / 고침 / 어느 세션인지 모름(건너뜀) */
+  for(const { row: r, action, target, isNew } of sPlan.plan){
+    if(action === 'ambiguous'){ n.sSkip++; continue; }
     const patch = {
       date: normDate(r.date), start_at: normTime(r.start_at), end_at: normTime(r.end_at),
       room: r.room, track: r.track, title_ko: r.title_ko, title_en: r.title_en, note: r.note,
@@ -239,21 +206,24 @@ export async function handleConfFile(e){
     /* 빈 칸은 덮지 않는다 — 엑셀에서 한 열만 채워 올리는 일이 흔한데,
        그때 나머지가 지워지면 화면에서 채워 둔 값이 통째로 날아간다. */
     Object.keys(patch).forEach(k => { if(!patch[k]) delete patch[k]; });
-    if(exist){
-      const diff = Object.keys(patch).filter(k => String(exist[k] ?? '') !== patch[k]);
+    if(action === 'update'){
+      /* 파일 안의 같은 세션 둘째 줄 — 첫 줄이 만든 세션(자리표)을 고친다. 이미 id가 있다 */
+      const diff = Object.keys(patch).filter(k => String(target[k] ?? '') !== patch[k]);
       if(!diff.length) continue;
-      const res = await gSaveSession({ id: exist.id, ...patch });
+      const res = await gSaveSession({ id: target.id, ...patch });
       if(!res || res.ok === false){ fail('세션'); return; }
-      Object.assign(exist, patch); nS++;
+      Object.assign(target, patch);
+      if(!isNew && !editedS.has(target)){ editedS.add(target); n.sEdit++; }
     } else {
       const row = { event_id: ev.key, seq: String(sessionsForEvent(ev.key).length + 1),
         title_ko: '', title_en: '', date: '', start_at: '', end_at: '', room: '', track: '', note: '', ...patch };
       const res = await gSaveSession(row);
       if(!res || res.ok === false){ fail('세션'); return; }
-      const made = { ...row, id: res.id || `CS-tmp-${Date.now()}-${nS}` };
-      CONF_SESSIONS.push(made);
-      keep(made);
-      nS++;
+      /* 자리표 객체에 그대로 채운다 — 파일의 뒷줄·배정이 이 객체를 가리킨다 */
+      Object.assign(target, row, { id: res.id || `CS-tmp-${Date.now()}-${n.sNew}` });
+      delete target._new;
+      CONF_SESSIONS.push(target);
+      n.sNew++;
     }
   }
 
@@ -274,7 +244,7 @@ export async function handleConfFile(e){
       if(diff.length){
         const res = await gSaveSpeaker({ id: sp.id, ...patch });
         if(!res || res.ok === false){ fail('연사'); return; }
-        Object.assign(sp, patch); nP++;
+        Object.assign(sp, patch); n.pEdit++;
       }
     } else {
       /* 마스터DB에 같은 메일의 사람이 있으면 그 사람으로 잇는다 — 안 이으면 마스터DB에서
@@ -282,10 +252,10 @@ export async function handleConfFile(e){
       const row = { event_id: ev.key, contact_id: contactIdByMail(r.email, r.name_snapshot), status: '섭외중', lang_pref: '', note: '', ...patch };
       const res = await gSaveSpeaker(row);
       if(!res || res.ok === false){ fail('연사'); return; }
-      sp = { ...row, id: res.id || `SP-tmp-${Date.now()}-${nP}` };
+      sp = { ...row, id: res.id || `SP-tmp-${Date.now()}-${n.pNew}` };
       SPEAKERS.push(sp);
       haveSp.set(sessKey(sp.name_snapshot), sp);
-      nP++;
+      n.pNew++;
     }
     /* 메일을 적었으면 연락 상대(수신)로 만들어 둔다 — 연사에게 무엇을
        보내려면 수신이 있어야 하고, 없으면 메일 칸이 열리지 않는다. */
@@ -300,8 +270,9 @@ export async function handleConfFile(e){
 
   /* ── 배정 ── */
   const seqBySession = {};
-  for(const r of rowsA){
-    const ss = haveSess.get(sessKey(r._session));
+  for(const [i, r] of rowsA.entries()){
+    /* 세션은 미리보기에서 고른 그 세션(새로 만든 것이면 자리표 — 위에서 id를 받았다) */
+    const ss = assignSess[i].hit;
     const sp = haveSp.get(sessKey(r._speaker));
     if(!ss || !sp) continue;
     const role = r.role || SPEAKER_ROLES[0].key;
@@ -321,7 +292,7 @@ export async function handleConfFile(e){
       if(!diff.length) continue;
       const res = await gSaveAssign({ id: dup.id, ...patch });
       if(!res || res.ok === false){ fail('배정'); return; }
-      Object.assign(dup, patch); nA++;
+      Object.assign(dup, patch); n.aEdit++;
     } else {
       const row = { event_id: ev.key, session_id: ss.id, speaker_id: sp.id,
         lang: '', duration_min: '', start_at: '', end_at: '',
@@ -329,8 +300,8 @@ export async function handleConfFile(e){
         slides_file: '', slides_received_at: '', slides_version: '', note: '', ...patch };
       const res = await gSaveAssign(row);
       if(!res || res.ok === false){ fail('배정'); return; }
-      SESSION_SPEAKERS.push({ ...row, id: res.id || `SS-tmp-${Date.now()}-${nA}` });
-      nA++;
+      SESSION_SPEAKERS.push({ ...row, id: res.id || `SS-tmp-${Date.now()}-${n.aNew}` });
+      n.aNew++;
     }
   }
 
@@ -354,11 +325,14 @@ export async function handleConfFile(e){
     await saveConf(ev.key, cfg);
   }
 
-  trackAction('add', '컨퍼런스 업로드', ev.key,
-    `${ev.name || ev.key} — 세션 ${nS} · 연사 ${nP} · 배정 ${nA}`);
-  say(`올렸어요 — 세션 ${nS} · 연사 ${nP} · 배정 ${nA}${orphan.length ? ` (건너뛴 배정 ${orphan.length})` : ''}`);
+  const pair = (x, y) => `새로 ${x} · 고침 ${y}`;
+  const summary = `세션 ${pair(n.sNew, n.sEdit)}${sMergeRows ? ` (파일 안 겹친 줄 ${sMergeRows} — 뒷줄 값으로)` : ''}`
+    + ` / 연사 ${pair(n.pNew, n.pEdit)} / 배정 ${pair(n.aNew, n.aEdit)}`;
+  const skipped = [n.sSkip && `어느 세션인지 모름 ${n.sSkip}줄`, orphan.length && `배정 ${orphan.length}줄`].filter(Boolean);
+  trackAction('add', '컨퍼런스 업로드', ev.key, `${ev.name || ev.key} — ${summary}`);
   buildConfEvList();
   renderConf();
+  say(`올렸어요 — ${summary}${skipped.length ? ` (건너뜀: ${skipped.join(', ')})` : ''}`);
 }
 
 
