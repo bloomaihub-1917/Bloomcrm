@@ -1556,11 +1556,14 @@ body:has(.mw.on) #health-toast{display:none}
 .xs-dash{color:var(--i5)}
 .xs-sub{font-size:var(--fs-10_5);color:var(--i4)}
 .xs-ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.xs-nm{width:134px;max-width:134px}
-.xs-nm-h{display:flex;align-items:center;gap:4px;min-width:0}
-.xs-nm-ko{font-weight:700;font-size:var(--fs-12_5);color:var(--i1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.xs-nm{width:176px;max-width:176px}
+/* 기업명은 말줄임 없이 줄을 바꿔 다 보인다(12-23) — 낱말 단위로 바꾸고, 한 낱말이 칸보다 길면 그 안에서 바꾼다.
+   태그(Sponsor·취소 등)는 이름 첫 줄 옆에 그대로 */
+.xs-nm-h{display:flex;align-items:flex-start;gap:4px;min-width:0}
+.xs-nm-ko{font-weight:700;font-size:var(--fs-12_5);color:var(--i1);white-space:normal;word-break:keep-all;overflow-wrap:anywhere;line-height:1.35;min-width:0}
+.xs-nm-h .xs-pill{margin-top:1px}
 .xs-nm-ko.off{text-decoration:line-through;color:var(--i4)}
-.xs-nm .xs-sub{max-width:130px}
+.xs-nm .xs-sub{max-width:172px}
 .xs-pill{flex:none;font-size:var(--fs-9_5);font-weight:700;color:var(--i3);border:1px solid var(--i6);border-radius:var(--rs);padding:0 5px;line-height:16px;white-space:nowrap}
 .xs-pill-cx{background:var(--i3);border-color:var(--i3);color:var(--W)}
 
@@ -1616,7 +1619,9 @@ tr.xs-off td{background:var(--i9);color:var(--i4)}
 /* 휴대폰 카드 */
 .xs-card{background:var(--W);border:1px solid var(--i6);border-radius:var(--rl);padding:12px;margin-bottom:var(--gap-sec);cursor:pointer;display:flex;flex-direction:column;gap:8px}
 .xs-card.xs-off{background:var(--i9)}
-.xs-card-h{display:flex;align-items:center;gap:5px;min-width:0}
+.xs-card-h{display:flex;align-items:flex-start;gap:5px;min-width:0}
+.xs-card-h>*{flex:none}
+.xs-card-h>.xs-nm-ko{flex:0 1 auto;align-self:center}
 .xs-card-h .xs-nm-ko{font-size:var(--fs-14)}
 .xs-card-rep{margin-left:auto;flex:none;font-size:var(--fs-11);color:var(--i4)}
 .xs-card .xs-sub{margin-top:-4px}
