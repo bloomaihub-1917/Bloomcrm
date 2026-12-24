@@ -39,6 +39,8 @@ export function makePartLock({ part, label, fallback = () => '' }) {
   return {
     locked, notice, guard,
     setLockEv: (v) => { lockEv = v || null; },
+    /* 지금 창이 알려 둔 행사(없으면 null) — 잠깐 바꿔 부르는 쪽이 이 값을 받아 두었다가 되돌린다 */
+    getLockEv: () => lockEv,
     onFallback: (f) => { fb = f; },
   };
 }

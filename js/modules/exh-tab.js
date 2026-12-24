@@ -234,6 +234,7 @@ export const DUE_STEPS = [
    파일을 다 읽기 전에 부른다. const로 두면 그때 아직 없어서 깨진다. 잠금 틀은 처음 부를 때 만든다. */
 function exhLock(){ return exhLock.v || (exhLock.v = makePartLock({ part: 'exh', label: '행사', fallback: () => exhEvent })); }
 export function setExhLockEv(v){ exhLock().setLockEv(v); }
+export function exhLockEv(){ return exhLock().getLockEv(); }
 export function exhLocked(){ return exhLock().locked(); }
 export function exhLockNotice(){ exhLock().notice(); }
 /* api.js 쓰기 함수를 이 모듈과 드로어가 나눠 쓰므로, 감싸는 자리를 하나로 둬야 빠지는 길이 없다 */

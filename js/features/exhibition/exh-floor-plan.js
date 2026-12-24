@@ -21,7 +21,8 @@ import { saveFloorPlan, deleteFloorPlan } from '../../api/exh-save.js';
 import { deletePlanBg, loadPlanBg, planBgError, planBgSrc, savePlanBg } from '../../api/floor-plans.js';
 import { loadPdfjs } from '../../shared/pdfjs.js';
 import { activeExhibitors, boothQtyInfo } from './exh-calc.js';
-import { exhNames, exhLocked, isNoBooth, parseBooth, patchExh, boothSortKey, boothTypeText } from '../../modules/exh-tab.js';
+import { exhNames, exhLocked, isNoBooth, parseBooth, patchExh, boothSortKey, boothTypeText, saveExhibitor, refreshExhViews, logExhEdit, setExhLockEv, exhLockEv } from '../../modules/exh-tab.js';
+import { renumberFollow } from '../../domain/booth-renum.js';
 import { boothParts, boothCellNos, boothHasCell, composeBoothNo, boothDraftCells, boothOverlap, renumberBooth } from '../../domain/booth-no.js';
 
 const GRID = 0.5;            // 끌어 놓을 때 맞추는 눈금(m)
@@ -60,6 +61,9 @@ const fp = {
   bg: true,                  // 밑그림 보기(켬/끔) — 올린 그림은 그대로, 화면에서만
   bgPanel: false,            // 밑그림 줄(보기·바꾸기·지우기) 펼침
   q: '',
+  alerts: [],                // 닫기 전까지 남는 알림 [{ id, ev, bad, lines }] — 칸 번호 바꾸기가 일부만 저장됐을 때(어느 기업이 어긋났는지).
+                             // 그 행사(ev) 배치도에서만 보인다. 다른 행사로 옮겨도 지우지 않아 돌아오면 다시 보인다
+  renum: null,               // 칸 번호 + 기업 번호 저장 중 { ev, ov, nv } — «저장하는 중…»도 그 행사에서만
   edit: false,               // «도면 수정» 중일 때만 부스·구역을 끌어 옮긴다. 배치도를 열 때마다 고정(false)으로 돌아간다
 };
 /* 끌어 옮길 수 있나 — 열람 전용이 아니고 «도면 수정» 중일 때만. 고정 상태에서도 눌러 고르기·배정은 된다 */
@@ -151,7 +155,7 @@ function fpBody(){
         <button class="btn bs bp" onclick="fpAddRow()">+ 부스 줄 추가</button>
         <button class="btn bs" onclick="fpAddZone()" title="세미나·컨퍼런스·무대·라운지처럼 부스가 아닌 공간">+ 구역 추가</button>` : ''}
       ${curPlan() && !fp.all ? bgButton(curPlan(), !ed) : ''}
-    </div>`;
+    </div>` + alertBox();
   if(!fp.plans.length){
     return bar + `<div class="sec" style="text-align:center;padding:40px 0;color:var(--i4);font-size:var(--fs-12_5)">
       아직 도면이 없어요. «+ 도면 추가»로 홀 크기(가로·세로 m)를 정하고 부스를 놓으세요.<br>
@@ -167,6 +171,15 @@ function fpBody(){
       <div>${planSvg(p, all)}${legend(p, all)}</div>
       <div>${sidePanel(p, all, ro)}</div>
     </div>`;
+}
+
+/* 닫기 전까지 남는 알림 — 칸 번호 바꾸기 결과(일부 실패·되돌림·어긋남), 저장 중 한 줄. 지금 보는 행사(fp.ev) 것만 */
+function alertBox(){
+  const busy = fp.renum && fp.renum.ev === fp.ev
+    ? `<div class="sec"><div class="fp-alert">칸 번호 ${escapeHtml(fp.renum.ov)} → ${escapeHtml(fp.renum.nv)} — 기업 번호부터 저장하는 중…</div></div>` : '';
+  return busy + fp.alerts.filter(a => a.ev === fp.ev).map(a => `<div class="sec"><div class="fp-alert${a.bad ? ' bad' : ''}" role="alert">
+      <div>${a.lines.map(l => `<div>${escapeHtml(l)}</div>`).join('')}</div>
+      <button class="btn bs" onclick="fpCloseAlert(${a.id})" title="알림 닫기">닫기</button></div></div>`).join('');
 }
 
 function legend(p, all){
@@ -900,24 +913,93 @@ function fpSetBooth(k, v){
       .map(x => ({ x, r: renumberBooth(x.booth_no, ov, nv) })).filter(h => h.r);
     const stuck = hit.filter(h => h.r.stuck), follow = hit.filter(h => h.r.next);
     if(stuck.length && !confirm(`칸 번호 ${ov} → ${nv}\n${stuck.map(h => `${exhNames(h.x).ko} (${String(h.x.booth_no).trim()})`).join(', ')}의 번호는 범위·분할 번호라 따라 바꿀 수 없어요 — 바꾸면 이 기업 번호가 도면과 어긋나요.\n그래도 칸 번호를 바꿀까요? (그 기업 번호는 진행 탭이나 «번호 직접 입력»으로 맞춰 주세요)`)) return redraw();
-    b.no = nv;
-    /* 칸 번호를 바꾸면 그 번호로 배정된 기업도 따라간다 — 안 그러면 기업이 배치 밖으로 떨어진다 */
+    /* 칸 번호를 바꾸면 그 번호로 배정된 기업도 따라간다 — 안 그러면 기업이 배치 밖으로 떨어진다.
+       기업 번호를 먼저 모두 저장하고, 다 됐을 때만 도면 번호를 저장한다(리뷰 2차 12-24 — 일부만 실패하면 도면만 새 번호로 남았다) */
     if(follow.length && confirm(`이 부스에 배정된 ${follow.map(h => `${exhNames(h.x).ko} (${String(h.x.booth_no).trim()} → ${h.r.next})`).join(', ')}의 부스 번호도 바꿀까요?`)){
-      savePlan(p); redraw();
-      Promise.all(follow.map(h => patchExh(h.x.id, { booth_no: h.r.next }, '배치도 번호 변경').then(r => ({ h, r })))).then(res => {
-        const bad = res.filter(({ r }) => !r || !r.ok);
-        fp.msg = bad.length ? `기업 번호를 바꾸지 못했어요: ${bad.map(({ h }) => `${exhNames(h.x).ko} (${String(h.x.booth_no).trim()} 그대로)`).join(', ')} — ${failWhy(bad[0].r)}` : '';
-        if(bad.length) fp.co = bad[0].h.x.id;
-        redraw();
-      });
-      return;
+      return renumberWithCompanies(p, b, ov, nv, follow);
     }
+    b.no = nv;
   } else {
     const n = Number(v); if(!(n > 0)) return redraw();
     b[k] = n;
   }
   savePlan(p); redraw();
 }
+/* 칸 번호 + 기업 번호 함께 바꾸기 — 순서는 domain/booth-renum.js. 도면 번호는 기업이 모두 새 번호가 된 뒤에만 바꾼다.
+   못 하면 새 번호가 된 기업을 옛 번호로 되돌리고(그 사이 남이 바꾼 값은 덮지 않음), 되돌리지도 못하면 닫기 전까지 남는 알림(fp.alerts — 시작한 행사 배치도에서만 보임) */
+async function renumberWithCompanies(p, b, ov, nv, follow){
+  if(fp.renum){
+    fp.msg = fp.renum.ev === fp.ev ? '앞선 칸 번호 바꾸기를 저장하는 중이에요 — 끝난 뒤 다시 해 주세요.'
+      : '다른 행사 배치도에서 칸 번호 바꾸기를 저장하는 중이에요 — 끝난 뒤 다시 해 주세요.';
+    return redraw();
+  }
+  /* 시작한 행사를 붙들어 둔다 — 저장하는 사이 다른 행사로 옮겨도 기업 찾기·되돌리기·알림은 이 행사 것으로 */
+  const ev = p.event_id || fp.ev;
+  const list = follow.map(h => ({ id: h.x.id, name: exhNames(h.x).ko, prev: String(h.x.booth_no || '').trim(), next: h.r.next }));
+  fp.renum = { ev, ov, nv }; redraw();
+  const cur = (id) => String(activeExhibitors(ev).find(e => e.id === id)?.booth_no ?? '').trim();
+  const out = await renumberFollow({
+    follow: list,
+    current: cur,
+    apply: (h) => patchExh(h.id, { booth_no: h.next }, '배치도 번호 변경'),
+    savePlan: async () => {
+      /* 기다리는 동안 이 칸이 지워졌거나 번호가 바뀌었으면 도면을 고치지 않는다(못 한 것으로 보고 기업을 되돌린다) */
+      if(!p.booths.includes(b) || String(b.no).trim() !== ov) return { ok: false, r: { gone: true } };
+      b.no = nv;
+      const r = await savePlan(p, true);
+      if(r && r.ok) return { ok: true, r };
+      if(String(b.no).trim() === nv) b.no = ov;   // 도면도 옛 번호 그대로 — 화면을 서버와 맞춘다
+      return { ok: false, r };
+    },
+    revert: (h) => revertBoothNo(h, ev),
+  });
+  fp.renum = null;
+  if(out.ok){ if(fp.ev === ev) fp.msg = ''; return redraw(); }
+  fp.alerts.push({ id: ++alertSeq, ev, ...renumAlert(ov, nv, out) });
+  redraw();
+}
+let alertSeq = 0;
+/* 되돌리기 — patchExh는 충돌하면 «덮어쓰기» 창을 띄우므로 쓰지 않고, 내가 넣은 번호(next)를 본 값으로 보낸다.
+   그 사이 남이 바꿨으면 서버가 거절 → 그 값을 화면에 받아 두고 덮지 않는다 */
+async function revertBoothNo(h, ev){
+  const x = activeExhibitors(ev).find(e => e.id === h.id);
+  if(!x) return { fail: null };
+  const now = String(x.booth_no || '').trim();
+  if(now !== h.next) return { changed: now };
+  /* 잠금(진행 완료) 판정은 시작한 행사(ev)로 — 그 사이 진행 완료된 다른 행사로 옮겨도 되돌리기가 막히지 않게.
+     guardWrite는 부를 때 바로 판정하므로 부르는 순간에만 잡고 곧 푼다(기다리는 동안 다른 저장에 번지지 않음).
+     풀 때는 null이 아니라 원래 값으로 — 기업 창이 열려 있으면 그 값이 창 기업의 행사라, 지우면 끝난 행사의 창 저장이 통과한다 */
+  const was = exhLockEv();
+  setExhLockEv(ev);
+  let pending;
+  try { pending = saveExhibitor({ id: h.id, booth_no: h.prev, updated_at: td() }, { booth_no: x.booth_no }); }
+  finally { setExhLockEv(was); }
+  const r = await pending;
+  if(r && r.conflict){
+    if(r.current) Object.assign(x, r.current);
+    refreshExhViews();
+    return { changed: String(x.booth_no || '').trim() };
+  }
+  if(!r || !r.ok) return { fail: r };
+  const before = { booth_no: x.booth_no };
+  x.booth_no = h.prev; x.updated_at = td();
+  refreshExhViews();
+  logExhEdit(x, { booth_no: h.prev }, before, '배치도 번호 변경 되돌리기');
+  return 'ok';
+}
+function renumAlert(ov, nv, out){
+  const why = out.failed.length ? failWhy(out.failed[0].r)
+    : out.plan?.r?.gone ? '저장하는 사이 이 칸이 지워졌거나 번호가 바뀌었어요.'
+    : out.plan?.r?.locked ? failWhy(out.plan.r) : '도면을 서버에 저장하지 못했어요 — 네트워크를 확인하고 다시 해 주세요.';
+  const lines = [`칸 번호 바꾸기(${ov} → ${nv})를 하지 않았어요. 도면 번호는 ${ov} 그대로예요. ${why}`];
+  if(out.failed.length) lines.push(`번호를 바꾸지 못한 기업: ${out.failed.map(({ h, now }) => `${h.name} (${now || '빈 번호'})`).join(', ')}`);
+  if(out.reverted.length) lines.push(`옛 번호로 되돌린 기업: ${out.reverted.map(h => `${h.name} (${h.prev})`).join(', ')}`);
+  if(out.changed.length) lines.push(`그 사이 다른 사람이 바꿔 그대로 둔 기업: ${out.changed.map(({ h, now }) => `${h.name} (지금 ${now || '빈 번호'})`).join(', ')} — 도면 번호(${ov})와 맞는지 확인해 주세요.`);
+  const bad = out.stuck.length > 0;
+  if(bad) lines.push(`⚠ 도면과 어긋남 — 되돌리지 못한 기업: ${out.stuck.map(({ h, now }) => `${h.name} (지금 ${now || '빈 번호'}, 도면 ${ov})`).join(', ')}. 진행 탭이나 «번호 직접 입력»으로 ${ov}에 맞춰 주세요.`);
+  return { bad, lines };
+}
+function fpCloseAlert(id){ fp.alerts = fp.alerts.filter(a => a.id !== id); redraw(); }
 function fpDupBooth(){
   const p = curPlan(); const b = p?.booths[fp.sel]; if(!b || !canEdit()) return;
   const m = String(b.no).match(/^(.*?)(\d+)$/);
@@ -984,7 +1066,7 @@ function fpSearch(v){
   }, 200);
 }
 
-Object.assign(window, { renderFloorView, fpDown, fpAddPlan, fpEditPlan, fpAddRow, fpSetBooth, fpDupBooth,
+Object.assign(window, { renderFloorView, fpDown, fpAddPlan, fpEditPlan, fpAddRow, fpSetBooth, fpCloseAlert, fpDupBooth,
   fpDelBooth, fpAddZone, fpSetZone, fpDelZone, fpSelPlan, fpGoBooth, fpConfirm, fpAll, fpPick, fpZoom, fpSearch, fpUnassign,
   fpDraftDel, fpDraftSave, fpTypeNo, fpUndo, fpShowCo,
   fpBgPanel, fpBgShow, fpBgPick, fpBgDel, fpCropAll, fpCropOk, fpEditMode });

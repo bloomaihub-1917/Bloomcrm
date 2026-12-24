@@ -1739,4 +1739,9 @@ tr.xs-off td{background:var(--i9);color:var(--i4)}
 .fp-type{display:flex;gap:6px;margin-top:8px}
 .fp-type .fi{flex:1;min-width:0}
 .fp-msg{margin-top:6px;font-size:var(--fs-11);color:var(--ak)}
+/* 닫기 전까지 남는 알림 — 칸 번호 바꾸기가 일부만 저장됐을 때(exh-floor-plan.js alertBox). bad = 도면과 기업 번호가 어긋남 */
+.fp-alert{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;padding:8px 12px;border-radius:var(--rd-4);border:1px solid var(--am);background:var(--yb);font-size:var(--fs-12);color:var(--i1);line-height:1.5}
+.fp-alert > div{min-width:0;overflow-wrap:anywhere}
+.fp-alert.bad{border-color:var(--re);background:var(--rb)}
+.fp-alert .btn{flex:none}
 @media (max-width:760px){.fp-row{grid-template-columns:58px minmax(0,1fr) minmax(0,76px) auto}}   /* 모바일 — 기업명 칸을 넓게 */
