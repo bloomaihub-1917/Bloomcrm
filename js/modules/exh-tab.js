@@ -61,6 +61,7 @@ import { boothChange, exhMailSteps } from './exh-mail.js';
 import { renderWatchView, initWatchFolders } from './exh-watch.js';
 import { createOrg } from '../features/companies/co-detail.js';
 import { normalizeCompanyKey } from '../domain/org-names.js';
+import { parseBooth } from '../domain/booth-no.js';
 import { reloadOrgs, orgIdForName } from '../domain/orgs.js';
 
 export function cancelledExhibitors(evKey){
@@ -1368,21 +1369,51 @@ export function exhSummary(all){
     const c = of(x);
     (!c ? g.unknown : isDomestic(c) ? g.home : g.away).push(x);
   });
-  const boothsOf = (arr) => arr.reduce((a, x) => a + boothQty(x), 0);
+  /* 요약 맨 위 부스 숫자는 모두 «실제»(boothQtyInfo().actual) 하나로 센다(오너 12-24) — 국내·해외 줄, 층·타입 칩, «부스 현황» 층 표가
+     맨 위 «실제»와 같은 합이 되게. 수량을 모르는 곳(actual null)은 0으로 넣고 «수량 미입력 N곳» 한 줄로만 알린다.
+     부스 0인 기업(공동 부스·협력사·부스 진행 안함)은 boothQty와 같이 0. 기업리스트 «N부스» 등 다른 화면의 boothQty(모르면 1부스)는 그대로 */
+  const actualOf = (x) => (boothQty(x) ? boothQtyInfo(x).actual || 0 : 0);
+  const boothsOf = (arr) => arr.reduce((a, x) => a + actualOf(x), 0);
   const countries = new Set(all.map(of).filter(Boolean).map(countryName));
   const typeOf = (x) => (isNoBooth(x) ? '' : String(x.booth_type || '').trim());
 
+  /* 실제·청구 부스 수(오너 12-24) — 기업마다 boothQtyInfo의 actual·billed를 더하기만 한다(새 계산식 없음).
+     부스 0인 기업(공동 부스·협력사·부스 진행 안함)은 boothQty와 같이 뺀다. 청구 0은 0 그대로(실제 수로 채우지 않는다).
+     모르는 값(null — 수량 칸·정산 부스 줄이 다 빔)은 0으로 숨기지 않고 noActual·noBilled로 센다.
+     booth·floor·type·typeNone도 같은 actualOf로 세서 qty.total.actual = booth.total = 층 칩 합(층 있는 곳) = 타입 칩 합 + typeNone.
+     요약 맨 위 «부스» 칸과 «부스 현황» 카드 표가 이 값 하나를 쓴다 */
+  const qty = (() => {
+    const row = (key, label) => ({ key, label, n: 0, actual: 0, billed: 0, noActual: 0, noBilled: 0 });
+    const total = row('*', '전체'), by = {};
+    all.forEach(x => {
+      if(isSharedBooth(x) || isBookOnly(x) || isNoBooth(x)) return;
+      const q = boothQtyInfo(x), k = typeOf(x);
+      const r = by[k] || (by[k] = row(k, k || '타입 미지정'));
+      for(const o of [total, r]){
+        o.n++;
+        if(q.actual === null) o.noActual++; else o.actual += q.actual;
+        if(q.billed === null) o.noBilled++; else o.billed += q.billed;
+      }
+    });
+    /* 타입 순서는 설정값의 부스 타입 목록 — 정산 현황 «부스 타입별 부스 금액»과 같은 순서. 목록 밖은 이름순, 타입 미지정은 맨 뒤 */
+    const order = boothTypes(exhEvent).map(t => t.code);
+    const rank = (k) => (k === '' ? 1e9 : order.indexOf(k) < 0 ? 999 : order.indexOf(k));
+    const types = Object.values(by).sort((a, b) => rank(a.key) - rank(b.key) || a.key.localeCompare(b.key, 'ko'));
+    return { total, types };
+  })();
+
   return {
+    qty,
     all, countries,
     co:    { home: g.home.length, away: g.away.length, unknown: g.unknown.length },
     booth: { home: boothsOf(g.home), away: boothsOf(g.away), unknown: boothsOf(g.unknown),
              total: boothsOf(all) },
-    /* 층과 부스 타입은 부스 수로 센다 — 도면·안내·조립부스 발주가 전부 부스
-       단위로 움직인다. 한 기업이 두 부스를 쓰면 조립도 두 벌이다. 0부스(공동 부스 등)만 있는 칩은 두지 않는다.
-       타입이 빈 기업의 부스는 typeNone으로 따로 센다 — 칩 합 + typeNone = booth.total(12-17).
+    /* 층과 부스 타입은 부스 수(실제)로 센다 — 도면·안내·조립부스 발주가 전부 부스
+       단위로 움직인다. 한 기업이 두 부스를 쓰면 조립도 두 벌이다. 0부스(공동 부스·수량 미입력만)인 칩은 두지 않는다.
+       타입이 빈 기업의 부스는 typeNone으로 따로 센다 — 칩 합 + typeNone = booth.total = qty.total.actual(12-24).
        등급은 스폰서 계약이라 기업 수로 센다. */
-    floor: nonZero(sumBy(all, x => (x.booth_floor ? x.booth_floor + '층' : ''), boothQty)),
-    type:  nonZero(sumBy(all, typeOf, boothQty)),
+    floor: nonZero(sumBy(all, x => (x.booth_floor ? x.booth_floor + '층' : ''), actualOf)),
+    type:  nonZero(sumBy(all, typeOf, actualOf)),
     typeNone: boothsOf(all.filter(x => !typeOf(x))),
     grade: countBy(all.filter(x => x.grade && x.grade !== 'Exhibitor'), x => x.grade),
     shared: all.filter(isSharedBooth).length,
@@ -1430,17 +1461,23 @@ export function renderExhSummary(sum){
         ${outSub(book, 'book', `${BOOK_ONLY_LABEL} ${book.length}곳`, `프로그램북에만 실리는 ${BOOK_ONLY_LABEL}예요 — 참가기업 수·부스 수에 넣지 않고 기업리스트 «${BOOK_ONLY_LABEL}»에 있어요`)}
         ${outSub(etc, 'etc', `기타 ${etc.length}곳`, `«${NO_BOOTH_LABEL}»·공동 부스에 함께 있는 곳이에요 — 제 부스가 없어 빠지고 기업리스트 «기타»에 있어요`)}`)}
 
-      ${block('부스', `${n(s.booth.total)}<span style="font-size:var(--fs-11);color:var(--i4)"> 부스</span>
+      ${block('부스', `${(() => {
+          /* 실제·청구를 둘 다(오너 12-24) — 숫자는 exhSummary().qty.total, «부스 현황» 카드 표 «전체» 줄과 같은 값 */
+          const q = s.qty.total, lb = (t) => `<span style="font-size:var(--fs-11);color:var(--i4)">${t} </span>`;
+          return `<span id="exh-sum-booth" style="white-space:nowrap" title="실제 = 부스 수(진행 탭 수량), 청구 = 청구 부스 수(단위: 부스) — 부스 현황 카드 «전체» 줄과 같은 숫자예요">${lb('실제')}${n(q.actual)}<span style="color:var(--i6);margin:0 5px">·</span>${lb('청구')}${n(q.billed)}</span>`
+            + (q.noActual ? sub(`<span style="color:var(--am)" title="부스 수량이 비고 정산 부스 줄도 없는 곳이에요 — 실제·청구 합과 아래 국내·해외·층·타입 숫자에 넣지 않았어요">수량 미입력 ${q.noActual}곳</span>`) : '')
+            + (q.noBilled !== q.noActual ? sub(`청구 미입력 ${q.noBilled}곳`) : '');
+        })()}
         ${sub(`국내 ${s.booth.home} · 해외 ${s.booth.away}${s.booth.unknown ? ` · 미확인 ${s.booth.unknown}` : ''}`)}
         ${s.shared ? sub(`<span title="한 부스를 나눠 쓰는 기업이에요 — 기업 수에는 있고 부스 수에는 없습니다">공동 부스 ${s.shared}곳 제외</span>`) : ''}
         ${/* «부스 미배정 기업 N곳»(noBooth)은 지웠다 — all이 부스 참여 기업(번호 또는 배정 확정)뿐이라 늘 0이었다. 배정 전 기업은 이 줄이 센다 */ ''}
         ${pending.length ? sub(`<span title="부스 배정 전 기업의 부스는 이 숫자에 없어요 — 배정되면 들어옵니다">부스 배정 전 ${pending.length}곳은 세지 않음</span>`) : ''}`)}
 
       ${useFloor ? block('층', `<div style="display:flex;flex-wrap:wrap;gap:3px">${cnt(s.floor, 'p-gray')}</div>
-        ${sub('부스 수 기준')}`) : ''}
+        ${sub('실제 부스 수 기준')}`) : ''}
 
       ${block('부스 타입', `<div style="display:flex;flex-wrap:wrap;gap:3px">${cnt(s.type, 'p-blue')}${typeNone}</div>
-        ${sub('부스 수 기준')}`, 2)}
+        ${sub('실제 부스 수 기준')}`, 2)}
 
       ${s.prev ? block('지난 행사 대비', `<div>${n(s.prev.back)}<span style="font-size:var(--fs-11);color:var(--i4)"> 재참가</span>
         <span style="color:var(--i6);margin:0 5px">·</span>${n(s.prev.fresh)}<span style="font-size:var(--fs-11);color:var(--i4)"> 신규</span></div>
@@ -1666,29 +1703,8 @@ export function boothTypeOptions(current, evKey){
     + `<option value="${NO_BOOTH_TYPE}"${cur === NO_BOOTH_TYPE ? ' selected' : ''}>${NO_BOOTH_LABEL}</option>`
     + list.map(([c, l]) => `<option value="${escapeHtml(c)}"${cur === c ? ' selected' : ''}>${escapeHtml(l)}</option>`).join('');
 }
-/* ── 부스 번호 읽기 ──
-   번호에 하이픈이 두 가지 뜻으로 쓰인다.
-     10-11, 44-46  연속된 부스를 여러 개 쓴다 (2개, 3개)
-     39-1, 39-2    부스 하나를 두 기업이 나눠 쓴다
-   뒤 숫자가 앞보다 크면 범위, 작으면 분할 번호다. 실제 데이터가 그렇게 되어
-   있고 달리 구분할 방법이 없다.
-
-   전에는 숫자만 뽑아 이어 붙여서 "10-11"을 1011로 읽었다. 그래서 1 다음에
-   10-11이 오고 2가 그 뒤에 오는 식으로 순서가 뒤죽박죽이었다. */
-export function parseBooth(no){
-  const t = String(no || '').trim();
-  const m = t.match(/^(\d+)\s*[-~]\s*(\d+)$/);
-  if(m){
-    const a = +m[1], b = +m[2];
-    return b > a
-      ? { first: a, last: b, sub: 0, count: b - a + 1, kind: 'range' }
-      : { first: a, last: a, sub: b, count: 1, kind: 'split' };
-  }
-  const n = parseInt(t.replace(/[^0-9]/g, ''), 10);
-  return Number.isFinite(n)
-    ? { first: n, last: n, sub: 0, count: 1, kind: 'single' }
-    : { first: Infinity, last: Infinity, sub: 0, count: 0, kind: 'none' };
-}
+/* ── 부스 번호 읽기 ── 규칙·설명은 domain/booth-no.js 한 곳에. 다른 파일이 여기서 import하던 이름은 그대로 둔다 */
+export { parseBooth };
 
 /* 앞 번호가 우선, 같으면 분할 번호 순. 번호 없는 기업은 맨 뒤로. */
 export const boothSortKey = (x) => {

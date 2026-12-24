@@ -1501,8 +1501,30 @@ body:has(.mw.on) #health-toast{display:none}
 }
 
 /* 배치도 — 도면 | 기업 목록. 좁은 화면(휴대폰)에서는 도면을 폭 가득, 목록은 그 아래 */
-.fp-grid{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:12px;align-items:start}
+.fp-grid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:12px;align-items:start}   /* 오른쪽 목록 폭 — 한 줄 «번호|기업명|부스 수·타입|확정»이 들어가게(12-24) */
 @media (max-width:760px){.fp-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* ── 배치도 확대/축소 (exh-floor-plan.js zoomBar) ──
+   도면 박스(.fp-canvas) 맨 위 여백 줄에 오른쪽으로 붙인다. 도면 위에 겹쳐 띄우지 않는다 — 오른쪽 위 모서리까지
+   부스가 있는 홀(SETEC 3홀 309~311)에서 칸을 가리지 않게. 스크롤은 그 아래 칸(.fp-scroll)만 해서 키우고 밀어도 줄은 그 자리.
+   홀 보기·전체 보기가 같은 줄을 쓴다 */
+.fp-canvas{border:1px solid var(--i6);border-radius:var(--r);overflow:hidden;background:var(--W)}
+.fp-zoom{display:flex;justify-content:flex-end;align-items:center;gap:4px;padding:3px 6px;border-bottom:1px solid var(--i7);background:var(--i8)}
+.fp-zoom .btn{padding:1px 8px;line-height:1.3}
+.fp-zoom .btn:disabled{opacity:.4;cursor:default}
+.fp-zoom-v{font:inherit;font-size:var(--fs-11);color:var(--i3);min-width:42px;text-align:center;background:none;border:0;cursor:pointer;padding:2px 0}
+.fp-zoom-v:hover{color:var(--a)}
+.fp-zoom-pick{margin-right:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-11);color:var(--ak)}   /* 칸 고르는 중 진행 표시 */
+.fp-scroll{overflow:auto;max-height:calc(100vh - 310px)}
+@media (max-width:760px){.fp-zoom .btn{padding:3px 12px}.fp-zoom-v{min-width:46px}}   /* 손가락으로 누르기 쉽게 */
+
+/* ── 배치도 고정 / 도면 수정 모드 (exh-floor-plan.js) ──
+   기본은 고정(.fp-lock 표시). «도면 수정» 중에만 부스·구역을 끌 수 있고, 그동안 툴바의 노란 표시(.fp-mode)와 도면 노란 테두리(.fp-editing)로 알린다 — 도면을 밀어내지 않게 툴바에 둔다 */
+.fp-lock{display:inline-flex;align-items:center;gap:3px;font-size:var(--fs-11);font-weight:600;color:var(--i3);background:var(--i8);
+  border:1px solid var(--i6);border-radius:var(--rs);padding:3px 8px}
+.fp-mode{display:inline-flex;align-items:center;font-size:var(--fs-11);font-weight:700;color:var(--yk);background:var(--yb);
+  border:1px solid var(--am);border-radius:var(--rs);padding:3px 8px}
+.fp-canvas.fp-editing{outline:2px solid var(--am);outline-offset:2px}
 
 /* ── 전시 기업리스트 «현황 공유» 보기 (exh-share-view.js) ──
    업무용 표 한 장: 색은 상태에만(초록 완료·주황 확인·빨강 없음·파랑 부분·회색 해당 없음), 배지·칩·체크 모양은 하나씩,
@@ -1685,3 +1707,36 @@ tr.xs-off td{background:var(--i9);color:var(--i4)}
 .reg-sheet-lab{flex:none;white-space:nowrap}
 .reg-sheet .fi{flex:1 1 220px;min-width:0;max-width:100%;width:auto;font-size:var(--fs-11)}
 .reg-sheet-note{flex:1 1 100%;color:var(--re);line-height:1.5}
+
+/* 배치도 오른쪽 목록·기업 카드(오너 12-24) — 한 기업 한 줄, 기업명은 한 줄(길면 «…», 마우스 올리면 전체).
+   «배정 안 된 기업»/«배정된 기업» 위아래 두 칸. 모바일(.fp-grid 한 줄)에서는 도면 아래로 쌓여 도면 폭을 줄이지 않는다 */
+.fp-list{padding:10px 12px;margin-bottom:10px}
+.fp-list-h{font-weight:700;font-size:var(--fs-12_5);margin-bottom:4px}
+.fp-list-sub{font-weight:400;font-size:var(--fs-10_5);color:var(--i4);margin-left:4px}
+.fp-list-rows{max-height:34vh;overflow:auto}
+.fp-list-empty{color:var(--i4);font-size:var(--fs-11_5);padding:4px 0}
+.fp-row{display:grid;grid-template-columns:72px minmax(0,1fr) minmax(0,118px) auto;gap:6px;align-items:center;padding:4px 6px;
+  border-radius:var(--rs);cursor:pointer;font-size:var(--fs-11_5);line-height:1.35}
+.fp-row:hover{background:var(--i8)}
+.fp-row.on{background:var(--ad);box-shadow:inset 0 0 0 1px var(--a)}
+.fp-r-no,.fp-r-name,.fp-r-qty{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fp-r-no{font-weight:700;color:var(--i2)}
+.fp-r-no.off{color:var(--re)}
+.fp-r-qty{font-size:var(--fs-10_5);color:var(--i3);text-align:right}
+.fp-undo{display:flex;align-items:center;gap:6px;margin-bottom:8px;font-size:var(--fs-11);color:var(--i3);min-width:0}
+.fp-undo .btn{flex:0 0 auto;white-space:nowrap}
+.fp-undo span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fp-co{padding:10px 12px;margin-bottom:10px;border-color:var(--a)}
+.fp-co-h{display:flex;align-items:flex-start;gap:6px}
+.fp-co-name{flex:1;min-width:0;font-weight:700;font-size:var(--fs-13);overflow-wrap:anywhere}
+.fp-co-sub{font-size:var(--fs-11);color:var(--i3);margin-top:2px}
+.fp-prog{margin-top:8px;padding:8px;border-radius:var(--rs);background:var(--ad);font-size:var(--fs-11_5)}
+.fp-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.fp-chip{font:inherit;font-size:var(--fs-11);padding:1px 7px;border-radius:var(--rd-4);border:1px solid var(--a);background:var(--W);color:var(--ak);cursor:pointer}
+.fp-hint{font-size:var(--fs-10_5);color:var(--i4);margin-top:5px}
+.fp-acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.fp-last{padding-top:8px;border-top:1px solid var(--i7)}
+.fp-type{display:flex;gap:6px;margin-top:8px}
+.fp-type .fi{flex:1;min-width:0}
+.fp-msg{margin-top:6px;font-size:var(--fs-11);color:var(--ak)}
+@media (max-width:760px){.fp-row{grid-template-columns:58px minmax(0,1fr) minmax(0,76px) auto}}   /* 모바일 — 기업명 칸을 넓게 */

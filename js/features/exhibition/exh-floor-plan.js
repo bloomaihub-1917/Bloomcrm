@@ -20,8 +20,9 @@ import { safeFetch } from '../../api.js';
 import { saveFloorPlan, deleteFloorPlan } from '../../api/exh-save.js';
 import { deletePlanBg, loadPlanBg, planBgError, planBgSrc, savePlanBg } from '../../api/floor-plans.js';
 import { loadPdfjs } from '../../shared/pdfjs.js';
-import { activeExhibitors } from './exh-calc.js';
+import { activeExhibitors, boothQtyInfo } from './exh-calc.js';
 import { exhNames, exhLocked, isNoBooth, parseBooth, patchExh, boothSortKey, boothTypeText } from '../../modules/exh-tab.js';
+import { boothParts, boothCellNos, boothHasCell, composeBoothNo, boothDraftCells, boothOverlap, renumberBooth } from '../../domain/booth-no.js';
 
 const GRID = 0.5;            // 끌어 놓을 때 맞추는 눈금(m)
 const AISLE = 3;            // 이동 동선(통로) 폭(m) — 부스 줄 사이를 이만큼 띄운다
@@ -49,20 +50,30 @@ const fp = {
   cur: null,                 // 보고 있는 도면 id
   sel: -1,                   // 고른 부스 칸 번호(booths 배열 자리)
   selZ: -1,                  // 고른 구역 번호(zones 배열 자리) — 세미나·컨퍼런스·무대
-  pick: null,                // 배정하려고 고른 기업 id — 그다음 누른 부스에 넣는다
+  pick: null,                // 배정하려고 고른 기업 id — 이 동안 누르는 칸이 draft에 쌓인다
+  draft: [],                 // 고르는 중인 칸 번호들(글자). 실제 부스 수만큼 차면 booth_no 하나로 저장
+  co: null,                  // 오른쪽 위 기업 카드에 띄운 기업 id(고르기를 끝내도 남아 확정/미정을 마지막에 한 번 누른다)
+  undo: null,                // 직전 배정 { id, prev, next } — «되돌리기»
+  msg: '',                   // 기업 카드 안내 한 줄(저장했어요·다 찼어요 등)
   zoom: 1,                   // 1 = 화면에 맞춤(스크롤 없이 한눈에). 키우면 그만큼 커지고 스크롤된다
   all: false,                // 모든 홀을 나란히 한눈에
   bg: true,                  // 밑그림 보기(켬/끔) — 올린 그림은 그대로, 화면에서만
   bgPanel: false,            // 밑그림 줄(보기·바꾸기·지우기) 펼침
   q: '',
+  edit: false,               // «도면 수정» 중일 때만 부스·구역을 끌어 옮긴다. 배치도를 열 때마다 고정(false)으로 돌아간다
 };
+/* 끌어 옮길 수 있나 — 열람 전용이 아니고 «도면 수정» 중일 때만. 고정 상태에서도 눌러 고르기·배정은 된다 */
+const canMove = () => !exhLocked() && fp.edit;
+/* 도면 자체를 바꾸는 편집(도면 추가·설정·부스 줄·구역·밑그림·칸 번호/크기·복제·지우기)도 «도면 수정» 중에만(오너 12-24).
+   고정 상태에서도 되는 것: 기업 배정·빼기·＋칸·확정, 칸 상태(보류·배정불가 등)·메모, 부스 상세 보기 */
+const canEdit = canMove;
 /* 테스트 로그인 — 서버 대신 testdata.js의 가짜 도면(api/load.js가 넣어 준다) */
 let fixturePlans = null;
 export function setFloorPlanFixtures(rows){ fixturePlans = rows || null; fp.ev = null; }
 
 /* ── 불러오기 ── */
 async function loadPlans(ev){
-  fp.ev = ev; fp.plans = null; fp.sel = -1; fp.pick = null;
+  fp.ev = ev; fp.plans = null; fp.sel = -1; fp.pick = null; fp.draft = []; fp.co = null; fp.undo = null; fp.msg = ''; fp.edit = false;
   let rows = [];
   if(fixturePlans) rows = fixturePlans.map(p => ({ ...p }));
   else if(API_BASE_URL && currentUser){
@@ -95,19 +106,12 @@ function savePlan(p, now){
 }
 
 /* ── 부스 칸 ↔ 기업 ── */
-/* 이 칸 번호를 쓰는 기업들 — 같은 번호(공동 부스)거나 범위(10-11) 안에 든 기업 */
+/* 이 칸 번호를 쓰는 기업들 — 같은 번호(공동 부스)거나 범위(10-11) 안에 든 기업, 쉼표로 떨어진 번호(359, 361) 중 하나인 기업.
+   규칙은 domain/booth-no.js(boothHasCell) 한 곳 */
 function exhOfBooth(no, all){
   const t = String(no || '').trim();
   if(!t) return [];
-  const n = /^\d+$/.test(t) ? +t : null;
-  return all.filter(x => {
-    const b = String(x.booth_no || '').trim();
-    if(!b) return false;
-    if(b === t) return true;
-    if(n === null) return false;
-    const p = parseBooth(b);
-    return p.kind === 'range' ? (n >= p.first && n <= p.last) : (p.kind === 'split' && p.first === n);
-  });
+  return all.filter(x => boothHasCell(x.booth_no, t));
 }
 /* 모든 도면의 칸 번호 — 배치도에 없는 번호를 가진 기업을 알리려고 */
 function allBoothNos(){
@@ -116,16 +120,13 @@ function allBoothNos(){
   return s;
 }
 function onPlan(x, nos){
-  const b = String(x.booth_no || '').trim();
-  if(!b) return false;
-  if(nos.has(b)) return true;
-  const p = parseBooth(b);
-  if(p.kind === 'range'){ for(let i = p.first; i <= p.last; i++) if(nos.has(String(i))) return true; return false; }
-  return p.kind === 'split' && nos.has(String(p.first));
+  return boothCellNos(x.booth_no).some(c => nos.has(c));
 }
 
 /* ── 그리기 ── */
 export function renderFloorView(){
+  /* 다른 보기·탭에서 배치도로 들어올 때는 늘 고정으로 — 배치도를 보던 중 다시 그리는 경우(#fp-root가 이미 있음)는 그대로 */
+  if(!document.getElementById('fp-root')) fp.edit = false;
   if(fp.ev !== exhEvent){ loadPlans(exhEvent); }
   return `<div id="fp-root">${fpBody()}</div>`;
 }
@@ -137,19 +138,19 @@ function redraw(){
 function fpBody(){
   if(fp.plans === null) return `<div class="sec" style="color:var(--i4);font-size:var(--fs-12)">배치도를 불러오는 중…</div>`;
   const ro = exhLocked();
+  const ed = canEdit();
   const tabs = fp.plans.map(p => `<button class="seg-b${p.id === fp.cur && !fp.all ? ' on' : ''}"
       onclick="fpSelPlan('${escAttr(p.id)}')">${escapeHtml(p.name || '도면')} <span style="color:var(--i4)">${p.booths.length}</span></button>`).join('');
   const bar = `<div class="sec sec-bar" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
       ${fp.plans.length ? `<div class="seg">${fp.plans.length > 1 ? `<button class="seg-b${fp.all ? ' on' : ''}" onclick="fpAll()" title="모든 홀을 나란히 한눈에">전체</button>` : ''}${tabs}</div>` : ''}
-      ${ro ? '' : `<button class="btn bs" onclick="fpAddPlan()">+ 도면 추가</button>`}
-      ${curPlan() && !ro ? `<button class="btn bs" onclick="fpEditPlan()">도면 설정</button>
+      ${!ro && (ed || !fp.plans.length) ? `<button class="btn bs" onclick="fpAddPlan()">+ 도면 추가</button>` : ''}
+      ${curPlan() && !ro && !fp.all ? (fp.edit
+        ? `<span class="fp-mode">✎ 도면 수정 중 — 고친 것은 바로 저장돼요</span><button class="btn bs bp" onclick="fpEditMode(false)" title="끝내면 부스·구역이 다시 고정돼요">✓ 수정 완료</button>`
+        : `<span class="fp-lock" title="부스·구역은 끌어도 움직이지 않고, 도면 추가·설정·부스 줄·구역·밑그림·칸 번호/크기는 숨겨져 있어요. 눌러서 고르기·배정·확정은 돼요">🔒 부스 고정</span><button class="btn bs" onclick="fpEditMode(true)" title="부스·구역을 옮기거나 도면 추가·설정, 부스 줄·구역 추가, 칸 번호·크기·복제·지우기를 하려면 눌러요">✎ 도면 수정</button>`) : ''}
+      ${curPlan() && ed ? `<button class="btn bs" onclick="fpEditPlan()">도면 설정</button>
         <button class="btn bs bp" onclick="fpAddRow()">+ 부스 줄 추가</button>
         <button class="btn bs" onclick="fpAddZone()" title="세미나·컨퍼런스·무대·라운지처럼 부스가 아닌 공간">+ 구역 추가</button>` : ''}
-      ${curPlan() && !fp.all ? bgButton(curPlan(), ro) : ''}
-      ${curPlan() ? `<span style="margin-left:auto;display:flex;gap:4px;align-items:center">
-        <button class="btn bs" onclick="fpZoom(-1)" title="작게">−</button>
-        <span style="font-size:var(--fs-11);color:var(--i4);min-width:38px;text-align:center">${fp.zoom <= 1 ? '맞춤' : Math.round(fp.zoom * 100) + '%'}</span>
-        <button class="btn bs" onclick="fpZoom(1)" title="크게">＋</button></span>` : ''}
+      ${curPlan() && !fp.all ? bgButton(curPlan(), !ed) : ''}
     </div>`;
   if(!fp.plans.length){
     return bar + `<div class="sec" style="text-align:center;padding:40px 0;color:var(--i4);font-size:var(--fs-12_5)">
@@ -158,10 +159,10 @@ function fpBody(){
   }
   const p = curPlan();
   const all = activeExhibitors(exhEvent).filter(x => !isNoBooth(x));
-  const bgRow = fp.bgPanel && p?.bg_url && !fp.all ? bgPanel(p, ro) : '';
+  const bgRow = fp.bgPanel && p?.bg_url && !fp.all ? bgPanel(p, !ed) : '';
   if(fp.all) return bar + `<div class="sec fp-grid">
       <div>${allPlansSvg(all)}${legend(fp.plans, all)}</div>
-      <div>${companyLists(all, ro)}</div></div>`;
+      <div>${coCard(all, ro)}${companyLists(all, ro)}</div></div>`;
   return bar + bgRow + `<div class="sec fp-grid">
       <div>${planSvg(p, all)}${legend(p, all)}</div>
       <div>${sidePanel(p, all, ro)}</div>
@@ -176,7 +177,7 @@ function legend(p, all){
     ${Object.entries(BOOTH_STATES).map(([k, v]) => `<span title="${escAttr(v.note)}"><i style="display:inline-block;width:10px;height:10px;background:${v.fill};border:1px ${v.dash ? 'dashed' : 'solid'} ${v.stroke};vertical-align:-1px"></i> ${v.label} ${cnt[k] || 0}</span>`).join('')}
     <span title="같은 번호가 두 칸에 있어요"><i style="display:inline-block;width:10px;height:10px;border:1.5px dotted var(--re);vertical-align:-1px"></i> 번호 겹침</span>
     <span><i style="display:inline-block;width:10px;height:10px;background:var(--pb);border:1px solid var(--pu);vertical-align:-1px"></i> 구역</span>
-    <span style="color:var(--i4)">부스·구역을 끌어 옮기고, 눌러서 고르세요 · 눈금 ${GRID}m · 부스 줄 추가 시 통로 ${AISLE}m</span></div>`;
+    <span style="color:var(--i4)">${canMove() ? '부스·구역을 끌어 옮기고, 눌러서 고르세요' : exhLocked() || fp.all ? '눌러서 고르세요' : '부스를 눌러 고르거나 배정하세요 · 옮기기·칸 추가·번호 고치기는 «도면 수정»'} · 눈금 ${GRID}m · 부스 줄 추가 시 통로 ${AISLE}m</span></div>`;
 }
 
 function planSvg(p, all){
@@ -193,23 +194,33 @@ function planSvg(p, all){
   const exOf = p.booths.map(b => exhOfBooth(b.no, all));
   const groups = new Map();   // 기업 id → 이 도면의 칸 자리들
   exOf.forEach((ex, i) => { if(ex.length === 1) { const k = ex[0].id; (groups.get(k) || groups.set(k, []).get(k)).push(i); } });
+  /* 쉼표로 떨어진 번호(359, 361)는 맞붙은 칸끼리만 묶는다 — 통째로 묶으면 사이 칸(360) 위에 이름이 찍힌다.
+     쉼표 없는 번호(417-422)는 전처럼 한 덩어리 */
+  for(const [k, idx] of [...groups]){
+    const x = exOf[idx[0]][0];
+    if(boothParts(x.booth_no).length < 2) continue;
+    groups.delete(k);
+    touchingSets(p.booths, idx).forEach((s, j) => groups.set(`${k}#${j}`, s));
+  }
   for(const [k, idx] of [...groups]) if(idx.length < 2) groups.delete(k);
-  const inGroup = (i) => exOf[i].length === 1 && groups.has(exOf[i][0].id);
+  const grpOf = new Set(); groups.forEach(idx => idx.forEach(i => grpOf.add(i)));
+  const inGroup = (i) => grpOf.has(i);
   const booths = p.booths.map((b, i) => {
     const ex = exOf[i];
     const grp = inGroup(i);
     const dup = dupNo.has(String(b.no).trim());
     const sel = i === fp.sel;
     const st = BOOTH_STATES[boothState(b, ex)];
-    const fill = st.fill;
-    const stroke = sel ? 'var(--ak)' : dup ? 'var(--re)' : grp ? st.fill : st.stroke;
+    const drafted = !!fp.pick && fp.draft.includes(String(b.no).trim());   // 고르는 중인 칸 — 파란 굵은 테두리
+    const fill = drafted ? 'var(--ad)' : st.fill;
+    const stroke = drafted ? 'var(--a)' : sel ? 'var(--ak)' : dup ? 'var(--re)' : grp ? st.fill : st.stroke;
     const name = ex.map(x => exhNames(x).ko).join(' / ');
     const fs = Math.min(b.w, b.h) * 0.22;
     const maxCh = Math.max(3, Math.floor(b.w / (fs * 0.95)));
     const short = name.length > maxCh ? name.slice(0, maxCh - 1) + '…' : name;
-    return `<g data-i="${i}" class="fp-booth" style="cursor:${exhLocked() ? 'pointer' : 'move'}">
+    return `<g data-i="${i}" class="fp-booth" style="cursor:${canMove() ? 'move' : 'pointer'}">
       <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${fill}"${bg ? ' fill-opacity=".6"' : ''} stroke="${stroke}"
-        stroke-width="${sel ? 0.18 : dup ? 0.14 : 0.08}" ${dup ? 'stroke-dasharray="0.15 0.15"' : st.dash ? 'stroke-dasharray="0.3 0.2"' : ''}/>
+        stroke-width="${drafted ? 0.26 : sel ? 0.18 : dup ? 0.14 : 0.08}" ${drafted ? '' : dup ? 'stroke-dasharray="0.15 0.15"' : st.dash ? 'stroke-dasharray="0.3 0.2"' : ''}/>
       ${!ex.length && b.state === 'blocked' ? `<path d="M${b.x} ${b.y}L${b.x + b.w} ${b.y + b.h}M${b.x + b.w} ${b.y}L${b.x} ${b.y + b.h}" stroke="var(--re)" stroke-width="0.06" opacity=".6"/>` : ''}
       ${!ex.length && b.memo ? `<text x="${b.x + b.w / 2}" y="${b.y + b.h / 2 + fs * 0.9}" font-size="${fs * 0.8}" text-anchor="middle" fill="var(--i3)">${escapeHtml(String(b.memo).slice(0, Math.max(3, Math.floor(b.w / (fs * 0.85)))))}</text>` : ''}
       ${grp ? '' : `<text x="${b.x + 0.2}" y="${b.y + fs + 0.15}" font-size="${fs}" font-weight="700" fill="var(--i2)">${escapeHtml(b.no)}</text>`}
@@ -217,9 +228,11 @@ function planSvg(p, all){
       <title>${escapeHtml(b.no)} · ${b.w}×${b.h}m · ${st.label}${name ? ' · ' + escapeHtml(name) : ''}${ex.length ? ex.map(catOf).filter(Boolean).map(c => ' · ' + escapeHtml(c)).join('') : ''}${b.memo ? ' · ' + escapeHtml(b.memo) : ''}</title>
     </g>`;
   }).join('');
-  const size = fit ? `width="100%" style="display:block;background:var(--W);touch-action:none;max-height:calc(100vh - 290px);margin:0 auto"`
-    : `width="${W * px}" height="${H * px}" style="display:block;background:var(--W);touch-action:none"`;
-  return `<div style="overflow:auto;max-height:calc(100vh - 280px);border:1px solid var(--i6);border-radius:var(--r);background:var(--i9)">
+  /* 고정 상태에선 손가락으로 도면을 밀어 스크롤할 수 있게(touch-action 기본), 수정 중에만 끌기용으로 막는다 */
+  const ta = canMove() ? 'none' : 'manipulation';
+  const size = fit ? `width="100%" style="display:block;background:var(--W);touch-action:${ta};max-height:calc(100vh - 320px);margin:0 auto"`
+    : `width="${W * px}" height="${H * px}" style="display:block;background:var(--W);touch-action:${ta}"`;
+  return `<div class="fp-canvas${canMove() ? ' fp-editing' : ''}">${zoomBar()}<div class="fp-scroll" style="background:var(--i9)">
     <svg id="fp-svg" viewBox="0 0 ${W} ${H}" ${size} preserveAspectRatio="xMidYMin meet"
       onpointerdown="fpDown(event)">
       ${bg}${grid.join('')}
@@ -227,7 +240,21 @@ function planSvg(p, all){
       ${zonesSvg(p)}
       ${booths}
       ${[...groups].map(([k, idx]) => groupSvg(p, idx, exOf[idx[0]][0])).join('')}
-    </svg></div>`;
+    </svg></div></div>`;
+}
+
+/* 확대/축소 — 도면 박스 맨 위 여백 줄(.fp-zoom, components.css). 도면 위에 겹쳐 띄우지 않는다:
+   오른쪽 위 모서리에도 부스가 있는 홀(SETEC 3홀 309~311)에서 칸을 가리지 않게. 스크롤하는 칸(.fp-scroll) 밖이라
+   키우고 밀어도 늘 같은 자리. 가운데 «맞춤/150%»를 누르면 맞춤으로 돌아간다. 홀 보기·전체 보기가 같은 줄을 쓴다 */
+function zoomBar(){
+  /* 칸을 고르는 중이면 왼쪽에 «기업 · 2칸 중 1칸» — 모바일에서 카드가 도면 아래에 있어도 누르면서 보이게 */
+  const x = fp.pick && activeExhibitors(exhEvent).find(e => e.id === fp.pick);
+  const want = x ? wantOf(x) : null;
+  const pick = x ? `<span class="fp-zoom-pick" title="${escAttr(exhNames(x).ko)}">${escapeHtml(exhNames(x).ko)} · <b>${want ? `${want}칸 중 ${fp.draft.length}칸` : `${fp.draft.length}칸 고름(수량 미입력)`}</b></span>` : '';
+  return `<div class="fp-zoom">${pick}
+      <button class="btn bs" onclick="fpZoom(-1)" title="작게"${fp.zoom <= 1 ? ' disabled' : ''}>−</button>
+      <button class="fp-zoom-v" onclick="fpZoom(0)" title="화면에 맞춤">${fp.zoom <= 1 ? '맞춤' : Math.round(fp.zoom * 100) + '%'}</button>
+      <button class="btn bs" onclick="fpZoom(1)" title="크게"${fp.zoom >= 4 ? ' disabled' : ''}>＋</button></div>`;
 }
 
 /* 한 기업이 쓰는 칸들을 테두리 하나로 묶고 «번호 범위 + 기업명»을 한 번 쓴다.
@@ -251,12 +278,40 @@ function groupSvg(p, idx, x){
     ? `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="none" stroke="${sel ? 'var(--ak)' : sc}" stroke-width="${sel ? 0.18 : 0.12}"/>`
     : bs.map(b => `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="none" stroke="${sc}" stroke-width="0.1"/>`).join('');
   return `<g style="pointer-events:none">${outline}
-    <text x="${x0 + 0.2}" y="${y0 + fs + 0.15}" font-size="${fs}" font-weight="700" fill="var(--i2)">${escapeHtml(x.booth_no)}</text>
+    <text x="${x0 + 0.2}" y="${y0 + fs + 0.15}" font-size="${fs}" font-weight="700" fill="var(--i2)">${escapeHtml(groupNo(bs, x))}</text>
     <text x="${(lx0 + lx1) / 2}" y="${(y0 + ly1) / 2 + fs * 0.9}" font-size="${fs * 1.05}" font-weight="700" text-anchor="middle" fill="var(--ak)">${escapeHtml(short)}</text>
   </g>`;
 }
 
-/* 모든 홀을 한 장에 나란히 — 실제 크기 비율 그대로, 화면 폭에 맞춰. 부스를 누르면 그 홀로 들어간다 */
+/* 묶음 위에 쓰는 번호 — 쉼표 없는 번호는 적힌 그대로(417-422), 떨어진 번호는 이 묶음 칸들만(359, 415-416 중 «415-416») */
+function groupNo(bs, x){
+  if(boothParts(x.booth_no).length < 2) return x.booth_no;
+  const ns = bs.map(b => String(b.no).trim());
+  const nums = ns.map(Number).sort((a, b) => a - b);
+  const run = ns.every(v => /^\d+$/.test(v)) && nums.every((v, i) => i === 0 || v === nums[i - 1] + 1);
+  return run ? `${nums[0]}-${nums[nums.length - 1]}` : ns.join(', ');
+}
+/* 칸 자리(idx)들을 변이 맞닿은 것끼리 나눈다 */
+function touchingSets(booths, idx){
+  const E = 0.01;
+  const touch = (a, b) => {
+    const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+    const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+    return (ox > E && Math.abs(oy) <= E) || (oy > E && Math.abs(ox) <= E);
+  };
+  const left = new Set(idx), out = [];
+  while(left.size){
+    const [s] = left; left.delete(s);
+    const set = [s];
+    for(let q = 0; q < set.length; q++)
+      for(const j of [...left]) if(touch(booths[set[q]], booths[j])){ left.delete(j); set.push(j); }
+    out.push(set.sort((a, b) => a - b));
+  }
+  return out;
+}
+
+/* 모든 홀을 한 장에 나란히 — 실제 크기 비율 그대로, 화면 폭에 맞춰. 부스를 누르면 그 홀로 들어간다.
+   확대하면 맞춤 폭의 배수(150%·200%…)로 키우고 박스 안에서 스크롤 — 홀 보기와 같은 확대 줄(zoomBar) */
 function allPlansSvg(all){
   const GAP = 6;
   let ox = 0; const parts = []; let H = 0;
@@ -269,18 +324,20 @@ function allPlansSvg(all){
       <text x="0" y="-1.2" font-size="2.2" font-weight="700" fill="var(--i1)">${escapeHtml(p.name)}</text>${inner}</g>`);
     ox += W + GAP; H = Math.max(H, h);
   });
-  return `<div style="border:1px solid var(--i6);border-radius:var(--r);background:var(--W)">
-    <svg viewBox="-1 0 ${ox - GAP + 2} ${H + 5}" width="100%" style="display:block;max-height:calc(100vh - 260px)" preserveAspectRatio="xMidYMin meet">
-      ${parts.join('')}</svg></div>
+  const size = fp.zoom <= 1 ? `width="100%" style="display:block;max-height:calc(100vh - 320px);margin:0 auto"`
+    : `style="display:block;width:${Math.round(fp.zoom * 100)}%;height:auto"`;
+  return `<div class="fp-canvas">${zoomBar()}<div class="fp-scroll" style="background:var(--W)">
+    <svg id="fp-all-svg" viewBox="-1 0 ${ox - GAP + 2} ${H + 5}" ${size} preserveAspectRatio="xMidYMin meet">
+      ${parts.join('')}</svg></div></div>
     <div style="font-size:var(--fs-11);color:var(--i4);margin-top:4px">홀을 누르면 그 홀에서 배정·편집합니다</div>`;
 }
-function fpAll(){ fp.all = !fp.all; fp.sel = -1; fp.selZ = -1; fp.pick = null; redraw(); }
+function fpAll(){ fp.all = !fp.all; fp.edit = false; fp.sel = -1; fp.selZ = -1; redraw(); }
 
 function zonesSvg(p){
   return (p.zones || []).map((z, i) => {
     const sel = i === fp.selZ;
     const fs = Math.max(0.8, Math.min(z.w / Math.max(2, z.label.length) * 0.9, z.h * 0.25, 2.2));
-    return `<g data-z="${i}" class="fp-zone" style="cursor:${exhLocked() ? 'pointer' : 'move'}">
+    return `<g data-z="${i}" class="fp-zone" style="cursor:${canMove() ? 'move' : 'pointer'}">
       <rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" fill="var(--pb)"${bgOn(p) ? ' fill-opacity=".45"' : ''} stroke="var(--pu)"
         stroke-width="${sel ? 0.2 : 0.08}" ${sel ? '' : 'stroke-dasharray="0.5 0.3"'}/>
       ${bgOn(p) ? '' : `<text x="${z.x + z.w / 2}" y="${z.y + z.h / 2 + fs * 0.35}" font-size="${fs}" text-anchor="middle" font-weight="700" fill="var(--pu)">${escapeHtml(z.label)}</text>`}
@@ -304,40 +361,37 @@ function zonePanel(z, ro){
 function sidePanel(p, all, ro){
   const b = p.booths[fp.sel];
   const z = (p.zones || [])[fp.selZ];
-  let top = z ? zonePanel(z, ro) : '';
+  const ed = canEdit();   // 칸 번호·크기·복제·지우기는 «도면 수정» 중에만 — 배정·확정·상태·메모는 고정 상태에서도
+  let top = z ? zonePanel(z, !ed) : '';
   if(b){
     const ex = exhOfBooth(b.no, all);
     top = `<div class="uc" style="padding:10px 12px;margin-bottom:10px">
       <div style="font-weight:700;font-size:var(--fs-13);margin-bottom:6px">부스 ${escapeHtml(b.no)}</div>
-      ${ro ? '' : `<div style="display:grid;grid-template-columns:auto 1fr;gap:4px 8px;align-items:center;font-size:var(--fs-11_5)">
+      ${ed ? `<div style="display:grid;grid-template-columns:auto 1fr;gap:4px 8px;align-items:center;font-size:var(--fs-11_5)">
         <span>번호</span><input class="fi" value="${escAttr(b.no)}" onchange="fpSetBooth('no', this.value)">
         <span>가로 m</span><input class="fi" type="number" step="0.5" min="1" value="${b.w}" onchange="fpSetBooth('w', this.value)">
         <span>세로 m</span><input class="fi" type="number" step="0.5" min="1" value="${b.h}" onchange="fpSetBooth('h', this.value)">
-      </div>`}
+      </div>` : `<div style="font-size:var(--fs-11_5);color:var(--i4)">${+b.w}×${+b.h}m${ro ? '' : ' · 번호·크기는 «도면 수정»에서'}</div>`}
       <div style="margin-top:8px;font-size:var(--fs-11_5)">
-        ${ex.length ? ex.map(x => `<div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap">
-            <span style="flex:1 1 100%;cursor:pointer;color:var(--ak)" onclick="openExhDr('${escAttr(x.id)}','progress')"
-              title="${escAttr(boothTypeText(x.booth_type))}">${escapeHtml(exhNames(x).ko)}
-              <span style="color:var(--i4)">${escapeHtml(x.booth_no)} · ${escapeHtml(qtyText(x))}</span>${catLine(x)}</span>
-            ${ro ? `<span class="pill ${isConfirmed(x) ? 'p-blue' : 'p-amber'}">${isConfirmed(x) ? '확정' : '미정'}</span>`
-              : `<div class="seg" title="진행현황의 «부스 배정 확정»과 같은 값이에요">
-                  <button class="seg-b${isConfirmed(x) ? '' : ' on'}" onclick="fpConfirm('${escAttr(x.id)}', false)">미정</button>
-                  <button class="seg-b${isConfirmed(x) ? ' on' : ''}" onclick="fpConfirm('${escAttr(x.id)}', true)">확정</button></div>
-                <button class="btn bs" onclick="fpPick('${escAttr(x.id)}')" title="이 기업을 고른 채로 옆 칸을 누르면 «시작-끝»으로 늘어납니다">＋칸</button>
-                <button class="btn bs" onclick="fpUnassign('${escAttr(x.id)}')" title="이 기업의 부스 번호를 비웁니다">빼기</button>`}
+        ${ex.length ? ex.map(x => `<div class="fp-row" onclick="fpShowCo('${escAttr(x.id)}')" title="${escAttr(exhNames(x).ko + ' · ' + x.booth_no + ' · ' + qtyText(x))} — 눌러서 이 기업 카드 열기">
+            <span class="fp-r-no">${escapeHtml(x.booth_no)}</span>
+            <span class="fp-r-name">${escapeHtml(exhNames(x).ko)}</span>
+            <span class="fp-r-qty">${escapeHtml(qtyText(x))}</span>
+            <span class="pill ${isConfirmed(x) ? 'p-blue' : 'p-amber'}" style="font-size:var(--fs-10)">${isConfirmed(x) ? '확정' : '미정'}</span>
           </div>`).join('')
-          : `<div style="color:var(--i4);margin-bottom:6px">${b.state === 'blocked' ? '배정할 수 없는 칸이에요.' : '아래 목록에서 기업을 고르면 여기 배정돼요.'}</div>
+          : `<div style="color:var(--i4);margin-bottom:6px">${b.state === 'blocked' ? '배정할 수 없는 칸이에요.' : '목록에서 기업을 고른 뒤 이 칸을 누르면 배정돼요.'}</div>
             ${ro ? `<span class="pill">${BOOTH_STATES[boothState(b, ex)].label}</span>` : `<div class="seg" style="flex-wrap:wrap">
               ${['empty', 'hold', 'org', 'blocked'].map(k => `<button class="seg-b${boothState(b, ex) === k ? ' on' : ''}" title="${escAttr(BOOTH_STATES[k].note)}"
                 onclick="fpSetBooth('state', '${k}')">${BOOTH_STATES[k].label}</button>`).join('')}</div>
             <input class="fi" style="width:100%;margin-top:6px" placeholder="메모 (예: A사 협의 중, 기둥)" value="${escAttr(b.memo || '')}" onchange="fpSetBooth('memo', this.value)">`}`}
       </div>
-      ${ro ? '' : `<div style="display:flex;gap:6px;margin-top:8px">
+      ${ed ? `<div style="display:flex;gap:6px;margin-top:8px">
         <button class="btn bs" onclick="fpDupBooth()">복제</button>
-        <button class="btn bs" style="color:var(--re)" onclick="fpDelBooth()">부스 지우기</button></div>`}
+        <button class="btn bs" style="color:var(--re)" onclick="fpDelBooth()">부스 지우기</button></div>` : ''}
     </div>`;
   }
-  /* 배치도에 아직 자리가 없는 기업 — 번호가 없거나, 있어도 어느 도면에도 그 칸이 없다 */
+  const co = coCard(all, ro);
+  if(co) top = co;
   return top + companyLists(all, ro);
 }
 
@@ -351,9 +405,9 @@ const qtyText = (x) => {
   const q = String(x.booth_qty || '').trim();
   return [q ? `${q}부스` : '수량 미정', x.booth_type ? boothTypeText(x.booth_type) : ''].filter(Boolean).join(' · ');
 };
-const catLine = (x) => { const c = catOf(x); return c ? `<div style="font-size:var(--fs-10);color:var(--i4);line-height:1.3">${escapeHtml(c)}</div>` : ''; };
 
-/* 배정 안 된 기업과 배정된 기업을 한 칸에 — 위는 할 일(미배정), 아래는 한 일(배정, 부스 번호 순) */
+/* 오른쪽 목록 — 한 기업 한 줄 «번호 | 기업명 | 부스 수·타입 | 확정/미정»(오너 12-24). 기업명은 한 줄, 길면 «…»(마우스 올리면 전체).
+   «배정 안 된 기업»(할 일)과 «배정된 기업»(한 일, 번호순)을 위아래 두 칸으로. 줄을 누르면 그 기업을 골라 칸 고르기를 시작한다 */
 function companyLists(all, ro){
   const nos = allBoothNos();
   const q = fp.q.trim().toLowerCase();
@@ -364,30 +418,176 @@ function companyLists(all, ro){
   const placed = all.filter(x => onPlan(x, nos)).filter(hit)
     .sort((a, b) => boothSortKey(a) - boothSortKey(b) || byName(a, b));
   const nConf = placed.filter(isConfirmed).length;
-  const rowW = (x) => {
-    const on = fp.pick === x.id;
-    return `<div onclick="${ro ? '' : `fpPick('${escAttr(x.id)}')`}" style="padding:5px 8px;border-radius:var(--rs);cursor:pointer;
-        font-size:var(--fs-11_5);display:flex;gap:6px;${on ? 'background:var(--a);color:var(--on)' : ''}">
-      <span style="flex:1">${escapeHtml(exhNames(x).ko)}${on ? '' : catLine(x)}</span>
-      <span style="opacity:.75;text-align:right;font-size:var(--fs-10_5)"><b>${escapeHtml(qtyText(x))}</b>${x.booth_no ? `<br>${escapeHtml(x.booth_no)} (도면에 없음)` : ''}</span></div>`;
-  };
-  const rowP = (x) => `<div onclick="fpGoBooth('${escAttr(x.id)}')" style="padding:5px 8px;border-radius:var(--rs);cursor:pointer;
-        font-size:var(--fs-11_5);display:flex;gap:6px;align-items:center" title="도면에서 이 부스로">
-      <span style="min-width:54px;font-weight:700;color:var(--i2)">${escapeHtml(x.booth_no)}</span>
-      <span style="flex:1">${escapeHtml(exhNames(x).ko)}${catLine(x)}</span>
-      <span style="font-size:var(--fs-10_5);color:var(--i3);text-align:right">${escapeHtml(qtyText(x))}</span>
+  const row = (x, off) => {
+    const on = fp.pick === x.id || (!fp.pick && fp.co === x.id);
+    const no = String(x.booth_no || '').trim();
+    return `<div class="fp-row${on ? ' on' : ''}" onclick="fpPick('${escAttr(x.id)}')"
+        title="${escAttr([exhNames(x).ko, exhNames(x).en, no || '번호 없음', qtyText(x)].filter(Boolean).join(' · '))}${off && no ? ' — 이 번호는 도면에 없어요' : ''}">
+      <span class="fp-r-no${off && no ? ' off' : ''}">${no ? escapeHtml(no) : '—'}</span>
+      <span class="fp-r-name">${escapeHtml(exhNames(x).ko)}</span>
+      <span class="fp-r-qty">${escapeHtml(qtyText(x))}</span>
       <span class="pill ${isConfirmed(x) ? 'p-blue' : 'p-amber'}" style="font-size:var(--fs-10)">${isConfirmed(x) ? '확정' : '미정'}</span></div>`;
-  return `<div class="uc" style="padding:10px 12px">
+  };
+  const u = fp.undo && all.find(e => e.id === fp.undo.id);
+  const undoBar = !ro && u ? `<div class="fp-undo"><button class="btn bs" onclick="fpUndo()" title="직전 배정을 취소하고 전 번호로 돌립니다">↶ 되돌리기</button>
+      <span>${escapeHtml(exhNames(u).ko)} ${escapeHtml(fp.undo.next || '빈 번호')} → ${escapeHtml(fp.undo.prev || '빈 번호')}</span></div>` : '';
+  return `${undoBar}<div class="uc fp-list">
     <input class="fi" placeholder="기업 찾기" value="${escAttr(fp.q)}" oninput="fpSearch(this.value)" style="width:100%;margin-bottom:8px">
-    <div style="font-weight:700;font-size:var(--fs-12_5);margin-bottom:2px">배정 안 된 기업 <span style="color:var(--re)">${waiting.length}</span></div>
-    <div style="font-size:var(--fs-10_5);color:var(--i4);margin-bottom:6px">${
-      fp.pick ? '<b style="color:var(--a)">이제 도면에서 부스를 누르세요</b> — 그 번호로 배정되고, 붙은 칸이면 «시작-끝»으로 늘어납니다' : ro ? '' : '기업을 고른 뒤 부스를 누르면 배정돼요'}</div>
-    <div style="max-height:30vh;overflow:auto">${waiting.map(rowW).join('') || '<div style="color:var(--i4);font-size:var(--fs-11_5)">모두 배정됐어요</div>'}</div>
-    <div style="font-weight:700;font-size:var(--fs-12_5);margin:12px 0 4px;padding-top:10px;border-top:1px solid var(--i6)">배정된 기업 ${placed.length}
-      <span style="font-weight:400;font-size:var(--fs-11);color:var(--i4)">확정 ${nConf} · 미정 ${placed.length - nConf}</span></div>
-    <div style="max-height:30vh;overflow:auto">${placed.map(rowP).join('') || '<div style="color:var(--i4);font-size:var(--fs-11_5)">아직 없어요</div>'}</div>
+    <div class="fp-list-h">배정 안 된 기업 <span style="color:var(--re)">${waiting.length}</span>
+      <span class="fp-list-sub">${ro ? '' : '줄을 누른 뒤 도면에서 칸을 차례로 누르세요'}</span></div>
+    <div class="fp-list-rows">${waiting.map(x => row(x, true)).join('') || '<div class="fp-list-empty">모두 배정됐어요</div>'}</div>
+  </div>
+  <div class="uc fp-list">
+    <div class="fp-list-h">배정된 기업 ${placed.length}
+      <span class="fp-list-sub">확정 ${nConf} · 미정 ${placed.length - nConf}</span></div>
+    <div class="fp-list-rows">${placed.map(x => row(x, false)).join('') || '<div class="fp-list-empty">아직 없어요</div>'}</div>
   </div>`;
 }
+
+/* ── 기업 카드 — 칸 고르기·직접 입력·되돌리기·확정 ──
+   고르는 동안 «2칸 중 1칸»을 보이고, 실제 부스 수(boothQtyInfo().actual)만큼 차면 저장한다. 수량이 빈 곳은 «완료»로만 저장.
+   확정/미정은 번호가 정해진 뒤 카드 맨 아래에서 한 번만 */
+const wantOf = (x) => boothQtyInfo(x).actual;   // null = 수량 미입력
+function coCard(all, ro){
+  const id = fp.pick || fp.co;
+  const x = id && activeExhibitors(exhEvent).find(e => e.id === id);
+  if(!x) return '';
+  const no = String(x.booth_no || '').trim();
+  const want = wantOf(x);
+  const picking = fp.pick === x.id && !ro;
+  const k = fp.draft.length;
+  const chips = fp.draft.map(c => `<button class="fp-chip" onclick="fpDraftDel('${escAttr(c)}')" title="눌러서 빼기">${escapeHtml(c)} ×</button>`).join('');
+  const prog = picking ? `<div class="fp-prog">
+      <b>${want ? `${want}칸 중 ${k}칸` : `수량 미입력 · ${k}칸 고름`}</b>${k ? ` → ${escapeHtml(composeBoothNo(fp.draft))}` : ''}
+      <div class="fp-chips">${chips}</div>
+      <div class="fp-hint">${want ? `도면에서 칸을 차례로 누르세요 — 다시 누르면 빠져요. ${want}칸이 차면 저장돼요.` : '부스 수량이 비어 있어 자동 저장하지 않아요 — 다 고른 뒤 «완료»를 누르세요.'}</div>
+      <div class="fp-acts"><button class="btn bs bp" onclick="fpDraftSave()"${k || no ? '' : ' disabled'}>완료</button><button class="btn bs" onclick="fpPick(null)">취소</button></div>
+    </div>` : '';
+  return `<div class="uc fp-co">
+    <div class="fp-co-h"><span class="fp-co-name" title="${escAttr(exhNames(x).en || '')}">${escapeHtml(exhNames(x).ko)}</span>
+      <button class="btn bs" onclick="fpShowCo(null)" title="카드 닫기">✕</button></div>
+    <div class="fp-co-sub">${escapeHtml(qtyText(x))} · 번호 <b>${no ? escapeHtml(no) : '없음'}</b>${no ? ` (${parseBooth(no).count}칸)` : ''}
+      <span style="cursor:pointer;color:var(--ak)" onclick="openExhDr('${escAttr(x.id)}','progress')">진행 탭 ›</span></div>
+    ${prog}
+    ${ro ? '' : `${picking ? '' : `<div class="fp-acts"><button class="btn bs bp" onclick="fpPick('${escAttr(x.id)}')">도면에서 칸 고르기</button></div>`}
+    <div class="fp-type"><input class="fi" id="fp-type-no" placeholder="번호 직접 입력 (예: 359, 361)" value="${escAttr(picking && k ? composeBoothNo(fp.draft) : no)}"
+        onkeydown="if(event.key==='Enter')fpTypeNo(this.value)"><button class="btn bs" onclick="fpTypeNo(document.getElementById('fp-type-no').value)">적용</button></div>`}
+    ${fp.msg ? `<div class="fp-msg">${escapeHtml(fp.msg)}</div>` : ''}
+    ${no ? `<div class="fp-acts fp-last">${ro ? `<span class="pill ${isConfirmed(x) ? 'p-blue' : 'p-amber'}">${isConfirmed(x) ? '확정' : '미정'}</span>`
+      : `<div class="seg" title="진행현황의 «부스 배정 확정»과 같은 값이에요 — 번호를 다 정한 뒤 한 번만">
+          <button class="seg-b${isConfirmed(x) ? '' : ' on'}" onclick="fpConfirm('${escAttr(x.id)}', false)">미정</button>
+          <button class="seg-b${isConfirmed(x) ? ' on' : ''}" onclick="fpConfirm('${escAttr(x.id)}', true)">확정</button></div>
+        <button class="btn bs" onclick="fpUnassign('${escAttr(x.id)}')" title="이 기업의 부스 번호를 비웁니다">번호 비우기</button>`}</div>` : ''}
+  </div>`;
+}
+
+/* 모든 도면에서 이 번호 칸이 몇 개인가 — 겹친 번호(같은 번호 두 칸)를 알리려고 */
+function cellCount(no){
+  const t = String(no).trim();
+  return (fp.plans || []).reduce((a, p) => a + p.booths.filter(b => String(b.no).trim() === t).length, 0);
+}
+/* 이 기업의 지금 번호가 덮는 도면 칸들 — 고르기를 시작할 때 초안으로. 조각과 똑같은 칸이 있으면 그 칸만(39-1 기업에 39가 섞이지 않게) */
+function cellsOf(x){
+  return boothDraftCells(x.booth_no, allBoothNos());
+}
+/* patchExh 결과 → 못 했을 때의 까닭 한 줄(리뷰 12-24). patchExh가 실패·충돌이면 이미 옛 값으로 되돌려 놓는다 */
+function failWhy(r){
+  if(r && r.locked) return '진행 완료된 행사라 잠겨 있어요(열람만). 설정 › 행사 관리 › 진행 파트에서 «진행 중»으로 되돌리면 고칠 수 있어요.';
+  if(r && r.conflict) return '그 사이 다른 사람이 이 기업을 고쳤어요 — 지금 값으로 다시 확인해 주세요.';
+  return '서버에 저장되지 않았어요 — 네트워크를 확인하고 다시 해 주세요.';
+}
+/* 칸 하나 넣기/빼기 */
+function toggleCell(b){
+  const x = activeExhibitors(exhEvent).find(e => e.id === fp.pick);
+  if(!x){ fp.pick = null; return redraw(); }
+  const no = String(b.no).trim();
+  fp.msg = '';
+  if(fp.draft.includes(no)){ fp.draft = fp.draft.filter(c => c !== no); return redraw(); }
+  const want = wantOf(x);
+  if(want && fp.draft.length >= want){ fp.msg = `이미 ${want}칸이 다 찼어요 — 뺄 칸을 먼저 누르세요.`; return redraw(); }
+  if(b.state === 'blocked' && !exhOfBooth(no, activeExhibitors(exhEvent)).length){
+    fp.msg = `부스 ${no}은(는) 배정불가 칸이에요${b.memo ? ` (${b.memo})` : ''}.`; return redraw();
+  }
+  if(b.state === 'hold' && !confirm(`부스 ${no}은(는) 보류 칸이에요${b.memo ? ` (${b.memo})` : ''}. 그래도 넣을까요?`)) return redraw();
+  if(cellCount(no) > 1 && !confirm(`번호 ${no}이(가) 도면에 ${cellCount(no)}칸 있어요(번호 겹침). 그래도 넣을까요?`)) return redraw();
+  const taken = exhOfBooth(no, activeExhibitors(exhEvent)).filter(e => e.id !== x.id);
+  if(taken.length && !confirm(`부스 ${no}에는 이미 ${taken.map(e => exhNames(e).ko).join(', ')}이(가) 있어요. 같이 쓰는 칸으로 넣을까요?\n(그 기업의 번호는 바뀌지 않아요)`)) return redraw();
+  fp.draft = [...fp.draft, no];
+  if(want && fp.draft.length === want) return saveNo(x, composeBoothNo(fp.draft));
+  redraw();
+}
+function fpDraftDel(no){ fp.draft = fp.draft.filter(c => c !== no); fp.msg = ''; redraw(); }
+function fpDraftSave(){
+  const x = activeExhibitors(exhEvent).find(e => e.id === fp.pick);
+  if(!x) return;
+  if(!fp.draft.length) return fpUnassign(x.id);
+  saveNo(x, composeBoothNo(fp.draft));
+}
+/* 번호 저장 — 진행 탭과 같은 booth_no 칸 하나에만, 기존 patchExh로. 부스 수·청구 수·금액은 건드리지 않는다(오너 12-11) */
+async function saveNo(x, newNo, why = '배치도 배정'){
+  const old = String(x.booth_no || '').trim();
+  /* 지금 번호 가운데 도면에 없는 것은 칸으로 고를 수 없어 저장하면 빠진다 — 알리고 묻는다 */
+  if(why === '배치도 배정' && old){
+    const nos = allBoothNos();
+    const lost = boothParts(old).filter(part => !boothCellNos(part).some(c => nos.has(c)));
+    if(lost.length && !confirm(`${exhNames(x).ko}의 지금 번호 가운데 ${lost.join(', ')}은(는) 도면에 없어 저장하면 빠져요.\n${old} → ${newNo}(으)로 바꿀까요?`)) return redraw();
+  }
+  const pick = fp.pick, draft = fp.draft;   // 못 하면 고르던 칸으로 돌아가 다시 고를 수 있게
+  fp.pick = null; fp.draft = []; fp.co = x.id;
+  if(newNo === old){ fp.msg = '번호가 그대로예요.'; return redraw(); }
+  /* 결과를 보고 나서 «저장했어요»를 적는다(리뷰 12-24) — 실패·충돌·잠금이면 patchExh가 옛 번호로 되돌려 놓고, 여기서 까닭을 적는다 */
+  fp.msg = '저장 중…';
+  const r = await patchExh(x.id, { booth_no: newNo }, why);
+  if(!r || !r.ok){
+    fp.pick = pick; fp.draft = draft; fp.co = x.id;
+    fp.msg = `저장하지 못했어요: ${failWhy(r)} 번호는 ${String(x.booth_no || '').trim() || '빈 번호'} 그대로예요.`;
+    return redraw();
+  }
+  fp.undo = { id: x.id, prev: old, next: newNo };
+  const want = wantOf(x), cnt = parseBooth(newNo).count;
+  fp.msg = `저장했어요: ${newNo || '빈 번호'}` + (newNo && want && cnt !== want ? ` — 배치도 ${cnt}칸 / 부스 수 ${want}. 부스 수(청구)는 진행 탭에서 맞춰 주세요.` : '');
+  redraw();
+}
+/* 같은 자리에서 «359, 361» 직접 입력 — 도면에 없는 번호·겹친 번호·다른 기업 칸은 먼저 묻는다 */
+function fpTypeNo(v){
+  const x = activeExhibitors(exhEvent).find(e => e.id === (fp.pick || fp.co));
+  if(!x) return;
+  const t = String(v || '').trim();
+  if(!t) return fpUnassign(x.id);
+  const nos = allBoothNos();
+  const notOn = [], dup = new Set(), taken = new Set();
+  for(const part of boothParts(t)){
+    const p = parseBooth(part);
+    const cells = p.kind === 'range' ? Array.from({ length: p.last - p.first + 1 }, (_, k) => String(p.first + k)) : [part];
+    for(const c of cells){
+      const hitNo = nos.has(c) ? c : (p.kind === 'split' && nos.has(String(p.first)) ? String(p.first) : null);
+      if(!hitNo){ notOn.push(c); continue; }
+      if(cellCount(hitNo) > 1) dup.add(hitNo);
+      exhOfBooth(hitNo, activeExhibitors(exhEvent)).filter(e => e.id !== x.id).forEach(e => taken.add(`${hitNo} ${exhNames(e).ko}`));
+    }
+  }
+  const over = boothOverlap(t);   // «359, 359-360»처럼 같은 칸을 두 번 적음 — 한 번만 센다
+  const warn = [over.length && `두 번 적힌 칸: ${over.join(', ')} (한 칸으로 셉니다)`, notOn.length && `도면에 없는 번호: ${notOn.join(', ')}`, dup.size && `도면에 두 칸 이상인 번호: ${[...dup].join(', ')}`,
+    taken.size && `다른 기업이 있는 칸: ${[...taken].join(', ')} (그 기업 번호는 그대로)`].filter(Boolean);
+  if(warn.length && !confirm(`${warn.join('\n')}\n\n${exhNames(x).ko}의 번호를 «${t}»(으)로 저장할까요?`)) return redraw();
+  saveNo(x, t, '배치도 번호 입력');
+}
+async function fpUndo(){
+  const u = fp.undo; if(!u) return;
+  const x = activeExhibitors(exhEvent).find(e => e.id === u.id);
+  if(!x){ fp.undo = null; return redraw(); }
+  if(String(x.booth_no || '').trim() !== u.next){ fp.undo = null; fp.msg = '그 뒤에 번호가 바뀌어 되돌리지 않았어요.'; return redraw(); }
+  fp.undo = null; fp.pick = null; fp.draft = []; fp.co = x.id; fp.msg = '되돌리는 중…';
+  const r = await patchExh(x.id, { booth_no: u.prev }, '배치도 배정 되돌리기');
+  if(!r || !r.ok){
+    fp.undo = u;   // 되돌리기 줄을 남겨 다시 누를 수 있게
+    fp.msg = `되돌리지 못했어요: ${failWhy(r)} 번호는 ${String(x.booth_no || '').trim() || '빈 번호'} 그대로예요.`;
+    return redraw();
+  }
+  fp.msg = `되돌렸어요: ${u.prev || '빈 번호'}`;
+  redraw();
+}
+function fpShowCo(id){ fp.co = id; if(!id){ fp.pick = null; fp.draft = []; } fp.msg = ''; redraw(); }
 
 /* 배정된 기업을 누르면 그 부스가 있는 도면으로 가서 고른다 */
 function fpGoBooth(exhId){
@@ -395,7 +595,7 @@ function fpGoBooth(exhId){
   if(!x) return;
   for(const p of fp.plans || []){
     const i = p.booths.findIndex(b => exhOfBooth(b.no, [x]).length);
-    if(i >= 0){ fp.all = false; fp.cur = p.id; fp.sel = i; fp.selZ = -1; fp.pick = null; return redraw(); }
+    if(i >= 0){ fp.all = false; fp.cur = p.id; fp.sel = i; fp.selZ = -1; fp.pick = null; fp.draft = []; return redraw(); }
   }
 }
 
@@ -408,14 +608,24 @@ function svgPoint(e){
 }
 const snap = (v) => Math.round(v / GRID) * GRID;
 
+/* 고정 상태에서 손가락으로 누르면 바로 고르지 않고, 떼었을 때 거의 안 움직였으면 그때 고른다.
+   밀어서 스크롤하는 중에 부스가 골라지거나(기업을 고른 채면) 배정되는 일이 없게. 브라우저가 스크롤로 가져가면 pointercancel이 온다 */
 function fpDown(e){
+  if(e.pointerType === 'touch' && !canMove() && !e.fpTap){
+    const x0 = e.clientX, y0 = e.clientY, target = e.target;
+    const up = (u) => { off(); if(Math.hypot(u.clientX - x0, u.clientY - y0) < 10) fpDown({ target, clientX: x0, clientY: y0, pointerType: 'touch', fpTap: true, preventDefault(){} }); };
+    const off = () => { window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', off); };
+    window.addEventListener('pointerup', up, { once: true });
+    window.addEventListener('pointercancel', off, { once: true });
+    return;
+  }
   const g = e.target.closest('.fp-booth');
   const p = curPlan();
   const gz = !g && e.target.closest('.fp-zone');
   if(gz){
     const zi = +gz.dataset.z, z = p.zones[zi];
     fp.sel = -1;
-    if(exhLocked()){ fp.selZ = zi; redraw(); return; }
+    if(!canMove()){ fp.selZ = zi; redraw(); return; }
     const s = svgPoint(e);
     drag = { z: true, i: zi, dx: s.x - z.x, dy: s.y - z.y, moved: false, x0: z.x, y0: z.y };
     e.preventDefault();
@@ -423,20 +633,13 @@ function fpDown(e){
     window.addEventListener('pointerup', fpUp, { once: true });
     return;
   }
-  if(!g){ if(fp.sel !== -1 || fp.selZ !== -1){ fp.sel = -1; fp.selZ = -1; redraw(); } return; }
+  if(!g){ if(!fp.pick && (fp.sel !== -1 || fp.selZ !== -1)){ fp.sel = -1; fp.selZ = -1; redraw(); } return; }
   fp.selZ = -1;
   const i = +g.dataset.i;
   const b = p.booths[i];
-  /* 기업을 고른 채로 부스를 누르면 배정 — 끌기보다 먼저 */
-  if(fp.pick){
-    if(b.state === 'blocked' && !exhOfBooth(b.no, activeExhibitors(exhEvent)).length){
-      alert(`부스 ${b.no}은(는) 배정불가 칸이에요${b.memo ? ` (${b.memo})` : ''}. 칸을 눌러 상태를 바꾼 뒤 배정하세요.`);
-      fp.pick = null; fp.sel = i; return redraw();
-    }
-    if(b.state === 'hold' && !confirm(`부스 ${b.no}은(는) 보류 칸이에요${b.memo ? ` (${b.memo})` : ''}. 그래도 배정할까요?`)){ fp.pick = null; return redraw(); }
-    assign(fp.pick, b.no); return;
-  }
-  if(exhLocked()){ fp.sel = i; redraw(); return; }
+  /* 기업을 고른 채로 칸을 누르면 그 칸을 넣거나(다시 누르면) 뺀다 — 끌기보다 먼저. 고정 상태에서도 된다(칸 위치는 안 바뀜) */
+  if(fp.pick){ toggleCell(b); return; }
+  if(!canMove()){ fp.sel = i; fp.co = null; redraw(); return; }
   const s = svgPoint(e);
   drag = { i, dx: s.x - b.x, dy: s.y - b.y, moved: false, x0: b.x, y0: b.y };
   e.preventDefault();
@@ -463,52 +666,21 @@ function fpUp(){
   redraw();
 }
 
-/* ── 배정 ── */
-async function assign(exhId, no){
-  const x = activeExhibitors(exhEvent).find(e => e.id === exhId);
-  fp.pick = null;
-  if(!x) return redraw();
-  const old = String(x.booth_no || '').trim();
-  const nos = new Set(curPlan().booths.map(b => String(b.no).trim()));
-  const n = /^\d+$/.test(no) ? +no : null;
-  const op = parseBooth(old);
-  let newNo = no, qty = 1;
-  /* 여러 부스는 «시작-끝»으로 적는다 — 붙은 칸을 누르면 늘리고, 부스 수가 정해진 기업은 처음부터 그만큼 */
-  if(n !== null && old && ['single', 'range'].includes(op.kind) && (n === op.last + 1 || n === op.first - 1)
-     && confirm(`${exhNames(x).ko}의 부스를 ${old} → ${Math.min(n, op.first)}-${Math.max(n, op.last)}(으)로 늘릴까요?
-부스 수는 진행 탭 값(${String(x.booth_qty || '—')}) 그대로예요 — 바꾸려면 진행 탭 › 부스 배정에서.
-(취소하면 ${no} 한 칸으로 바꿀지 묻습니다)`)){
-    const a = Math.min(n, op.first), b = Math.max(n, op.last);
-    newNo = `${a}-${b}`; qty = b - a + 1;
-  } else {
-    const want = Math.max(1, parseInt(String(x.booth_qty || '').replace(/[^0-9]/g, ''), 10) || 1);
-    const run = n !== null && want > 1 && Array.from({ length: want }, (_, k) => String(n + k)).every(v => nos.has(v));
-    if(run && confirm(`${exhNames(x).ko}은(는) ${want}부스예요. ${n}-${n + want - 1}(으)로 배정할까요?
-(취소하면 ${no} 한 칸만)`)){
-      newNo = `${n}-${n + want - 1}`; qty = want;
-    }
-    if(old && old !== newNo && !confirm(`${exhNames(x).ko}의 부스 번호를 ${old} → ${newNo}(으)로 바꿀까요?`)) return redraw();
-  }
-  const taken = exhOfBooth(no, activeExhibitors(exhEvent)).filter(e => e.id !== exhId);
-  if(taken.length && !confirm(`부스 ${no}에는 이미 ${taken.map(e => exhNames(e).ko).join(', ')}이(가) 있어요. 같이 쓰는 부스로 넣을까요?`)) return redraw();
-  fp.sel = curPlan().booths.findIndex(b => b.no === no);
-  /* 배치도는 자리(번호)만 정한다. 부스 수·금액은 진행 탭 › 부스 배정 한 곳(오너 12-11) —
-     예전에는 여러 칸을 잡으면 booth_qty를 칸 수로 바꿔 청구액까지 따라 바뀌었다. 칸 수와 부스 수가 다르면 알려만 준다. */
-  const want = Math.max(1, parseInt(String(x.booth_qty || '').replace(/[^0-9]/g, ''), 10) || 1);
-  await patchExh(exhId, { booth_no: newNo }, '배치도 배정');
-  if(qty !== want) alert(`${exhNames(x).ko}: 배치도 ${qty}칸 / 진행 탭 부스 수 ${want} — 부스 수(청구)는 진행 탭 › 부스 배정에서 맞춰 주세요.`);
-}
+/* ── 배정 ── 칸 고르기·저장은 위 «기업 카드»(toggleCell·saveNo·fpTypeNo) */
 /* 진행현황 «부스 배정 확정»과 같은 칸을 켜고 끈다 — 켤 때 오늘 날짜를 함께 찍는다(toggleExhFlag와 같은 규칙) */
-function fpConfirm(exhId, on){
+async function fpConfirm(exhId, on){
   const x = activeExhibitors(exhEvent).find(e => e.id === exhId);
   if(!x || isConfirmed(x) === on) return;
-  patchExh(exhId, on ? { booth_confirmed: 'yes', booth_confirmed_at: td() } : { booth_confirmed: '', booth_confirmed_at: '' },
+  const r = await patchExh(exhId, on ? { booth_confirmed: 'yes', booth_confirmed_at: td() } : { booth_confirmed: '', booth_confirmed_at: '' },
     on ? '부스 배정 확정' : '부스 배정 미정');
+  /* 성공은 버튼이 바뀌어 보인다. 못 했으면 patchExh가 되돌려 놓으니 까닭만 카드에 */
+  if(!r || !r.ok){ fp.co = x.id; fp.msg = `${on ? '확정' : '미정'}으로 바꾸지 못했어요: ${failWhy(r)}`; redraw(); }
 }
 function fpUnassign(exhId){
   const x = activeExhibitors(exhEvent).find(e => e.id === exhId);
-  if(!x || !confirm(`${exhNames(x).ko}의 부스 번호(${x.booth_no})를 비울까요?`)) return;
-  patchExh(exhId, { booth_no: '' }, '배치도 배정 해제');
+  if(!x || !String(x.booth_no || '').trim()) return;
+  if(!confirm(`${exhNames(x).ko}의 부스 번호(${x.booth_no})를 비울까요?`)) return;
+  saveNo(x, '', '배치도 배정 해제');
 }
 
 /* ── 밑그림 ──
@@ -541,7 +713,7 @@ function bgPanel(p, ro){
 function fpBgPanel(){ fp.bgPanel = !fp.bgPanel; redraw(); }
 function fpBgShow(on){ fp.bg = !!on; redraw(); }
 async function fpBgDel(){
-  const p = curPlan(); if(!p?.bg_url) return;
+  const p = curPlan(); if(!p?.bg_url || !canEdit()) return;
   if(!confirm(`«${p.name}» 밑그림을 지울까요? 부스 칸·배정은 그대로예요.`)) return;
   const r = await deletePlanBg(p.id);
   if(!r.ok) return alert(r.error);
@@ -550,7 +722,7 @@ async function fpBgDel(){
 
 /* 파일 고르기 → (PDF면 첫 쪽을 그림으로) → 홀 안쪽 고르기(가로:세로 = 도면 비율) → 잘라서 올리기 */
 function fpBgPick(){
-  const p = curPlan(); if(!p) return;
+  const p = curPlan(); if(!p || !canEdit()) return;
   const inp = document.createElement('input');
   inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp,application/pdf,.pdf';
   inp.onchange = async () => {
@@ -669,18 +841,19 @@ function askNum(msg, def){
   return Number.isFinite(n) && n > 0 ? n : NaN;
 }
 function fpAddPlan(){
-  if(!fp.plans) return;
+  if(!fp.plans || exhLocked() || (fp.plans.length && !fp.edit)) return;   // 첫 도면은 고정 상태에서도 — 고칠 도면이 아직 없다
   const name = prompt('도면 이름 (예: 1홀, 3층 그랜드볼룸)', `${(fp.plans.length + 1)}홀`);
   if(!name) return;
   const w = askNum('홀 가로 길이(m)', '60'); if(!w) return;
   const h = askNum('홀 세로 길이(m)', '40'); if(!h) return;
   const p = { id: 'FP-' + Date.now(), event_id: exhEvent, name: name.trim(), width: w, height: h,
     booths: [], zones: [], bg_url: '', sort_order: fp.plans.length, note: '' };
-  fp.plans.push(p); fp.cur = p.id; fp.sel = -1;
+  fp.plans.push(p); fp.cur = p.id; fp.sel = -1; fp.all = false;
+  fp.edit = true;   // 새 도면에는 이어서 부스 줄·구역을 놓으니 수정 모드로 연다
   savePlan(p, true); redraw();
 }
 function fpEditPlan(){
-  const p = curPlan(); if(!p) return;
+  const p = curPlan(); if(!p || !canEdit()) return;
   const name = prompt('도면 이름 — 비우면 이 도면을 지웁니다', p.name);
   if(name === null) return;
   if(!name.trim()){
@@ -696,7 +869,7 @@ function fpEditPlan(){
 }
 /* 부스 한 줄을 한 번에 — 번호를 이어 매기고 빈 자리 맨 아래(통로 2m 띄워)에 놓는다 */
 function fpAddRow(){
-  const p = curPlan(); if(!p) return;
+  const p = curPlan(); if(!p || !canEdit()) return;
   const nums = p.booths.map(b => parseInt(b.no, 10)).filter(Number.isFinite);
   const start = prompt('첫 부스 번호', String(nums.length ? Math.max(...nums) + 1 : 1));
   if(!start) return;
@@ -715,15 +888,29 @@ function fpAddRow(){
 }
 function fpSetBooth(k, v){
   const p = curPlan(); const b = p?.booths[fp.sel]; if(!b) return;
+  if(!['state', 'memo'].includes(k) && !canEdit()) return redraw();   // 번호·크기는 «도면 수정» 중에만
   if(k === 'state'){ b.state = v === 'empty' ? '' : v; savePlan(p, true); return redraw(); }
   if(k === 'memo'){ b.memo = String(v).trim(); savePlan(p); return redraw(); }
   if(k === 'no'){
-    const nv = String(v).trim(); if(!nv) return redraw();
-    const users = exhOfBooth(b.no, activeExhibitors(exhEvent)).filter(x => String(x.booth_no).trim() === String(b.no).trim());
+    const nv = String(v).trim(), ov = String(b.no).trim(); if(!nv || nv === ov) return redraw();
+    /* 이 칸을 쓰는 기업 — 초안 칸(boothDraftCells)과 같은 기준. 쉼표 번호(«359, 361»)는 그 조각만 따라 바꾼다(리뷰 12-24).
+       범위(415-416) 안·분할(39-1)의 앞 번호는 글자로 따라 바꿀 수 없어 저장 전에 누구 번호가 어긋나는지 알리고 묻는다 */
+    const nos = allBoothNos();
+    const hit = activeExhibitors(exhEvent).filter(x => boothDraftCells(x.booth_no, nos).includes(ov))
+      .map(x => ({ x, r: renumberBooth(x.booth_no, ov, nv) })).filter(h => h.r);
+    const stuck = hit.filter(h => h.r.stuck), follow = hit.filter(h => h.r.next);
+    if(stuck.length && !confirm(`칸 번호 ${ov} → ${nv}\n${stuck.map(h => `${exhNames(h.x).ko} (${String(h.x.booth_no).trim()})`).join(', ')}의 번호는 범위·분할 번호라 따라 바꿀 수 없어요 — 바꾸면 이 기업 번호가 도면과 어긋나요.\n그래도 칸 번호를 바꿀까요? (그 기업 번호는 진행 탭이나 «번호 직접 입력»으로 맞춰 주세요)`)) return redraw();
     b.no = nv;
     /* 칸 번호를 바꾸면 그 번호로 배정된 기업도 따라간다 — 안 그러면 기업이 배치 밖으로 떨어진다 */
-    if(users.length && confirm(`이 부스에 배정된 ${users.map(x => exhNames(x).ko).join(', ')}의 부스 번호도 ${nv}(으)로 바꿀까요?`)){
-      users.forEach(x => patchExh(x.id, { booth_no: nv }, '배치도 번호 변경'));
+    if(follow.length && confirm(`이 부스에 배정된 ${follow.map(h => `${exhNames(h.x).ko} (${String(h.x.booth_no).trim()} → ${h.r.next})`).join(', ')}의 부스 번호도 바꿀까요?`)){
+      savePlan(p); redraw();
+      Promise.all(follow.map(h => patchExh(h.x.id, { booth_no: h.r.next }, '배치도 번호 변경').then(r => ({ h, r })))).then(res => {
+        const bad = res.filter(({ r }) => !r || !r.ok);
+        fp.msg = bad.length ? `기업 번호를 바꾸지 못했어요: ${bad.map(({ h }) => `${exhNames(h.x).ko} (${String(h.x.booth_no).trim()} 그대로)`).join(', ')} — ${failWhy(bad[0].r)}` : '';
+        if(bad.length) fp.co = bad[0].h.x.id;
+        redraw();
+      });
+      return;
     }
   } else {
     const n = Number(v); if(!(n > 0)) return redraw();
@@ -732,20 +919,20 @@ function fpSetBooth(k, v){
   savePlan(p); redraw();
 }
 function fpDupBooth(){
-  const p = curPlan(); const b = p?.booths[fp.sel]; if(!b) return;
+  const p = curPlan(); const b = p?.booths[fp.sel]; if(!b || !canEdit()) return;
   const m = String(b.no).match(/^(.*?)(\d+)$/);
   const no = m ? m[1] + (+m[2] + 1) : b.no + "'";
   p.booths.push({ ...b, no, x: Math.min(b.x + b.w, +p.width - b.w) });
   fp.sel = p.booths.length - 1; savePlan(p); redraw();
 }
 function fpDelBooth(){
-  const p = curPlan(); const b = p?.booths[fp.sel]; if(!b) return;
+  const p = curPlan(); const b = p?.booths[fp.sel]; if(!b || !canEdit()) return;
   if(!confirm(`부스 칸 ${b.no}을(를) 도면에서 지울까요? 기업의 부스 번호는 그대로 남습니다.`)) return;
   p.booths.splice(fp.sel, 1); fp.sel = -1; savePlan(p); redraw();
 }
 /* 구역 — 세미나·컨퍼런스·무대·라운지. 부스 번호가 없고 기업을 배정하지 않는다 */
 function fpAddZone(){
-  const p = curPlan(); if(!p) return;
+  const p = curPlan(); if(!p || !canEdit()) return;
   const label = prompt('구역 이름 (예: 세미나, 컨퍼런스룸, 무대, 라운지)', '세미나');
   if(!label || !label.trim()) return;
   const w = askNum('가로(m)', '12'); if(!w) return;
@@ -755,19 +942,38 @@ function fpAddZone(){
   fp.sel = -1; fp.selZ = p.zones.length - 1; savePlan(p, true); redraw();
 }
 function fpSetZone(k, v){
-  const p = curPlan(); const z = p?.zones?.[fp.selZ]; if(!z) return;
+  const p = curPlan(); const z = p?.zones?.[fp.selZ]; if(!z || !canEdit()) return;
   if(k === 'label'){ if(!String(v).trim()) return redraw(); z.label = String(v).trim(); }
   else { const n = Number(v); if(!(n > 0)) return redraw(); z[k] = n; }
   savePlan(p); redraw();
 }
 function fpDelZone(){
-  const p = curPlan(); const z = p?.zones?.[fp.selZ]; if(!z) return;
+  const p = curPlan(); const z = p?.zones?.[fp.selZ]; if(!z || !canEdit()) return;
   if(!confirm(`구역 «${z.label}»을(를) 지울까요?`)) return;
   p.zones.splice(fp.selZ, 1); fp.selZ = -1; savePlan(p); redraw();
 }
-function fpSelPlan(id){ fp.all = false; fp.cur = id; fp.sel = -1; fp.selZ = -1; fp.pick = null; redraw(); }
-function fpPick(id){ fp.pick = fp.pick === id ? null : id; redraw(); }
-function fpZoom(d){ fp.zoom = Math.max(1, Math.min(4, +(fp.zoom + d * 0.5).toFixed(1))); redraw(); }
+/* 도면을 바꿔도 고르던 칸은 그대로 — 다른 홀 칸과 섞어 고를 수 있다 */
+function fpSelPlan(id){ fp.all = false; fp.cur = id; fp.sel = -1; fp.selZ = -1; redraw(); }
+/* 기업 고르기 — 지금 번호의 칸들로 시작한다(359를 가진 2부스 기업은 361만 누르면 «359, 361»로 저장). 같은 줄을 다시 누르거나 null이면 그만 */
+function fpPick(id){
+  fp.msg = '';
+  if(!id || fp.pick === id){ fp.pick = null; fp.draft = []; return redraw(); }
+  const x = activeExhibitors(exhEvent).find(e => e.id === id);
+  if(!x) return;
+  fp.co = id; fp.sel = -1; fp.selZ = -1;
+  if(exhLocked()){ fp.pick = null; return redraw(); }   // 열람 전용 — 카드만 보인다
+  fp.pick = id; fp.draft = cellsOf(x);
+  /* 칸이 있는 도면으로 — 지금 보는 도면에 이 기업 칸이 없을 때만 */
+  const cur = curPlan();
+  if(fp.draft.length && !(cur && cur.booths.some(b => fp.draft.includes(String(b.no).trim())))){
+    const p = (fp.plans || []).find(q => q.booths.some(b => fp.draft.includes(String(b.no).trim())));
+    if(p){ fp.all = false; fp.cur = p.id; }
+  }
+  redraw();
+}
+function fpEditMode(on){ fp.edit = !!on && !exhLocked(); redraw(); }
+/* d = -1 작게 / +1 크게 / 0 맞춤 */
+function fpZoom(d){ fp.zoom = d === 0 ? 1 : Math.max(1, Math.min(4, +(fp.zoom + d * 0.5).toFixed(1))); redraw(); }
 let qTimer = null;
 function fpSearch(v){
   fp.q = v; clearTimeout(qTimer);
@@ -780,4 +986,5 @@ function fpSearch(v){
 
 Object.assign(window, { renderFloorView, fpDown, fpAddPlan, fpEditPlan, fpAddRow, fpSetBooth, fpDupBooth,
   fpDelBooth, fpAddZone, fpSetZone, fpDelZone, fpSelPlan, fpGoBooth, fpConfirm, fpAll, fpPick, fpZoom, fpSearch, fpUnassign,
-  fpBgPanel, fpBgShow, fpBgPick, fpBgDel, fpCropAll, fpCropOk });
+  fpDraftDel, fpDraftSave, fpTypeNo, fpUndo, fpShowCo,
+  fpBgPanel, fpBgShow, fpBgPick, fpBgDel, fpCropAll, fpCropOk, fpEditMode });

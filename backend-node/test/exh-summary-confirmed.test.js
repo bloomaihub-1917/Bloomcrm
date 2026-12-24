@@ -80,8 +80,11 @@ test('부스 숫자 — 한 기업 부스 수는 boothQtyInfo 하나, 타입 칩
   S.EXH_ITEMS.push({ id: 'i1', exhibitor_id: 'e', category: 'booth', qty: '3', unit_price: '100', amount: '300' });
   assert.deepEqual(L.map(T.boothQty), [2, 1, 0, 0, 3, 1]);
   const s = T.exhSummary(L);
-  assert.equal(s.booth.total, 7);
-  assert.deepEqual(s.type, { 조립: 3, 독립: 1 });     // 0부스뿐인 칩·No Booth는 없다
+  /* 요약 부스 숫자는 «실제»(boothQtyInfo().actual) 기준(오너 12-24) — 수량을 모르는 b·f는 0으로 넣고 «수량 미입력»으로 따로 센다.
+     전에는 boothQty(모르면 1부스)로 세어 7·{조립 3, 독립 1}이었다. 기업 한 곳의 boothQty(위)는 그대로 */
+  assert.equal(s.booth.total, 5);
+  assert.equal(s.qty.total.noActual, 2);
+  assert.deepEqual(s.type, { 조립: 2 });               // 0부스뿐인 칩(독립 f — 수량 미입력)·No Booth는 없다
   assert.equal(s.typeNone, 3);
   assert.equal(Object.values(s.type).reduce((a, b) => a + b, 0) + s.typeNone, s.booth.total);
   assert.equal(s.noBooth, undefined);                  // 미배정 기업 수는 두지 않는다 — 요약에는 부스 참여 기업만 와서 늘 0이었다(배정 전은 pending)

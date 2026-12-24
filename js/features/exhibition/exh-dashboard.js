@@ -311,30 +311,40 @@ function renderDashboard(all, sum){
   /* 부스 현황 — 층·타입은 요약 맨 위와 같은 값(exhSummary, 부스 참여 기업의 부스 수), 등급은 기업 수(오너 12-17).
      전에는 booth_type 글자대로 기업을 1씩 세어(협력사·공동 부스도 1곳) 위 칩과 같은 이름에 다른 숫자가 나왔다 */
   const bs = exhSummary(S);
+  /* 칩 대신 작은 표(오너 12-24) — 모양은 옆 «정산 현황» 내역 표와 같게: 머리 줄 작은 회색, 숫자 오른쪽 맞춤, 합계 줄 굵게.
+     이름이 길어도 자르지 않고 줄을 바꾼다(PC·모바일 가로 넘침 없게) */
+  const miniTable = (cols, rows) => {
+    const grid = `display:grid;grid-template-columns:minmax(0,1fr) repeat(${cols.length - 1}, 52px);gap:6px`;
+    return `<div style="margin-bottom:10px">
+      <div style="${grid};font-size:var(--fs-10);color:var(--i5);padding-bottom:2px">
+        ${cols.map((c, k) => `<span${k ? ' style="text-align:right"' : ''}>${c}</span>`).join('')}</div>
+      ${rows.map(r => `<div class="bs-row"${r.attr || ''} style="${grid};font-size:var(--fs-11_5);padding:3px 0${
+        r.strong ? ';font-weight:800;border-bottom:1px solid var(--i7);margin-bottom:2px' : ''}${r.attr ? ';cursor:pointer' : ''}">
+        <span style="color:var(--i3);min-width:0;overflow-wrap:anywhere">${r.label}</span>
+        ${r.cells.map(v => `<span style="text-align:right">${v}</span>`).join('')}</div>`).join('')}
+    </div>`;
+  };
   const cardBooth = (() => {
-    const rows = [
-      ['층', 'p-gray', bs.floor, '부스', false, 0],
-      ['타입', 'p-blue', bs.type, '부스', true, bs.typeNone],
-      ['등급', null, countBy(S, x => String(x.grade || '').trim()), '곳', false, 0],
-    ].filter(r => Object.keys(r[2]).length || r[5]);
-    const body = rows.map(([label, cls, cnt, unit, clickable, none]) => {
-      const ks = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]);
-      return `<div style="margin-bottom:8px">
-          <div style="font-size:var(--fs-10_5);color:var(--i4);margin-bottom:3px">${label} <span style="color:var(--i5)">· ${unit === '부스' ? '부스 수' : '기업 수'}</span></div>
-          <div style="display:flex;flex-wrap:wrap;gap:5px">
-            ${ks.map(k =>
-              // 타입은 눌러서 그 부스 기업 목록으로 간다 — 센 숫자를 눌렀는데
-              // 아무 일이 없으면 셀 수만 있고 쓸 수는 없는 숫자가 된다
-              `<span class="pill ${cls || gradeCls(k)}"${
-                clickable ? ` onclick="setBoothTypeFil('${escAttr(k)}')" style="cursor:pointer" title="${escapeHtml(k)} 부스 기업 보기 — 부스 보기 목록에는 신청 중 기업도 보여요"` : ''
-              }>${escapeHtml(k)} ${cnt[k]}${unit}</span>`).join('')}
-            ${none ? `<span class="pill p-amber" title="부스 타입이 비어 있는 기업의 부스예요">타입 미지정 ${none}부스</span>` : ''}
-          </div></div>`;
-    }).join('');
+    const q = bs.qty;
+    /* 부스 타입 — 실제 / 청구(exhSummary().qty, 요약 맨 위 «부스» 칸과 같은 값). 첫 줄 «전체».
+       수량을 모르는 곳은 0으로 숨기지 않고 «미입력 n»으로 적는다. 타입 줄을 누르면 전처럼 그 타입 기업 목록 */
+    const miss = (r) => (r.noActual ? ` <span style="color:var(--am);font-size:var(--fs-9_5);font-weight:400" title="부스 수량이 비고 정산 부스 줄도 없는 곳 — 실제·청구 합에 없어요">미입력 ${r.noActual}</span>` : '');
+    const qRow = (r, strong) => ({
+      label: escapeHtml(r.label) + ` <span style="color:var(--i5);font-size:var(--fs-10);font-weight:400">${r.n}곳</span>` + (strong ? miss(r) : ''),   // 미입력은 «전체» 줄 한 곳에만(12-24)
+      cells: [r.actual, r.billed + (r.noBilled !== r.noActual ? ` <span style="color:var(--am);font-size:var(--fs-9_5)">(빈 ${r.noBilled})</span>` : '')],
+      strong,
+      attr: !strong && r.key ? ` onclick="setBoothTypeFil('${escAttr(r.key)}')" title="${escapeHtml(r.key)} 부스 기업 보기 — 부스 보기 목록에는 신청 중 기업도 보여요"` : '',
+    });
+    const typeTbl = q.total.n ? miniTable(['부스 타입', '실제', '청구'], [qRow(q.total, true), ...q.types.map(r => qRow(r, false))]) : '';
+    const byCount = (c) => Object.keys(c).sort((a, b) => c[b] - c[a]).map(k => ({ label: escapeHtml(k), cells: [c[k]] }));
+    const floorTbl = Object.keys(bs.floor).length ? miniTable(['층', '부스 수'], byCount(bs.floor)) : '';
+    const grade = countBy(S, x => String(x.grade || '').trim());   // 등급은 기업 수 — 전과 같은 기준
+    const gradeTbl = Object.keys(grade).length ? miniTable(['등급', '기업 수'], byCount(grade)) : '';
+    const body = floorTbl + typeTbl + gradeTbl;
     return `<div class="uc">
       <div class="uc-ttl">부스 현황</div>
       ${body || '<div style="font-size:var(--fs-11_5);color:var(--i5)">아직 부스 정보가 없어요</div>'}
-      ${body ? `<div style="font-size:var(--fs-10);color:var(--i5)">부스 참여 ${S.length}곳 · ${bs.booth.total}부스 — 요약 맨 위와 같은 숫자예요</div>` : ''}
+      ${body ? `<div style="font-size:var(--fs-10);color:var(--i5)">부스 참여 ${S.length}곳 · 실제 ${q.total.actual} · 청구 ${q.total.billed}부스 — 요약 맨 위와 같은 숫자예요</div>` : ''}
     </div>`;
   })();
 

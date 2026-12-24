@@ -27,13 +27,13 @@ function renderBoothView(list){
   const selfN = all0.filter(isSelfBuild).length;
   const unconfirmed = all0.filter(x => !isNoBooth(x) && !boothConfirmed(x)).length;
 
-  /* 번호에서 읽은 부스 수와 적어둔 수량이 다르면 알린다 — 10-11이면 2부스인데
+  /* 번호에서 읽은 부스 수와 적어둔 수량이 다르면 알린다 — 10-11·«359, 361»이면 2부스인데
      수량이 1로 적혀 있으면 청구액이 절반으로 잡힌다. */
   const qtyOdd = all0.filter(x => {
     if(isSharedBooth(x)) return false;   // 나눠 쓰는 부스는 번호와 수량이 안 맞는 게 정상
     const b = parseBooth(x.booth_no);
     const q = Number(String(x.booth_qty || '').replace(/[^0-9]/g, ''));
-    return b.kind === 'range' && q && q !== b.count;
+    return ['range', 'multi'].includes(b.kind) && q && q !== b.count;   // 쉼표 번호(359, 361)도 칸 수대로(12-24)
   });
   /* 공동 부스는 번호가 같은 두 줄로 들어와 있어 번호로 세면 두 번 잡힌다 */
   const totalBooths = rows.reduce((a, x) => a + (isSharedBooth(x) ? 0 : parseBooth(x.booth_no).count), 0);
@@ -105,7 +105,7 @@ function renderBoothView(list){
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">
         <span class="pill ${x.booth_no ? 'p-blue' : isNoBooth(x) || boothConfirmed(x) ? 'p-gray' : 'p-red'}">${x.booth_no ? '부스 ' + escapeHtml(x.booth_no) : isNoBooth(x) ? NO_BOOTH_LABEL : boothNoText(x)}${
           (() => { const b = parseBooth(x.booth_no);
-            return b.kind === 'range' ? ` (${b.count}칸)` : b.kind === 'split' ? ' 공동' : ''; })()}</span>
+            return ['range', 'multi'].includes(b.kind) ? ` (${b.count}칸)` : b.kind === 'split' ? ' 공동' : ''; })()}</span>
         <span style="font-size:var(--fs-13);font-weight:700;flex:1;min-width:0">${hostOf(x, all0) ? '↳ ' : ''}${escapeHtml(exhNames(x).ko)}</span>
         ${boothConfirmed(x) ? '<span class="pill p-green">확정</span>' : '<span class="pill p-amber">미확정</span>'}
         ${isSharedBooth(x) ? '<span class="pill p-blue" title="부스 수에서 빠져요">공동 부스</span>' : ''}
@@ -144,7 +144,7 @@ function renderBoothView(list){
         ${applyCell(x)}
         <td style="font-size:var(--fs-12);font-weight:700${x.booth_no ? '' : ';color:var(--i6)'}">${x.booth_no ? escapeHtml(x.booth_no) : isNoBooth(x) ? '<span style="font-size:var(--fs-10_5);font-weight:400">부스 없음</span>' : '—'}
           ${(() => { const b = parseBooth(x.booth_no);
-            return b.kind === 'range' ? `<div style="font-size:var(--fs-9_5);color:var(--i4);font-weight:400;margin-top:1px">${b.count}칸</div>` : ''; })()}
+            return ['range', 'multi'].includes(b.kind) ? `<div style="font-size:var(--fs-9_5);color:var(--i4);font-weight:400;margin-top:1px">${b.count}칸</div>` : ''; })()}
           ${dupBooth.has(String(x.booth_no || '').trim()) || isSharedBooth(x)
             ? `<div style="margin-top:2px"><span onclick="event.stopPropagation();toggleSharedBooth('${escAttr(x.id)}')"
             title="${isSharedBooth(x) ? '부스 수에서 빠져 있어요 — 눌러서 되돌립니다' : '한 부스를 나눠 쓴다면 눌러서 부스 수에서 뺍니다'}"
