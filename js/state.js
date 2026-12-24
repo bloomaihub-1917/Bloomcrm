@@ -19,7 +19,8 @@
 
 import { isRemoved } from './domain/exh-scope.js';
 import { EVENT_LIST_SEED, PART_TYPES_SEED, CL, CP, RP, CAT_KEYS, EVENT_PARTS, PART_STATES,
-  SPEAKER_ROLES, SPEAKER_NEEDS, COUNTRIES } from './constants.js';
+  SPEAKER_ROLES, SPEAKER_NEEDS } from './constants.js';
+import { isHomeCountry } from './domain/country.js';   // 국내·해외 판정 정본(constants·country-signal만 읽어 고리 없음)
 
 /* ── 백엔드 API 베이스 URL (Node/Express, backend-node/) ──
    Render 등에 배포한 뒤 이 값만 바꾸면 된다(과거 GS_URL과 동일한 역할).
@@ -754,9 +755,7 @@ export function rolesOfSpeaker(speakerId){
    국내: 신분증 + 통장사본 + 계좌번호. 여권은 묻지 않는다.
    해외: 계좌번호(KIC 양식) + 여권(역할 설정을 따른다).
 ══════════════════════════════════════════ */
-const KR = COUNTRIES.find(c => c.code === 'KR');
-const isKR = v => { const s = String(v || '').trim().toLowerCase();
-  return !!s && (s === 'kr' || s === KR.nameKo || KR.aliases.includes(s)); };
+const isKR = isHomeCountry;   // 판정 정본 domain/country.js
 export function autoDomestic(sp){
   const vs = [sp.nationality, sp.residence_country].filter(Boolean);
   return vs.length > 0 && vs.every(isKR);

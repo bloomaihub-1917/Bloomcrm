@@ -51,7 +51,7 @@ const TLD = {
   it: '이탈리아', ph: '필리핀', my: '말레이시아', ca: '캐나다',
 };
 
-const dialCountry = (phone) => {
+export const dialCountry = (phone) => {
   const s = String(phone || '').replace(/[^0-9+]/g, '');
   if(!s.startsWith('+')) return null;          // 국가번호가 없으면 알 수 없다
   for(const len of [3, 2, 1]){

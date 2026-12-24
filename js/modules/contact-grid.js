@@ -26,6 +26,7 @@ import { STATUS_BASE_COLS, statusBaseValues } from '../domain/status-xlsx-cols.j
 import { dayOf, weekOf, weekdayOf, periodCounts, sumCounts, NO_DATE, inPeriod, periodLabel, periodChoices } from '../domain/tm-period.js';   // 주차별·일자별 요약(월요일 시작, 건수는 callerCounts)
 import { emptyFilter, ownerChoices, withOwner, withPick, syncFilter } from '../domain/grid-filter.js';   // 담당자 고르기·숫자 거르기 상태 하나
 import { statusRounds } from '../domain/round-status.js';   // 현황에 드는 차수 정본 — 메모 «[현황 제외]» 차수는 뺀다(오너 12-16)
+import { countryRegion } from '../domain/country.js';   // 국내·해외 판정 정본
 import { hasTmRecord } from '../domain/contact-stats.js';   // TM 기록 판정 정본 — «오늘 TM 결과 내려받기»·비교 요약과 같은 것
 
 /* 반응을 보고서 칸으로 묶는다 — TM 관심 상·중·하에 맞춰 관심 상 / 관심 중·하 / 부정 / 미연결 (DM 회신은 관심 상) */
@@ -508,7 +509,6 @@ const ROUND_COLS = [['최근 일자', 11], ['반응', 8], ['횟수', 6], ['목�
 /* ── 발주처 보고 양식 «기업리스트(국내)·(해외)» — BK2022 전시 DM,TM 현황보고.xlsx와 같은 칸 ──
    한 줄에 한 기업, 행사의 모든 차수 기록을 합쳐 DM 1·2차 / TM 1~3차 일자, 마지막 반응(긍정·보류·부정), 신청.
    2행 묶음 머리, 3행 칸마다 개수, 4행 머리글 — 양식 그대로 */
-const KR_RE = /^(|한국|대한민국|korea|republic of korea|south korea|kr|kor)$/i;
 const RPT_COLS = [
   ['No', 5], ['출처', 16], ['국가', 9], ['구분', 10], ['확인용', 22], ['회사명(영문)', 26],
   ['담당자', 10], ['직함', 12], ['연락처', 14], ['휴대전화', 14], ['이메일', 24], ['대표 전화', 14], ['대표 메일', 24],
@@ -848,8 +848,10 @@ export function buildContactWorkbook(ExcelJS, evKey, stamp, opts = {}){
   wb.created = new Date();
   const title = `${evLabel(evKey)} TM/DM 현황${owner ? ` — ${owner}` : ''}`;
 
-  /* 보고 양식 시트가 맨 앞 — 국내·해외로 나눈다(국가가 비면 국내) */
-  const isKr = (row) => KR_RE.test(String(coOf(row.org_id)?.country || '').trim());
+  /* 보고 양식 시트가 맨 앞 — 국내·해외로 나눈다(판정은 domain/country.js).
+     국가 칸이 빈 값·«-»(미확인)인 기업은 «기업리스트(국내)»에 둔다 — 해외 시트는 국가 칸이 해외인 곳만.
+     전에는 «-»가 해외 시트로 갔다(옛 정규식이 빈 값만 국내로 봄). 12-24 운영 기준 국가 «-» 기업 0곳이라 실제로 옮겨지는 곳은 없었다 */
+  const isKr = (row) => countryRegion(coOf(row.org_id)?.country) !== 'abroad';
   const kr = rows.filter(isKr), ov = rows.filter(r => !isKr(r));
   addReportSheet(wb, '기업리스트(국내)', kr, rounds);
   if(ov.length) addReportSheet(wb, '기업리스트(해외)', ov, rounds);

@@ -72,6 +72,7 @@ import { upsertSectorRow } from '../api/settings-save.js';
 import { batchCreateExhibitors, saveExhibitor, saveRoundMember, deleteRoundMembers, saveAttempt } from '../api/exh-save.js';
 import { aiCompanyPairs, aiOrgQueryPlan, aiOrgPdfSummary } from '../api/ai.js';
 import { parseSectors, joinSectors, mainSectors, sectorNamesInDomain, domainName, domainOfSector, findSectorByName, UNASSIGNED_DOMAIN } from '../domain/sectors.js';
+import { orgRegion } from '../domain/country.js';   // 국내·해외 판정 정본 — 국가 칸만 본다
 /* 화면 상태는 ../features/companies/co-ui.js의 coUi 한곳에 둔다 — 이 탭의 구획을 다른 파일로 떼어도 같은 값을 보게 */
 import { coUi } from '../features/companies/co-ui.js';
 import { openOrgAddModal, closeOrgAddModal, oaSubmit } from '../features/companies/org-add.js';   // 공용 «기업 추가» 창
@@ -102,14 +103,12 @@ export const CATEGORY_CODES = [
 ];
 
 /* ══════════════════════════════════════════
-   국내 / 해외 분류 — 기업의 "국가"(수동 입력) 필드를 우선, 없으면 "본사"
-   (업로드 데이터에서 자동 추출된 연락처 국가)로 대체해 판단한다.
-   countryName()으로 표기를 통일한 뒤 "대한민국"인지만 확인 — 값이 아예
-   없는 기업은 'unknown'(미확인)으로 분류한다. */
+   국내 / 해외 분류 — 기업의 «국가» 칸만 본다(판정 정본 domain/country.js orgRegion, 오너 12-24).
+   전에는 국가가 비면 «본사»(연락처 국가에서 따온 값)로 대신 봤는데, 빈 본사가 «-»로 들어와
+   «-»를 나라 이름으로 읽어 465곳이 «해외»로 셌다. 국가가 빈 기업은 'unknown'(미확인). */
 function companyCountryGroup(c){
-  const raw = c.country || c.hq || '';
-  if(!raw) return 'unknown';
-  return countryName(raw) === '대한민국' ? 'domestic' : 'overseas';
+  const r = orgRegion(c);
+  return r === 'home' ? 'domestic' : r === 'abroad' ? 'overseas' : 'unknown';
 }
 
 /* ══════════════════════════════════════════

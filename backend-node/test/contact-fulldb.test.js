@@ -141,6 +141,33 @@ test('바이어 시트 — 바이어 차수에 명단 줄이 있는 기업만 �
   assert.strictEqual(sum('기업 수(기업 출처)', '채움'), 2, '출처 숫자는 전체 기준');
 });
 
+test('해외 시트 — 국가 칸이 해외인 기업(바이어 제외)만 옮기고 기업 단위에서 뺀다(오너 12-24)', async () => {
+  const { buildFullDb } = await load();
+  const f = fixture();
+  const base = f.orgOf;
+  const country = { O1: '중국', O2: 'China' };
+  f.orgOf = (id) => (base(id) ? { ...base(id), country: country[id] || '' } : null);
+  let d = buildFullDb(f);
+  assert.deepStrictEqual(d.overseas.map(r => r[3]).sort(), ['O1', 'O2']);
+  assert.strictEqual(d.company.length, 0);
+  assert.strictEqual(d.overseas[0].length, 26, '기업 단위와 같은 26열');
+  /* 바이어가 먼저 — 해외 기업이라도 바이어 차수에 있으면 «바이어»에 둔다 */
+  f.rounds.push({ id: 'R3', event_id: 'E', name: '[바이어]-해외', channel: 'TM' });
+  f.members.push({ id: 'M5', round_id: 'R3', org_id: 'O2' });
+  d = buildFullDb(f);
+  assert.deepStrictEqual(d.overseas.map(r => r[3]), ['O1']);
+  assert.deepStrictEqual(d.buyer.map(r => r[3]), ['O2']);
+  const sum = (a, b) => d.summary.find(r => r[0] === a && r[1] === b)?.[2];
+  assert.strictEqual(sum('기업 수(시트)', '해외 — 바이어가 아니고 국가 칸이 해외인 기업'), 1);
+  assert.strictEqual(sum('기업 수', '전체'), 2, '전체 숫자는 세 시트 합');
+  /* 국가가 비거나 «-»·한국이면 기업 단위에 남는다 — 본사·전화로는 옮기지 않는다 */
+  country.O1 = '-'; country.O2 = '대한민국';
+  f.members.pop();
+  d = buildFullDb(f);
+  assert.strictEqual(d.overseas.length, 0);
+  assert.strictEqual(d.company.length, 2);
+});
+
 test('바이어 차수가 없으면 바이어 시트는 비고 기업 단위는 그대로', async () => {
   const { buildFullDb } = await load();
   const d = buildFullDb(fixture());

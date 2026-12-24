@@ -71,6 +71,7 @@ import { domainOfSector, domainName, findSectorByName, mainSectors, UNASSIGNED_D
 import { trackAction, changed, removed as removedMeta } from '../core/audit-log.js';
 import { sanitizeForCsv } from './audit-tab.js';
 import { countryCheck, countryCheckText, continentOf, CONTINENT_ORDER } from '../country-signal.js';
+import { countryRegion, HOME_COUNTRY } from '../domain/country.js';   // 국내·해외 판정 정본
 /* 화면 상태는 ../features/mdb/mdb-ui.js의 mdbUi 한곳에 둔다 — 이 탭의 구획을 다른 파일로 떼어도 같은 값을 보게 */
 import { mdbUi } from '../features/mdb/mdb-ui.js';
 import { orgsWithoutContacts } from '../features/mdb/mdb-co-peek.js';
@@ -392,16 +393,13 @@ export function buildMDBFilterBar(){
    나라 이름은 적힌 값을 그대로 세지 않고 countryName으로 한 번 눌러서 센다 —
    «Korea»와 «대한민국»과 «KR»이 서로 다른 줄로 갈리면 나라별로 세는 뜻이 없다.
 ══════════════════════════════════════════ */
-export const HOME_COUNTRY = '대한민국';
+export { HOME_COUNTRY };
 const ctryOf = (c) => countryName(String(c.country || '').trim());
-export const regionOf = (c) => {
-  const v = String(c.country || '').trim();
-  /* «-»도 비어 있는 것이다. 불러올 때 빈 국가를 countryName이 «-»로 바꿔 놓는데
-     (화면에 «-»로 찍으려고), 그걸 나라 이름으로 보면 «해외 -  7명» 같은 줄이
-     생기고 «국가 미상»은 0이 된다 — 채워야 할 사람이 화면에서 사라진다. */
-  if(!v || v === '-') return 'unknown';
-  return ctryOf(c) === HOME_COUNTRY ? 'home' : 'abroad';
-};
+/* 'home' | 'abroad' | 'unknown' — 판정 정본은 domain/country.js(기업 목록·컨택과 같은 기준).
+   «-»도 비어 있는 것이다. 불러올 때 빈 국가를 countryName이 «-»로 바꿔 놓는데
+   (화면에 «-»로 찍으려고), 그걸 나라 이름으로 보면 «해외 -  7명» 같은 줄이
+   생기고 «국가 미상»은 0이 된다 — 채워야 할 사람이 화면에서 사라진다. */
+export const regionOf = (c) => countryRegion(c.country);
 
 export function setMDBRegion(v){
   mdbUi.mdbRegion = mdbUi.mdbRegion === v ? null : v;

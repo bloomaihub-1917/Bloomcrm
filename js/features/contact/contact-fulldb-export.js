@@ -1,8 +1,8 @@
 /* ══════════════════════════════════════════════════════════════
    contact-fulldb-export.js — 컨택 › 행사 전체 컨택 «컨택 전체 다운로드» (12-18 오너 «20261218_컨택_전체DB» 양식)
 
-   한 행사의 모든 차수 기록을 엑셀 한 파일(시트 5장)로 받는다 — 기업 단위 / 바이어 / 컨택 기록 전체 / 담당자 단위 / 요약.
-   «바이어»는 «기업 단위»와 같은 서식(같은 함수 companySheet) — 어느 기업이 가는지는 domain isBuyerRound.
+   한 행사의 모든 차수 기록을 엑셀 한 파일(시트 6장)로 받는다 — 기업 단위 / 해외 / 바이어 / 컨택 기록 전체 / 담당자 단위 / 요약.
+   «해외»·«바이어»는 «기업 단위»와 같은 서식(같은 함수 companySheet) — 어느 기업이 가는지는 domain(buildFullDb).
    줄 규칙·열 이름은 domain/contact-fulldb.js가 정본이고, 여기서는 화면에 받아 둔 state를 모아 넘긴 뒤 서식만 입힌다.
    서식은 오너가 고친 기준 파일을 그대로 따른다:
      기업 단위  1행 묶음 머리(출처·기업정보·담당자·블룸·DM·TM, 병합·테마 색) / 2행 열 이름(같은 색 연하게, «담당 영업» FFFF99)
@@ -97,7 +97,7 @@ export function fullDbInput(k){
     eventLabel: evOf(k)?.name || evLabel(k), asOf: today(), tm2Tag: TM2, tm2Start: TM2_START,
     rounds, members: ROUND_MEMBERS.filter(m => rids.has(m.round_id)), attempts,
     otherAttempts: CONTACT_ATTEMPTS.filter(a => allRids.has(a.round_id) && !rids.has(a.round_id)).length,
-    orgOf: (id) => { const co = coOf(id); return co ? { name: coName(co), source: co.source, kind: co.kind, sectors: co.sectors || [], phone: co.phone, email: co.email } : null; },
+    orgOf: (id) => { const co = coOf(id); return co ? { name: coName(co), source: co.source, kind: co.kind, sectors: co.sectors || [], phone: co.phone, email: co.email, country: co.country } : null; },
     personOf: (id) => contactOf(id),
     peopleOfOrg: (id) => fullContacts(coOf(id)).filter(c => !hasLeft(c)),
     reactLabel: (x) => REACTIONS[x]?.label || x || '',
@@ -138,6 +138,7 @@ export async function exportContactFullDb(k){
     const year = inp.asOf.slice(0, 4);
     const wb = new ExcelJS.Workbook();
     companySheet(wb, '기업 단위', data.company, year);
+    companySheet(wb, '해외', data.overseas, year);
     companySheet(wb, '바이어', data.buyer, year);
     plainSheet(wb, '컨택 기록 전체', FULLDB_COLS.records, data.records, null, DATE_COLS.records, year);
     plainSheet(wb, '담당자 단위', FULLDB_COLS.people, data.people);
@@ -149,7 +150,7 @@ export async function exportContactFullDb(k){
     a.download = `${inp.asOf.replace(/-/g, '')}_컨택_전체DB_${evLabel(k)}.xlsx`.replace(/[\\/:*?"<>|]/g, '');
     document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-    trackAction('export', '컨택 전체 다운로드', k, `${escapeHtml(evLabel(k))} 컨택 전체(기업 ${data.company.length}곳 · 바이어 ${data.buyer.length}곳 · 기록 ${data.records.length}건)를 엑셀로 받았어요`);
+    trackAction('export', '컨택 전체 다운로드', k, `${escapeHtml(evLabel(k))} 컨택 전체(기업 ${data.company.length}곳 · 해외 ${data.overseas.length}곳 · 바이어 ${data.buyer.length}곳 · 기록 ${data.records.length}건)를 엑셀로 받았어요`);
   } catch(err){
     console.error('[contact] 컨택 전체 다운로드 실패:', err);
     showSaveErrorToast(err.message || '엑셀을 만들지 못했어요');

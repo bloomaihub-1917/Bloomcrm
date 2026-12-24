@@ -32,6 +32,7 @@ import { normalizeCompanyKey } from '../domain/org-names.js';
 import { repLabel, repCode, repChoices, isMeRep } from '../domain/sales-reps.js';   // 담당 이름 — 보일 때 repLabel, 적을 때 repCode
 import { saveRound, deleteRound, saveRoundMember, deleteRoundMembers, addRoundMembers, saveAttempt, deleteAttempt, addAttempts, reclassifyRoundMember } from '../api/exh-save.js';
 import { applyOrgLocal } from '../domain/org-save.js';
+import { isAbroadCountry } from '../domain/country.js';   // 국내·해외 판정 정본
 import { escapeHtml, escAttr, td, nowStamp, sectorKey } from '../utils.js';
 import { trackAction } from '../core/audit-log.js';
 import { postToSheet } from '../api.js';
@@ -926,7 +927,7 @@ function card(r, { m, atts, prev = [], st, int = interestOf(atts), dnc = isDnc(m
   const limit = +r.noanswer_limit || DEFAULT_NOANSWER_LIMIT;
   const last = atts[0];
   const t = today();
-  const overseas = co && co.country && !/^(한국|대한민국|korea|republic of korea|kr)$/i.test(String(co.country).trim());
+  const overseas = isAbroadCountry(co?.country);   // 국가 칸만 본다(domain/country.js)
 
   const person = (p) => {
     const id = String(p.id);

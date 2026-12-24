@@ -48,6 +48,7 @@ import { filterMail, mailFilBar, mailStateHtml, mailActionsHtml, mailToggleAttr,
 import { decorate as decorateMailPane } from '../shared/mail/mail-pane.js';
 import { trackAction, changed, removed } from '../core/audit-log.js';
 import { patchContact } from './db-tab.js';
+import { isAbroadCountry } from '../domain/country.js';
 import { syncPartRole } from '../features/conference/conf-common.js';
 /* 컨퍼런스 탭은 window로 다시 그린다 — 연사 창이 탭 화면 파일을 끌어오지 않게(417줄과 같은 방식) */
 const renderConf = () => window.renderConf?.();
@@ -793,7 +794,7 @@ function offerHtml(sp, evKey){
           /* 기준 국가가 해외인데 국내 소득으로 잡혀 있으면 짚어 준다. 고치지는
              않는다 — 조세조약이나 국내 지급 대리인처럼 우리가 모르는 사정이 있다. */
           const pc = window.payCountry(sp);
-          const overseas = pc && countryName(pc) !== '대한민국';
+          const overseas = isAbroadCountry(pc);   // 판정 정본 domain/country.js — «-»·빈 값은 해외가 아니다
           if(overseas && /^국내/.test(sp.fee_tax_type || '')){
             return `<span style="color:var(--am)">기준이 ${escapeHtml(countryName(pc))}인데 국내 소득으로 잡혀 있어요 — 맞는지 확인해주세요</span>`;
           }

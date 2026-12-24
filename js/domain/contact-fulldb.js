@@ -2,9 +2,10 @@
    domain/contact-fulldb.js — «컨택 전체 다운로드»의 줄 규칙 (정본은 이 파일 한 곳)
 
    12-18 오너가 고친 «20261218_컨택_전체DB.xlsx» 양식을 화면 단추로 받게 한다(행사 전체 컨택 머리 «컨택 전체 다운로드»).
-   시트 5장 — 기업 단위 / 바이어 / 컨택 기록 전체 / 담당자 단위 / 요약. 열 이름·순서·너비·가운데 정렬은 FULLDB_COLS 한 곳.
+   시트 6장 — 기업 단위 / 해외 / 바이어 / 컨택 기록 전체 / 담당자 단위 / 요약. 열 이름·순서·너비·가운데 정렬은 FULLDB_COLS 한 곳.
    «바이어»는 «기업 단위»와 같은 26열 — 차수 이름이 «[바이어]-»로 시작하는 차수에 명단 줄이 있는 기업을 옮긴다(오너 12-18).
-   그 기업은 «기업 단위»에서 빠진다. 컨택 기록 전체·담당자 단위·요약 숫자는 두 시트를 합친 전체 기준.
+   «해외»도 같은 26열 — 바이어가 아닌 기업 중 국가 칸이 해외인 기업(판정 domain/country.js orgRegion, 오너 12-24).
+   두 시트로 간 기업은 «기업 단위»에서 빠진다. 컨택 기록 전체·담당자 단위·요약 숫자는 세 시트를 합친 전체 기준.
    서식(색·병합·숨김·틀 고정)은 features/contact/contact-fulldb-export.js가 입힌다.
 
    규칙(기준 파일 «요약» 94~103행을 옮김):
@@ -26,6 +27,7 @@
    DOM·state를 읽지 않는다(node --test로 돈다). 값을 모아 넘기는 일은 export 파일이 한다.
 ══════════════════════════════════════════════════════════════ */
 import { chKeyOf, chOfAtt, NO_OWNER } from './contact-stats.js';
+import { orgRegion } from './country.js';
 
 /* ── 열 — [이름, 너비, 가운데 정렬] (기준 파일 그대로) ── */
 export const FULLDB_COLS = {
@@ -90,10 +92,10 @@ const titleOfP = (p) => s(p?.titleKo) || s(p?.titleEn);
 const uniq = (xs) => [...new Set(xs.filter(Boolean))];
 
 /* 전체 묶기
-   in: { eventLabel, rounds, members, attempts(이 행사 차수 기록), otherAttempts(다른 행사 기록 수), orgOf(id)→{ name, source, kind, sectors[], phone, email },
+   in: { eventLabel, rounds, members, attempts(이 행사 차수 기록), otherAttempts(다른 행사 기록 수), orgOf(id)→{ name, source, kind, sectors[], phone, email, country },
          personOf(id)→연락처, peopleOfOrg(orgId)→재직 담당자(순서대로), reactLabel(k), callerOf(a), ownerOf(m), originLabel(code),
          tm2Tag, tm2Start, asOf('YYYY-MM-DD') }
-   out: { company[][], buyer[][], records[][], people[][], summary[][] } — 날짜 칸은 'YYYY-MM-DD HH:mm' 문자열(서식은 export가 입힌다) */
+   out: { company[][], overseas[][], buyer[][], records[][], people[][], summary[][] } — 날짜 칸은 'YYYY-MM-DD HH:mm' 문자열(서식은 export가 입힌다) */
 export function buildFullDb(inp){
   const roundById = new Map(inp.rounds.map(r => [r.id, r]));
   const memberById = new Map(inp.members.map(m => [m.id, m]));
@@ -151,9 +153,13 @@ export function buildFullDb(inp){
       people.length, nameOfP(p), titleOfP(p), phoneOf(p), mailOf(p),
       owner === NO_OWNER ? '' : owner, ...dm, ...tm];
   });
-  /* 바이어 — 이 행사의 바이어 차수에 명단 줄이 있는 기업은 «바이어» 시트로, 나머지는 «기업 단위» */
+  /* 바이어 — 이 행사의 바이어 차수에 명단 줄이 있는 기업은 «바이어» 시트로.
+     해외 — 바이어가 아니고 국가 칸이 해외인 기업은 «해외» 시트로(국가가 비면 «기업 단위»에 남는다). 나머지는 «기업 단위» */
   const buyerIds = new Set(inp.members.filter(m => isBuyerRound(roundById.get(m.round_id))).map(m => m.org_id));
-  const company = allCo.filter(r => !buyerIds.has(r[3])), buyer = allCo.filter(r => buyerIds.has(r[3]));
+  const isAbroad = (id) => orgRegion(inp.orgOf(id)) === 'abroad';
+  const buyer = allCo.filter(r => buyerIds.has(r[3]));
+  const overseas = allCo.filter(r => !buyerIds.has(r[3]) && isAbroad(r[3]));
+  const company = allCo.filter(r => !buyerIds.has(r[3]) && !isAbroad(r[3]));
 
   /* ── 컨택 기록 전체 ── */
   const cnt = { attached: 0, nameOnly: 0, none: 0, guess: {} };
@@ -198,6 +204,7 @@ export function buildFullDb(inp){
     ['기업 수', '전체', orgIds.length], ['기업 수', 'TM만', n('tm')], ['기업 수', 'DM만', n('dm')], ['기업 수', '둘 다', n('both')],
     ['기업 수', 'TM 한 번이라도(TM만+둘 다)', n('tm') + n('both')], ['기업 수', 'DM 한 번이라도(DM만+둘 다)', n('dm') + n('both')],
     ['기업 수(시트)', '기업 단위', company.length],
+    ['기업 수(시트)', '해외 — 바이어가 아니고 국가 칸이 해외인 기업', overseas.length],
     ['기업 수(시트)', '바이어 — «[바이어]-» 차수에 명단 줄이 있는 기업', buyer.length],
     ['기업 수(현재 상태)', '종료', orgIds.filter(closed).length], ['기업 수(현재 상태)', '진행', orgIds.filter(id => !closed(id)).length],
     ...['(관심 반응 없음)', ...INTEREST.slice().reverse().map(inp.reactLabel)].map(l => ['기업 수(관심도)', l, orgIds.filter(id => intOf(id) === l).length]),
@@ -228,7 +235,8 @@ export function buildFullDb(inp){
     ['제외', '반송만 있는 기업(DM 반송 외 기록 없음) — 기업 수', ex.bounceOrgs], ['제외', '반송만 있는 기업 — 기록 수', ex.bounceAtts],
     ['참고', '문자 기록(DM으로 분류, 분류 애매)', C(2).filter(v => v === '문자').length],
     ['참고', 'DM 채널인데 결과가 «부정»', records.filter(r => r[1] === 'DM' && r[18] === inp.reactLabel('negative')).length],
-    ['시트 규칙', '바이어', '이 행사에서 차수 이름이 «[바이어]-»로 시작하는 차수에 명단 줄이 있는 기업은 «바이어» 시트로 옮기고 «기업 단위»에서 뺀다(열·서식 같음). 다른 숫자는 두 시트를 합친 전체 기준'],
+    ['시트 규칙', '바이어', '이 행사에서 차수 이름이 «[바이어]-»로 시작하는 차수에 명단 줄이 있는 기업은 «바이어» 시트로 옮기고 «기업 단위»에서 뺀다(열·서식 같음). 다른 숫자는 세 시트를 합친 전체 기준'],
+    ['시트 규칙', '해외', '바이어가 아닌 기업 중 기업DB 국가 칸이 한국이 아닌 기업은 «해외» 시트로 옮기고 «기업 단위»에서 뺀다(열·서식 같음). 국가 칸이 비면 «기업 단위»에 남는다 — 전화 국가번호로는 옮기지 않는다'],
     ['출처 규칙', '기업 출처', 'orgs.source 원문 그대로(이미 한글 문장이라 바꾸지 않음). 비어 있으면 빈칸'],
     ['출처 규칙', '기업 출처 종류', '① 비면 «(비어 있음)» ② « / »로 여러 값이면 첫 값 ③ EVENT KOREA·EVENT_KOREA·이벤트코리아·이벤트 코리아로 시작 → «이벤트 코리아» ④ 맨 앞 연도(4자리) 지움 ⑤ 끝의 연도·날짜·일련번호(4자리 이상 숫자부터 끝까지, 괄호 포함) 지움'],
     ['출처 규칙', '명단 출처(차수 명단 줄)', 'round_members.source 원문(그 기록의 차수 명단 줄)'],
@@ -240,5 +248,5 @@ export function buildFullDb(inp){
     ['날짜 표시', '', 'DM 발송일·기록 일시는 날짜 값 MM/DD, TM 일시는 MM/DD HH:MM(2026년이 아니면 앞에 YY/)'],
     ['출처 규칙', '기록 출처', 'contact_attempts.source: «xlsx:<일시>» → «엑셀 올리기(일회성 스크립트) <일시>». 비어 있으면 빈칸(화면 입력은 이 칸을 남기지 않아 구분 불가)'],
   ];
-  return { company, buyer, records, people, summary };
+  return { company, overseas, buyer, records, people, summary };
 }

@@ -14,6 +14,7 @@ import { applyOrgLocal, batchUpsertCompanies, patchOrgFields, upsertCompanyRow }
 import { ensureOrgsForNames, orgIdForName, reloadOrgs, suggestSector } from '../../domain/orgs.js';
 import { joinSectors } from '../../domain/sectors.js';
 import { REMOVED_LABEL, isRemoved } from '../../domain/exh-scope.js';
+import { phoneCountrySuggestion, suggestionText } from '../../domain/country.js';   // 국가 빈 기업에 전화 국가번호로 제안만(자동 변경 없음)
 import { CO_DB, ORGS, contacts, EXHIBITORS, ROUND_MEMBERS, CONTACT_ATTEMPTS, coTab, findOrgByName, orgName, selCo, setCoTab } from '../../state.js';
 import { escAttr, escapeHtml, parseLinks, safeUrl } from '../../utils.js';
 import { coUi } from './co-ui.js';
@@ -101,9 +102,15 @@ export function renderCoDetail(c){
              나머지 채워진 값은 «상세 정보»에 접는다 — 머리가 커져 아래 탭 본문에 스크롤이 생기던 것을 막는다 */
           const CORE = new Set(['website', 'country', 'phone', 'email']);
           const WIDE = new Set(['address', 'intro', 'notes', 'products']);
-          const has = F.filter(f => String(f[2] || '').trim() && CORE.has(f[0]));
+          /* 국가가 비었는데 전화가 해외 번호(+86 등)면 «국가를 중국으로 둘까요?» — 제안만 하고 값은 사람이 적는다(오너 12-24).
+             그때는 빈 국가 줄을 접지 않고 위에 둔다 — 눌러서 바로 적을 수 있게 */
+          const ppl = new Set((c.contacts || []).filter(x => !x.left_at).map(x => x.id));   // 기업 담당자(co-db가 묶은 그대로, 퇴사자 빼고)
+          const sug = phoneCountrySuggestion(c.country, [c.phone,
+            ...contacts.filter(x => ppl.has(x.id)).flatMap(x => [x.phone1, x.phone2])]);
+          const shown = (f) => String(f[2] || '').trim() || (sug && f[0] === 'country');
+          const has = F.filter(f => shown(f) && CORE.has(f[0]));
           const more = F.filter(f => String(f[2] || '').trim() && !CORE.has(f[0]));
-          const gap = F.filter(f => !String(f[2] || '').trim() && f[3]);
+          const gap = F.filter(f => !shown(f) && f[3]);
 
           /* 한 칸에 주소가 여럿이면 각각 링크로 그린다 — 통째로 걸면
              하나도 제대로 안 열린다. 괄호에 적힌 설명은 이름표로 옆에 둔다. */
@@ -124,7 +131,8 @@ export function renderCoDetail(c){
                   isLink && val ? linksHtml(val)
                     : val ? escapeHtml(val)
                     /* 빈 줄은 누를 자리가 없으면 편집으로 들어갈 수 없다 — 옅은 안내를 둔다 */
-                    : `<span style="color:var(--i5)">입력</span>`}</span></span>
+                    : `<span style="color:var(--i5)">입력</span>`}</span>${id === 'country' && sug   /* 값 칸이 pre-line이라 줄바꿈 없이 붙여 쓴다 */
+                  ? `<span class="co-country-sug" style="display:block;font-size:var(--fs-11);color:var(--am)" title="전화 국가번호로 짐작한 값이에요 — 바꾸지 않았어요. 맞으면 국가 칸에 적어 주세요">${escapeHtml(suggestionText(sug))} <span style="color:var(--i5)">전화 국가번호 ${sug.count}건${sug.others.length ? ` · 다른 나라 번호도 있음(${escapeHtml(sug.others.join(', '))})` : ''}</span></span>` : ''}</span>
             </div>`;
 
           return `<div>
