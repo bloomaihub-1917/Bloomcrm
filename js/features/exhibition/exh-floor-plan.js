@@ -155,6 +155,7 @@ function fpBody(){
         <button class="btn bs bp" onclick="fpAddRow()">+ 부스 줄 추가</button>
         <button class="btn bs" onclick="fpAddZone()" title="세미나·컨퍼런스·무대·라운지처럼 부스가 아닌 공간">+ 구역 추가</button>` : ''}
       ${curPlan() && !fp.all ? bgButton(curPlan(), !ed) : ''}
+      ${fp.plans.length ? `<button class="btn bs fp-xlsx" id="fp-xlsx-btn" onclick="fpExportXlsx()" title="모든 홀 도면(칸 병합·색)과 부스 목록을 엑셀 한 파일로 받아요 — 고정·수정 상태와 상관없이">⬇ 엑셀 다운로드</button>` : ''}
     </div>` + alertBox();
   if(!fp.plans.length){
     return bar + `<div class="sec" style="text-align:center;padding:40px 0;color:var(--i4);font-size:var(--fs-12_5)">
@@ -199,23 +200,13 @@ function planSvg(p, all){
   const fit = fp.zoom <= 1;
   const bg = bgLayer(p, W, H);
   const px = 14 * fp.zoom;   // 키웠을 때 1m당 화면 픽셀
-  const dupNo = new Set(); { const s = new Set(); p.booths.forEach(b => { const k = String(b.no).trim(); if(s.has(k)) dupNo.add(k); s.add(k); }); }
+  const dupNo = dupNos(p);
   const grid = [];
   if(!bg) for(let x = 0; x <= W; x += 1) grid.push(`<line x1="${x}" y1="0" x2="${x}" y2="${H}" stroke="var(--i7)" stroke-width="${x % 5 ? 0.03 : 0.07}"/>`);
   if(!bg) for(let y = 0; y <= H; y += 1) grid.push(`<line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="var(--i7)" stroke-width="${y % 5 ? 0.03 : 0.07}"/>`);
   /* 여러 부스를 쓰는 기업(10-12)은 한 덩어리로 — 칸마다 이름을 찍지 않고 묶음 테두리 안에 한 번만 */
   const exOf = p.booths.map(b => exhOfBooth(b.no, all));
-  const groups = new Map();   // 기업 id → 이 도면의 칸 자리들
-  exOf.forEach((ex, i) => { if(ex.length === 1) { const k = ex[0].id; (groups.get(k) || groups.set(k, []).get(k)).push(i); } });
-  /* 쉼표로 떨어진 번호(359, 361)는 맞붙은 칸끼리만 묶는다 — 통째로 묶으면 사이 칸(360) 위에 이름이 찍힌다.
-     쉼표 없는 번호(417-422)는 전처럼 한 덩어리 */
-  for(const [k, idx] of [...groups]){
-    const x = exOf[idx[0]][0];
-    if(boothParts(x.booth_no).length < 2) continue;
-    groups.delete(k);
-    touchingSets(p.booths, idx).forEach((s, j) => groups.set(`${k}#${j}`, s));
-  }
-  for(const [k, idx] of [...groups]) if(idx.length < 2) groups.delete(k);
+  const groups = boothGroups(p, exOf);
   const grpOf = new Set(); groups.forEach(idx => idx.forEach(i => grpOf.add(i)));
   const inGroup = (i) => grpOf.has(i);
   const booths = p.booths.map((b, i) => {
@@ -254,6 +245,71 @@ function planSvg(p, all){
       ${booths}
       ${[...groups].map(([k, idx]) => groupSvg(p, idx, exOf[idx[0]][0])).join('')}
     </svg></div></div>`;
+}
+
+/* 같은 번호가 두 칸 이상에 있는 번호들 — 화면(빨간 점선)과 엑셀이 같이 쓴다 */
+function dupNos(p){
+  const dup = new Set(), s = new Set();
+  p.booths.forEach(b => { const k = String(b.no).trim(); if(s.has(k)) dup.add(k); s.add(k); });
+  return dup;
+}
+/* 한 기업이 여러 칸을 쓰면 묶는다 — Map(열쇠 → 칸 자리들). exOf = 칸마다 exhOfBooth 결과. 화면(planSvg)과 엑셀이 같이 쓴다.
+   쉼표로 떨어진 번호(359, 361)는 맞붙은 칸끼리만 묶는다 — 통째로 묶으면 사이 칸(360) 위에 이름이 찍힌다.
+   쉼표 없는 번호(417-422)는 전처럼 한 덩어리 */
+function boothGroups(p, exOf){
+  const groups = new Map();   // 기업 id → 이 도면의 칸 자리들
+  exOf.forEach((ex, i) => { if(ex.length === 1) { const k = ex[0].id; (groups.get(k) || groups.set(k, []).get(k)).push(i); } });
+  for(const [k, idx] of [...groups]){
+    const x = exOf[idx[0]][0];
+    if(boothParts(x.booth_no).length < 2) continue;
+    groups.delete(k);
+    touchingSets(p.booths, idx).forEach((s, j) => groups.set(`${k}#${j}`, s));
+  }
+  for(const [k, idx] of [...groups]) if(idx.length < 2) groups.delete(k);
+  return groups;
+}
+/* 묶음 칸들이 네모를 꽉 채우나 — groupSvg와 같은 기준 */
+function groupIsRect(bs){
+  const x0 = Math.min(...bs.map(b => b.x)), y0 = Math.min(...bs.map(b => b.y));
+  const x1 = Math.max(...bs.map(b => b.x + b.w)), y1 = Math.max(...bs.map(b => b.y + b.h));
+  return Math.abs(bs.reduce((a, b) => a + b.w * b.h, 0) - (x1 - x0) * (y1 - y0)) < 0.01;
+}
+
+/* ── 엑셀 내려받기(features/exhibition/exh-floor-xlsx.js)에 넘기는 값 — 화면 도면과 같은 함수로 만든 그대로 ──
+   plans: 칸마다 상태(boothState)·기업명·번호 겹침, 묶음(boothGroups·groupNo), 범례 수(legend와 같게).
+   placed / waiting: 오른쪽 목록 «배정된 기업»/«배정 안 된 기업»과 같은 나눔·순서. cellsOf: 기업이 쓰는 도면 칸 크기들.
+   도면을 아직 못 읽었으면 null. 저장·변경은 하지 않는다 */
+export function floorPlanXlsxData(){
+  if(fp.plans === null || fp.ev !== exhEvent) return null;
+  const all = activeExhibitors(exhEvent).filter(x => !isNoBooth(x));
+  const cnt = {};
+  const plans = fp.plans.map(p => {
+    const exOf = p.booths.map(b => exhOfBooth(b.no, all));
+    const dup = dupNos(p);
+    const booths = p.booths.map((b, i) => {
+      const state = boothState(b, exOf[i]);
+      cnt[state] = (cnt[state] || 0) + 1;
+      return { no: String(b.no ?? ''), x: +b.x, y: +b.y, w: +b.w, h: +b.h, state,
+        names: exOf[i].map(x => exhNames(x).ko), dup: dup.has(String(b.no).trim()) };
+    });
+    const groups = [...boothGroups(p, exOf).values()].map(idx => {
+      const x = exOf[idx[0]][0], bs = idx.map(i => p.booths[i]);
+      return { idx, no: groupNo(bs, x), name: exhNames(x).ko, state: isConfirmed(x) ? 'confirmed' : 'pending', rect: groupIsRect(bs) };
+    });
+    return { name: p.name || '도면', width: +p.width || 60, height: +p.height || 40, booths, groups,
+      zones: (p.zones || []).map(z => ({ label: String(z.label || ''), x: +z.x, y: +z.y, w: +z.w, h: +z.h })) };
+  });
+  const nos = allBoothNos();
+  const byName = (a, b) => exhNames(a).ko.localeCompare(exhNames(b).ko);
+  const sort = (l) => l.sort((a, b) => boothSortKey(a) - boothSortKey(b) || byName(a, b));
+  const cellsOf = (x) => fp.plans.flatMap(p => p.booths.filter(b => boothHasCell(x.booth_no, b.no)).map(b => ({ w: +b.w, h: +b.h })));
+  return {
+    plans,
+    legend: Object.entries(BOOTH_STATES).map(([key, v]) => ({ key, label: v.label, n: cnt[key] || 0 })),
+    placed: sort(all.filter(x => onPlan(x, nos))),
+    waiting: sort(all.filter(x => !onPlan(x, nos))),
+    cellsOf,
+  };
 }
 
 /* 확대/축소 — 도면 박스 맨 위 여백 줄(.fp-zoom, components.css). 도면 위에 겹쳐 띄우지 않는다:

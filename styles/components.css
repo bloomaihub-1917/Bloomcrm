@@ -1525,6 +1525,8 @@ body:has(.mw.on) #health-toast{display:none}
 .fp-mode{display:inline-flex;align-items:center;font-size:var(--fs-11);font-weight:700;color:var(--yk);background:var(--yb);
   border:1px solid var(--am);border-radius:var(--rs);padding:3px 8px}
 .fp-canvas.fp-editing{outline:2px solid var(--am);outline-offset:2px}
+/* 배치도 «⬇ 엑셀 다운로드» — PC는 툴바 오른쪽 끝, 좁으면 줄바꿈되어 다음 줄 오른쪽(고정·수정·보기 어느 상태든 보인다) */
+.fp-xlsx{margin-left:auto;white-space:nowrap}
 
 /* ── 전시 기업리스트 «현황 공유» 보기 (exh-share-view.js) ──
    업무용 표 한 장: 색은 상태에만(초록 완료·주황 확인·빨강 없음·파랑 부분·회색 해당 없음), 배지·칩·체크 모양은 하나씩,
