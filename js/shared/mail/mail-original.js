@@ -14,6 +14,7 @@ import { SPEAKERS, exhibitorsForEvent } from '../../state.js';
 import { reloadSpeakerData } from '../../api/conf-save.js';
 import { mailOriginal, loadUnassigned, linkUnassigned, ignoreUnassigned } from '../../api/mail-send.js';
 import { escapeHtml, escAttr } from '../../utils.js';
+import { mailTagHtml, threadBtnHtml } from './mail-thread.js';
 import { trackAction } from '../../core/audit-log.js';
 
 function overlay(id){
@@ -101,6 +102,7 @@ function renderUnassigned(err){
           <span style="font-size:10.5px;color:var(--i4)">${escapeHtml(u.ts || '')}</span>
           <b style="font-size:12px">${escapeHtml(u.from_name || '')}</b>
           <span style="font-size:11px;color:var(--i4)">${escapeHtml(u.from_addr || '')}</span>
+          ${mailTagHtml(u)}${threadBtnHtml(u) ? `<span style="margin-left:auto">${threadBtnHtml(u)}</span>` : ''}
         </div>
         <div style="font-size:12.5px;font-weight:600;margin-top:3px">${escapeHtml(u.subject || '(제목 없음)')}</div>
         ${u.fwd ? `<div style="font-size:11px;color:var(--i3);margin-top:3px;padding:4px 7px;background:var(--i8);border-radius:5px;line-height:1.5;overflow-wrap:anywhere">↪ ${escapeHtml(u.fwd.by)} 전달${u.fwd.from

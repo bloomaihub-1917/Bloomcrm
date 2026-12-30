@@ -13,6 +13,7 @@ import { autoVariant, draftFor, fillTemplate, flowStatus, pendingItems, stepVari
 import { aiDraftHtml } from '../../shared/mail/ai-mail-draft.js';
 import { resolveDue } from '../../shared/mail/follow-up.js';
 import { filterMail, mailActionsHtml, mailFilBar, mailStateHtml, mailToggleAttr, setMailDone } from '../../shared/mail/mail-mark.js';
+import { mailMetaLine } from '../../shared/mail/mail-thread.js';
 import { libItem, libItems } from '../../shared/mail/mail-templates.js';
 import { varChipsHtml } from '../../shared/mail/var-chips.js';
 import { CONF_SESSIONS, EVENT_LIST, SESSION_SPEAKERS, SPEAKER_CONTACTS, SPEAKER_LOGS, assignmentsFor, coOf, confCfg, contacts, contactsOfSpeaker, currentUser, getSpeakerById, leadOf, logsOfSpeaker, rolesOfSpeaker } from '../../state.js';
@@ -205,6 +206,7 @@ const spLogRow = (l) => `<details style="border-top:1px solid var(--i7);padding:
     <div style="font-size:var(--fs-10_5);color:var(--i4)">${escapeHtml(l.ts || '')} ▾</div>
   </div>
   <div style="font-size:var(--fs-10_5);color:var(--i4);margin-top:2px">${escapeHtml(l.counterpart || '')}</div>
+  ${mailMetaLine(l, [l.category || '기타'])}
   </summary>
   <div style="margin-top:6px;padding:9px 11px;background:var(--i8);border:1px solid var(--i6);border-radius:var(--rd-7);
     font-size:var(--fs-11_5);color:var(--i2);white-space:pre-wrap;line-height:1.6">${mailBodyHtml(l.body)}</div>

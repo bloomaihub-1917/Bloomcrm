@@ -1147,6 +1147,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS mail_unassigned_uniq ON mail_unassigned (event
 -- 보낸 사람이 아니라 이게 상대다(2026-12-07, db/migrations/add-mail-unassigned-to.js)
 ALTER TABLE mail_unassigned ADD COLUMN IF NOT EXISTS to_addrs TEXT;
 ALTER TABLE mail_unassigned ADD COLUMN IF NOT EXISTS cc_addrs TEXT;
+-- 메일 분류·스레드 링크 (2026-12-23, db/migrations/add-mail-tag-thread.js) — 메일 1통 = 기록 줄 1개라 그 줄에만 둔다
+-- mail_tag: 불참·취소·세금계산서·협찬·문의·반송 중 하나. category(받은 메일·회신·직원 발송·⚠ 확인)는 가져오기 칸이라 따로 둔다
+-- thread_url: 행사 공용 메일함 스레드 링크(화면은 https·메일 서비스 주소만 «스레드 열기»로 연다 — js/shared/mail/mail-thread.js)
+ALTER TABLE exhibitor_logs  ADD COLUMN IF NOT EXISTS mail_tag TEXT;
+ALTER TABLE exhibitor_logs  ADD COLUMN IF NOT EXISTS thread_url TEXT;
+ALTER TABLE speaker_logs    ADD COLUMN IF NOT EXISTS mail_tag TEXT;
+ALTER TABLE speaker_logs    ADD COLUMN IF NOT EXISTS thread_url TEXT;
+ALTER TABLE mail_unassigned ADD COLUMN IF NOT EXISTS mail_tag TEXT;
+ALTER TABLE mail_unassigned ADD COLUMN IF NOT EXISTS thread_url TEXT;
 
 /* ══════════════════════════════════════════════════════════════
    컨택 — TM/DM 차수 (2026-10-08)

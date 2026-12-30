@@ -11,6 +11,7 @@ import { exhIsEnglish, exhMailFileStep, exhMailSteps, exhStepVariants, fillExhTe
 import { exhContacts, exhFollowOf, exhLockNotice, exhLocked, exhMailCtx, exhNames } from '../../modules/exh-tab.js';
 import { aiDraftHtml, registerAiDraft } from '../../shared/mail/ai-mail-draft.js';
 import { filterMail, mailActionsHtml, mailFilBar, mailStateHtml, mailToggleAttr, setMailDone } from '../../shared/mail/mail-mark.js';
+import { mailMetaLine } from '../../shared/mail/mail-thread.js';
 import { libItem, exhLibItems } from '../../shared/mail/mail-templates.js';
 import { cleanHtml, htmlToText, looksHtml } from '../../shared/mail/html-body.js';
 import { pendingMarkMsg } from '../../shared/mail/pending-mark.js';
@@ -175,7 +176,7 @@ function dMailBox(x){
         ${mailDirPill(l)}${mailStateHtml('ex', l)}
         <div style="font-size:var(--fs-12);font-weight:${l.direction === 'in' && !l.read_at ? 800 : 600};flex:1;min-width:0">${escapeHtml(l.subject || '(제목 없음)')}</div>
         <div style="font-size:var(--fs-10_5);color:var(--i4)">${escapeHtml(l.ts || '')} ▾</div></div>
-      <div style="font-size:var(--fs-10_5);color:var(--i4);margin-top:2px">${escapeHtml(l.counterpart || '')}</div></summary>
+      <div style="font-size:var(--fs-10_5);color:var(--i4);margin-top:2px">${escapeHtml(l.counterpart || '')}</div>${mailMetaLine(l)}</summary>
       <div style="margin-top:6px;padding:9px 11px;background:var(--i8);border:1px solid var(--i6);border-radius:var(--rd-7);
         font-size:var(--fs-12);color:var(--i2);white-space:pre-wrap;line-height:1.6">${mailBodyHtml(l.body)}</div>${mailActionsHtml('ex', l)}</details>`).join('')
     : '<div style="font-size:var(--fs-11_5);color:var(--i5);padding:8px 2px">아직 주고받은 메일이 없어요</div>'}`;

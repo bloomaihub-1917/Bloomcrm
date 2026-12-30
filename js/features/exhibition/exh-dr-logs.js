@@ -7,6 +7,7 @@
 
 import { CO_DB, codeList, logsFor } from '../../state.js';
 import { escAttr, escapeHtml } from '../../utils.js';
+import { mailTagHtml, threadBtnHtml } from '../../shared/mail/mail-thread.js';
 import { daysSince } from './exh-calc.js';
 import { sct } from '../../modules/exh-drawer.js';
 import { addExhLog, answerExhLog, delExhLog, holdExhLog } from './exh-dr-actions.js';
@@ -34,10 +35,10 @@ function dLogs(x){
     return `<div style="padding:10px 11px;border-radius:var(--r);margin-bottom:6px;background:${unanswered ? 'var(--ab)' : 'var(--i9)'};border-left:3px solid ${unanswered ? 'var(--am)' : isInq ? 'var(--g)' : 'var(--i6)'}">
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">
         <span class="pill ${isInq ? (unanswered ? 'p-amber' : 'p-green') : 'p-gray'}">${isInq ? (unanswered ? (l.status === 'hold' ? '확인 중' : '답변 대기') : '답변 완료') : '기록'}</span>
-        ${l.category ? `<span class="pill p-gray">${escapeHtml(l.category)}</span>` : ''}
+        ${l.category ? `<span class="pill p-gray">${escapeHtml(l.category)}</span>` : ''}${mailTagHtml(l, [l.category])}
         ${l.channel ? `<span style="font-size:var(--fs-10_5);color:var(--i4)">${escapeHtml(l.channel)}</span>` : ''}
         ${l.counterpart ? `<span style="font-size:var(--fs-10_5);color:var(--i4)">· ${escapeHtml(l.counterpart)}</span>` : ''}
-        <span style="font-size:var(--fs-10_5);color:var(--i5);margin-left:auto">${escapeHtml(l.ts || '')}${unanswered && d > 0 ? ` · ${d}일 경과` : ''}</span>
+        <span style="font-size:var(--fs-10_5);color:var(--i5);margin-left:auto">${escapeHtml(l.ts || '')}${unanswered && d > 0 ? ` · ${d}일 경과` : ''}</span>${threadBtnHtml(l)}
       </div>
       ${l.subject ? `<div style="font-size:var(--fs-12_5);font-weight:700;margin-bottom:3px">${escapeHtml(l.subject)}</div>` : ''}
       ${l.body ? `<div style="font-size:var(--fs-12);color:var(--i2);white-space:pre-wrap;line-height:1.5">${escapeHtml(l.body)}</div>` : ''}
