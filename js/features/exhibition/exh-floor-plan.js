@@ -191,6 +191,7 @@ function legend(p, all){
     ${Object.entries(BOOTH_STATES).map(([k, v]) => `<span title="${escAttr(v.note)}"><i style="display:inline-block;width:10px;height:10px;background:${v.fill};border:1px ${v.dash ? 'dashed' : 'solid'} ${v.stroke};vertical-align:-1px"></i> ${v.label} ${cnt[k] || 0}</span>`).join('')}
     <span title="같은 번호가 두 칸에 있어요"><i style="display:inline-block;width:10px;height:10px;border:1.5px dotted var(--re);vertical-align:-1px"></i> 번호 겹침</span>
     <span><i style="display:inline-block;width:10px;height:10px;background:var(--pb);border:1px solid var(--pu);vertical-align:-1px"></i> 구역</span>
+    <span title="칸 오른쪽 위(자리가 없으면 아래) 알약 — 기업 부스 타입에 적힌 신청 크기(m). 주황은 도면 칸 크기와 다른 기업"><span class="fp-lg-size">3×3</span> 신청 크기 <span class="fp-lg-size diff">2×3</span> 칸 크기와 다름</span>
     <span style="color:var(--i4)">${canMove() ? '부스·구역을 끌어 옮기고, 눌러서 고르세요' : exhLocked() || fp.all ? '눌러서 고르세요' : '부스를 눌러 고르거나 배정하세요 · 옮기기·칸 추가·번호 고치기는 «도면 수정»'} · 눈금 ${GRID}m · 부스 줄 추가 시 통로 ${AISLE}m</span></div>`;
 }
 
@@ -220,16 +221,15 @@ function planSvg(p, all){
     const stroke = drafted ? 'var(--a)' : sel ? 'var(--ak)' : dup ? 'var(--re)' : grp ? st.fill : st.stroke;
     const name = ex.map(x => exhNames(x).ko).join(' / ');
     const fs = Math.min(b.w, b.h) * 0.22;
-    const maxCh = Math.max(3, Math.floor(b.w / (fs * 0.95)));
-    const short = name.length > maxCh ? name.slice(0, maxCh - 1) + '…' : name;
+    const size = sizeOfCells(ex, [b]);
     return `<g data-i="${i}" class="fp-booth" style="cursor:${canMove() ? 'move' : 'pointer'}">
       <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${fill}"${bg ? ' fill-opacity=".6"' : ''} stroke="${stroke}"
         stroke-width="${drafted ? 0.26 : sel ? 0.18 : dup ? 0.14 : 0.08}" ${drafted ? '' : dup ? 'stroke-dasharray="0.15 0.15"' : st.dash ? 'stroke-dasharray="0.3 0.2"' : ''}/>
       ${!ex.length && b.state === 'blocked' ? `<path d="M${b.x} ${b.y}L${b.x + b.w} ${b.y + b.h}M${b.x + b.w} ${b.y}L${b.x} ${b.y + b.h}" stroke="var(--re)" stroke-width="0.06" opacity=".6"/>` : ''}
       ${!ex.length && b.memo ? `<text x="${b.x + b.w / 2}" y="${b.y + b.h / 2 + fs * 0.9}" font-size="${fs * 0.8}" text-anchor="middle" fill="var(--i3)">${escapeHtml(String(b.memo).slice(0, Math.max(3, Math.floor(b.w / (fs * 0.85)))))}</text>` : ''}
       ${grp ? '' : `<text x="${b.x + 0.2}" y="${b.y + fs + 0.15}" font-size="${fs}" font-weight="700" fill="var(--i2)">${escapeHtml(b.no)}</text>`}
-      ${short && !grp ? `<text x="${b.x + b.w / 2}" y="${b.y + b.h / 2 + fs * 0.9}" font-size="${fs * 0.9}" text-anchor="middle" fill="var(--ak)">${escapeHtml(short)}</text>` : ''}
-      <title>${escapeHtml(b.no)} · ${b.w}×${b.h}m · ${st.label}${name ? ' · ' + escapeHtml(name) : ''}${ex.length ? ex.map(catOf).filter(Boolean).map(c => ' · ' + escapeHtml(c)).join('') : ''}${b.memo ? ' · ' + escapeHtml(b.memo) : ''}</title>
+      ${name && !grp ? nameLabel({ x: b.x, y: b.y, w: b.w, h: b.h }, String(b.no), fs, ex.map(x => shortCoName(exhNames(x).ko)).join(' / '), size, { bg: !!bg, max: fs * 1.05, weight: 400 }) : ''}
+      <title>${escapeHtml(b.no)} · ${b.w}×${b.h}m · ${st.label}${name ? ' · ' + escapeHtml(name) : ''}${size ? ` · 신청 ${escapeHtml(size.text)}${size.diff ? ' (칸 크기와 다름)' : ''}` : ''}${ex.length ? ex.map(catOf).filter(Boolean).map(c => ' · ' + escapeHtml(c)).join('') : ''}${b.memo ? ' · ' + escapeHtml(b.memo) : ''}</title>
     </g>`;
   }).join('');
   /* 고정 상태에선 손가락으로 도면을 밀어 스크롤할 수 있게(touch-action 기본), 수정 중에만 끌기용으로 막는다 */
@@ -338,18 +338,134 @@ function groupSvg(p, idx, x){
   const lx0 = Math.min(...row.map(b => b.x)), lx1 = Math.max(...row.map(b => b.x + b.w));
   const ly1 = rect ? y1 : Math.max(...row.map(b => b.y + b.h));
   const fs = Math.min(...bs.map(b => Math.min(b.w, b.h))) * 0.22;
-  const name = exhNames(x).ko;
-  const maxCh = Math.max(3, Math.floor((lx1 - lx0) / (fs * 1.0)));
-  const short = name.length > maxCh ? name.slice(0, maxCh - 1) + '…' : name;
   const sel = idx.includes(fp.sel);
   const sc = isConfirmed(x) ? BOOTH_STATES.confirmed.stroke : BOOTH_STATES.pending.stroke;
   const outline = rect
     ? `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="none" stroke="${sel ? 'var(--ak)' : sc}" stroke-width="${sel ? 0.18 : 0.12}"/>`
     : bs.map(b => `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="none" stroke="${sc}" stroke-width="0.1"/>`).join('');
+  const no = groupNo(bs, x);
   return `<g style="pointer-events:none">${outline}
-    <text x="${x0 + 0.2}" y="${y0 + fs + 0.15}" font-size="${fs}" font-weight="700" fill="var(--i2)">${escapeHtml(groupNo(bs, x))}</text>
-    <text x="${(lx0 + lx1) / 2}" y="${(y0 + ly1) / 2 + fs * 0.9}" font-size="${fs * 1.05}" font-weight="700" text-anchor="middle" fill="var(--ak)">${escapeHtml(short)}</text>
+    <text x="${x0 + 0.2}" y="${y0 + fs + 0.15}" font-size="${fs}" font-weight="700" fill="var(--i2)">${escapeHtml(no)}</text>
+    ${nameLabel({ x: lx0, y: y0, w: lx1 - lx0, h: ly1 - y0 }, no, fs, shortCoName(exhNames(x).ko), sizeOfCells([x], bs), { bg: bgOn(p), max: fs * 1.3, weight: 700 })}
   </g>`;
+}
+
+/* ── 도면 위 기업명·신청 크기(오너 12-30 «글자가 다 안 보여», «3x2로 신청했는지 2x2인지 안 보여») ──
+   · 기업명은 잘라 «…»로 두지 않는다. 칸(묶음) 안 번호 줄 아래 자리에 맞춰 줄을 나누고(띄어쓰기에서 먼저, 안 되면 글자 사이),
+     그래도 안 들어가면 글자를 줄인다 — NAME_MIN(m)까지. 그 크기로도 안 들어가는 이름만 마지막 줄 끝을 «…»로(전체 이름은 칸 툴팁).
+   · (주)·㈜·주식회사 같은 법인격은 도면 글자에서만 뺀다 — 기업명 값·목록·툴팁은 그대로.
+   · 신청 크기는 기업의 부스 타입(exhibitors.booth_type — «조립부스 (2*3)», «친환경 특별관 6㎡»)에 적힌 크기 그대로다.
+     도면 칸 크기(b.w×b.h m)와 다르면 주황 알약으로 — 칸은 3×3인데 2×3·2×2로 신청한 기업이 한눈에 보이게. 새로 적는 칸은 없다.
+   · 밑그림이 깔려 있으면 글자 뒤에 반투명 흰 바탕을 깐다 */
+const NAME_MIN = 0.5;   // 기업명 최소 글자 크기(m) — 3m 칸 번호 글자(0.66m)의 3/4쯤. 이보다 작게는 줄이지 않는다
+const LINE_H = 1.15;    // 기업명 줄 간격(글자 크기 배)
+/* 도면에 쓰는 짧은 이름 — 법인격만 뺀다. 빼고 나서 비면 원래 이름 */
+function shortCoName(name){
+  const s = String(name || '').trim();
+  const t = s.replace(/\(주\)|㈜|\(유\)|\(사\)|\(재\)/g, ' ')
+    .replace(/(^|\s)(주식회사|유한회사|사단법인|재단법인)(?=\s|$)/g, ' ')
+    .replace(/^(주식회사|유한회사)|(주식회사|유한회사)$/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+  return t || s;
+}
+/* 부스 타입 이름에 적힌 크기 — «(2*3)»·«2x3»·«2×3» → { w:2, h:3 }, «6㎡»·«6sqm» → { area:6 }. 크기가 안 적힌 타입(Self-Construction 등)은 null */
+function boothTypeSize(t){
+  const s = String(t || '');
+  let m = s.match(/(\d+(?:\.\d+)?)\s*m?\s*[*xX×]\s*(\d+(?:\.\d+)?)/);
+  if(m) return { w: +m[1], h: +m[2], area: m[1] * m[2], text: `${m[1]}×${m[2]}` };
+  m = s.match(/(\d+(?:\.\d+)?)\s*(㎡|m²|m2|sqm)/i);
+  return m ? { area: +m[1], text: `${m[1]}㎡` } : null;
+}
+/* 칸 하나와 신청 크기가 다른가 — 가로·세로는 돌려 놓은 것도 같다고 본다. 넓이만 적힌 타입은 넓이로 */
+function sizeDiffers(sz, b){
+  if(sz.w) return !((sz.w === +b.w && sz.h === +b.h) || (sz.w === +b.h && sz.h === +b.w));
+  return Math.abs(sz.area - b.w * b.h) > 0.01;
+}
+/* 이 칸(들)에 든 기업들의 신청 크기 — 글자 «2×3»(기업마다 다르면 «2×3/3×3»)와 칸 크기와 다른지. 아무도 크기가 없으면 null */
+function sizeOfCells(ex, cells){
+  const szs = ex.map(x => boothTypeSize(x.booth_type)).filter(Boolean);
+  if(!szs.length) return null;
+  return { text: [...new Set(szs.map(s => s.text))].join('/'), diff: szs.some(s => cells.some(b => sizeDiffers(s, b))) };
+}
+/* 글자 폭(m) — 화면 글꼴로 캔버스에서 잰다 */
+let measureCtx = null, measureFam = '';
+function textW(s, fs, weight){
+  if(!measureCtx){
+    measureCtx = document.createElement('canvas').getContext('2d');
+    measureFam = getComputedStyle(document.body).fontFamily || 'sans-serif';
+  }
+  measureCtx.font = `${weight} 100px ${measureFam}`;
+  return measureCtx.measureText(s).width / 100 * fs * 1.04;   // 4%는 렌더링 차이 여유
+}
+/* 줄 나누기 — 넓이 maxW 안에 maxLines줄로 들어가면 줄 배열, 아니면 null.
+   keep = 띄어쓰기에서만 나눈다(한 낱말이 넓이를 넘으면 null). 아니면 글자 사이 어디서나 */
+function wrapLines(s, maxW, fs, weight, maxLines, keep){
+  const toks = keep ? s.split(' ') : Array.from(s);
+  const lines = []; let cur = '';
+  for(const tk of toks){
+    const cand = cur ? (keep ? `${cur} ${tk}` : cur + tk) : tk.trimStart();
+    if(!cand) continue;
+    if(textW(cand, fs, weight) <= maxW){ cur = cand; continue; }
+    if(!cur || textW(tk.trim(), fs, weight) > maxW) return null;
+    lines.push(cur.trim()); cur = tk.trim();
+    if(lines.length >= maxLines) return null;
+  }
+  if(cur.trim()) lines.push(cur.trim());
+  return lines.length <= maxLines ? lines : null;
+}
+/* 이름을 넓이 w·높이 h 자리에 맞춘다 → { fs, lines, cut }. 큰 글자부터 NAME_MIN까지 내려가며 처음 맞는 크기 */
+function fitName(s, w, h, max, weight){
+  const sizes = [];
+  for(let fs = Math.max(NAME_MIN, max); fs > NAME_MIN + 1e-9; fs -= 0.05) sizes.push(fs);
+  sizes.push(NAME_MIN);
+  /* 차례: ① 낱말을 자르지 않고 큰 글자(최대의 85%까지) ② 글자 사이에서 나누되 마지막 줄에 한 글자만 남기지 않고(«티케이/티» 안 함)
+     ③ 그래도 없으면 낱말 그대로 최소 크기까지 ④ 글자 사이 아무 데서나. 짧은 이름이 낱말을 지키느라 최소 크기로 작아지지 않게 */
+  const orphan = (ls) => ls.length > 1 && Array.from(ls[ls.length - 1]).length < 2;
+  const passes = [[true, sizes.filter(fs => fs >= max * 0.85 - 1e-9), false], [false, sizes, true], [true, sizes, false], [false, sizes, false]];
+  for(const [keep, list, noOrphan] of passes) for(const fs of list){
+    const n = Math.max(1, Math.floor(h / (fs * LINE_H)));
+    const lines = wrapLines(s, w, fs, weight, n, keep);
+    if(lines && !(noOrphan && orphan(lines))) return { fs, lines, cut: false };
+  }
+  /* 최소 크기로도 안 들어간다 — 들어가는 줄까지만, 마지막 줄 끝을 «…» */
+  const n = Math.max(1, Math.floor(h / (NAME_MIN * LINE_H)));
+  const lines = []; let rest = Array.from(s);
+  while(rest.length && lines.length < n){
+    let k = 1;
+    while(k < rest.length && textW(rest.slice(0, k + 1).join(''), NAME_MIN, weight) <= w) k++;
+    lines.push(rest.slice(0, k).join('').trim()); rest = rest.slice(k);
+  }
+  if(rest.length){
+    let last = lines[lines.length - 1];
+    while(last.length > 1 && textW(last + '…', NAME_MIN, weight) > w) last = last.slice(0, -1);
+    lines[lines.length - 1] = last + '…';
+  }
+  return { fs: NAME_MIN, lines, cut: true };
+}
+/* 칸(또는 묶음) 네모 r 안에 «신청 크기 알약 + 기업명 여러 줄»을 그린다. 번호는 부르는 쪽이 왼쪽 위에 이미 쓴다(no·nfs는 자리 재기용).
+   크기 알약은 번호 오른쪽에 자리가 있으면 같은 줄 오른쪽 끝, 없으면 맨 아래 가운데. 이름은 번호 줄과 알약 사이 가운데 */
+function nameLabel(r, no, nfs, name, size, { bg, max, weight }){
+  const PAD = 0.15, rowH = nfs + 0.25;
+  let tag = '', bottom = 0;
+  if(size){
+    const sfs = nfs * 0.7, sw = textW(size.text, sfs, 700) + 0.24, sh = sfs + 0.16;
+    const right = 0.2 + textW(no, nfs, 700) + 0.15 + sw <= r.w - PAD;
+    const tx = right ? r.x + r.w - PAD - sw : r.x + (r.w - sw) / 2;
+    const ty = right ? r.y + 0.12 : r.y + r.h - PAD - sh;
+    if(!right) bottom = sh + 0.05;
+    tag = `<rect class="fp-size-bg" x="${tx}" y="${ty}" width="${sw}" height="${sh}" rx="${sh / 2}" fill="${size.diff ? 'var(--am)' : bg ? 'var(--W)' : 'none'}"${size.diff ? '' : ' stroke="var(--i4)" stroke-width="0.04"'}/>
+      <text class="fp-size" x="${tx + sw / 2}" y="${ty + sh / 2 + sfs * 0.36}" font-size="${sfs}" font-weight="700" text-anchor="middle" fill="${size.diff ? 'var(--W)' : 'var(--i3)'}">${escapeHtml(size.text)}</text>`;
+  }
+  const aw = r.w - PAD * 2, ah = r.h - rowH - PAD - bottom;
+  const f = fitName(name, aw, ah, max, weight);
+  const lh = f.fs * LINE_H, cx = r.x + r.w / 2;
+  const top = r.y + rowH + (ah - lh * f.lines.length) / 2;
+  const back = bg ? (() => {
+    const lw = Math.max(...f.lines.map(l => textW(l, f.fs, weight)));
+    return `<rect class="fp-name-bg" x="${cx - lw / 2 - 0.12}" y="${top - 0.04}" width="${lw + 0.24}" height="${lh * f.lines.length + 0.08}" rx="0.12" fill="var(--W)" fill-opacity=".85"/>`;
+  })() : '';
+  const tsp = f.lines.map((l, k) => `<tspan x="${cx}" y="${top + lh * k + f.fs * 0.92}">${escapeHtml(l)}</tspan>`).join('');
+  return `${tag}${back}<text class="fp-name" font-size="${f.fs}"${weight === 700 ? ' font-weight="700"' : ''} text-anchor="middle" fill="var(--ak)">${tsp}</text>`;
 }
 
 /* 묶음 위에 쓰는 번호 — 쉼표 없는 번호는 적힌 그대로(417-422), 떨어진 번호는 이 묶음 칸들만(359, 415-416 중 «415-416») */

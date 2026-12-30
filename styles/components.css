@@ -1527,6 +1527,9 @@ body:has(.mw.on) #health-toast{display:none}
 .fp-canvas.fp-editing{outline:2px solid var(--am);outline-offset:2px}
 /* 배치도 «⬇ 엑셀 다운로드» — PC는 툴바 오른쪽 끝, 좁으면 줄바꿈되어 다음 줄 오른쪽(고정·수정·보기 어느 상태든 보인다) */
 .fp-xlsx{margin-left:auto;white-space:nowrap}
+/* 범례의 신청 크기 알약 — 도면 칸 위 알약(exh-floor-plan.js nameLabel)과 같은 모양. diff = 칸 크기와 다름(주황) */
+.fp-lg-size{display:inline-block;font-size:var(--fs-10);font-weight:700;line-height:1.3;padding:0 5px;border-radius:var(--rd-pill);border:1px solid var(--i4);color:var(--i3);vertical-align:0}
+.fp-lg-size.diff{background:var(--am);border-color:var(--am);color:var(--W)}
 
 /* ── 전시 기업리스트 «현황 공유» 보기 (exh-share-view.js) ──
    업무용 표 한 장: 색은 상태에만(초록 완료·주황 확인·빨강 없음·파랑 부분·회색 해당 없음), 배지·칩·체크 모양은 하나씩,
