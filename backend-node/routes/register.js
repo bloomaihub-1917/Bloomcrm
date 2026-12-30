@@ -153,13 +153,46 @@ const missingFor = (role, v) => fieldsFor(role).some((f) => f.need && !v[f.k])
      type  text 한 줄 · area 여러 줄 · select 하나 선택 · multi 복수 선택 · check 체크(동의). 저장값은 선택지의 국문
    기본 5칸과 응답이 들어온 칸은 k를 못 바꾸고 지우는 대신 숨긴다 — 홈페이지 폼과 옛 응답이 그 이름을 쓴다.
    홈페이지 JSON 제출(/submit)은 목록과 상관없이 예전 검사(missingFor) 그대로 — 홈페이지가 모르는 새 필수 칸에 막히지 않게 */
-const KINDS = ['text', 'area', 'select', 'multi', 'check'];
+/* number 숫자만(0~999, 세팅·철수 시간(분) 같은 것) · note 안내 글(받는 값 없음 — ko/en이 곧 보여 줄 글).
+   항목마다 hint·hintEn(칸 아래 작은 도움말)도 둘 수 있다. 셋 다 쓰지 않은 링크의 신청서는 예전과 바이트까지 같다 */
+const KINDS = ['text', 'area', 'select', 'multi', 'check', 'number', 'note'];
+const NUM = /^\d{1,3}$/;
 const BASE_KEYS = FIELDS.map((f) => f.k);
 const FIXED_KEYS = ['name', 'org', 'email'];   // 늘 보이고 필수 — 연락처를 만들 수 있어야 한다
 const RESERVED = new Set([...BASE_KEYS, 'consent', 'website', 'extra', '신청언어']);
 const MAX_ITEMS = 28;   // extra는 30개까지 받는다(cleanExtra) — 신청언어 자리를 남긴다
 const CHECK_VALUE = '동의';
-const defaultItems = (role) => [
+
+/* ── 참가기업 데모 신청(참가 유형 «데모», 2026-12-30 오너) ──
+   강의 사이 10분, 제2전시장 이벤트인사이트 클래스 무대에서 참가기업이 제품·기술을 소개한다.
+   «데모» 링크는 받을 항목을 저장하지 않아도 이 목록으로 그리고(오너가 «받을 항목»에서 고칠 수 있다),
+   접수 완료 화면도 «참가 확정» 대신 데모 안내를 쓴다. 확정하면 참가 유형 «데모»로 들어간다 —
+   전시 진행관리 자동 추가는 전시 유형만 하니(EXH_ROLES) 데모만 신청한 기업은 전시 참가기업이 되지 않는다.
+   홍보영상은 파일을 받지 않고 링크로 받는다(신청서에 파일 올리기 없음). */
+const DEMO_ROLE = '데모';
+const isDemo = (role) => role === DEMO_ROLE;
+const DEMO_ITEMS = [
+  { k: '안내', type: 'note', ko: '강의 사이 10분 동안 제2전시장 이벤트인사이트 클래스 무대에서 제품과 기술을 직접 소개하는 자리입니다. 접수 후 일정을 조율해 따로 안내드립니다.',
+    en: 'A 10-minute slot between lectures on the Event Insight Class stage in Exhibition Hall 2 to present your products and technology in person. After we receive your application, we will coordinate the schedule and contact you separately.' },
+  { k: 'org', ko: '기업명', en: 'Company name', need: true, base: true },
+  { k: 'name', ko: '담당자 이름', en: 'Contact person', need: true, base: true },
+  { k: 'phone', ko: '연락처', en: 'Phone', need: true, base: true },
+  { k: 'email', ko: '이메일', en: 'Email', need: true, base: true },
+  { k: 'title', ko: '직함', en: 'Job title', hidden: true, base: true },
+  { k: '시연 품목·내용', ko: '시연 품목·내용', en: 'Product / demo content', type: 'area', need: true },
+  { k: '희망 날짜', ko: '희망 날짜', en: 'Preferred date', type: 'select', need: true,
+    opts: [{ ko: '1월 26일(화)', en: 'Jan 26 (Tue)' }, { ko: '1월 27일(수)', en: 'Jan 27 (Wed)' }, { ko: '상관없음', en: 'Either day' }] },
+  { k: '세팅 시간(분)', ko: '무대 세팅에 걸리는 시간(분)', en: 'Stage setup time (minutes)', type: 'number', need: true },
+  { k: '철수 시간(분)', ko: '철수에 걸리는 시간(분)', en: 'Teardown time (minutes)', type: 'number' },
+  { k: '필요 장비', ko: '필요한 장비', en: 'Equipment needed', type: 'multi',
+    opts: [{ ko: '전원', en: 'Power' }, { ko: '마이크', en: 'Microphone' }, { ko: '화면', en: 'Screen' }, { ko: '음향', en: 'Sound' }] },
+  { k: '홍보영상 링크', ko: '기업 홍보영상 링크', en: 'Company promo video link',
+    hint: '홍보영상은 30초 이내로 보내 주세요.', hintEn: 'Please keep the promo video within 30 seconds.' },
+  { k: '참고 자료 링크', ko: '참고 자료 링크', en: 'Reference material link' },
+  { k: '요청사항', ko: '요청사항', en: 'Requests', type: 'area' },
+].map((i) => ({ type: 'text', need: false, hidden: false, opts: [], ...i }));
+
+const defaultItems = (role) => isDemo(role) ? DEMO_ITEMS.map((i) => ({ ...i, opts: i.opts.map((o) => ({ ...o })) })) : [
   ...fieldsFor(role).map((f) => ({ k: f.k, ko: f.ko, en: f.en, type: 'text', need: !!f.need, hidden: false, opts: [], base: true })),
   ...(isVisitor(role) ? [
     { k: '참관목적', ko: V.ko.purpose, en: V.en.purpose, type: 'select', need: true, hidden: false, opts: PURPOSES.map((p) => ({ ko: p.ko, en: p.en })) },
@@ -178,6 +211,8 @@ const parseItems = (s) => {
   return Array.isArray(a) && a.length ? a : null;
 };
 const itemsOf = (row) => parseItems(row.fields) || defaultItems(row.role);
+/* 신청서를 목록으로 그릴지 — 저장한 목록이 있거나 «데모» 링크(기본 목록이 곧 데모 신청서). 나머지는 null = 예전 칸 그대로 */
+const formItems = (row) => parseItems(row.fields) || (isDemo(row.role) ? defaultItems(row.role) : null);
 /* 편집 창용 — 응답에는 있는데 목록에 없는 key(홈페이지 폼이 보낸 칸 등)를 숨긴 항목으로 붙인다.
    잠긴 채로 보여야 이름을 겹쳐 쓰지 않고, 되살려 CRM 신청서에도 받을 수 있다 */
 const withAnswered = (items, ans) => [...items, ...Object.keys(ans)
@@ -219,7 +254,11 @@ function cleanItems(input, role, prev, ans) {
     /* 복수 선택 값은 쉼표로 이어 저장한다(cleanExtra) — 선택지에 쉼표가 있으면 다시 읽을 때 갈라진다 */
     if (type === 'multi' && opts.some((o) => o.ko.includes(','))) return { error: `«${ko}»의 선택지에 쉼표(,)를 쓸 수 없어요 — 복수 선택은 쉼표로 이어 저장해요` };
     const fixed = FIXED_KEYS.includes(k), hidden = !fixed && !!x.hidden;
-    out.push({ k, ko, en: clip(x.en, 80), type, need: fixed || (!hidden && !!x.need), hidden, opts, ...(base ? { base: true } : {}) });
+    /* 안내 글은 길게(문단), 받는 값이 없으니 필수가 없다. 도움말은 값이 있을 때만 붙인다 — 안 쓴 링크의 저장 모양은 예전 그대로 */
+    const note = type === 'note';
+    const hint = note ? '' : clip(x.hint, 200), hintEn = note ? '' : clip(x.hintEn, 200);
+    out.push({ k, ko: note ? clip(x.ko, 600) || ko : ko, en: clip(x.en, note ? 600 : 80), type, need: !note && (fixed || (!hidden && !!x.need)), hidden, opts,
+      ...(hint ? { hint } : {}), ...(hintEn ? { hintEn } : {}), ...(base ? { base: true } : {}) });
   }
   /* 기본 5칸이 빠졌으면 숨김으로, 응답이 든 칸을 지웠으면 숨김으로 되살린다(옛 응답의 라벨이 남게) */
   def.filter((i) => i.base && !seen.has(i.k)).forEach((i) => {
@@ -236,7 +275,7 @@ function itemsRow(b, items, role, lang) {
   const v = cleanRow(b && { ...b, extra: null });
   items.filter((i) => i.base && i.hidden).forEach((i) => { v[i.k] = ''; });
   const ex = {};
-  items.filter((i) => !i.base && !i.hidden).forEach((it) => {
+  items.filter((i) => !i.base && !i.hidden && i.type !== 'note').forEach((it) => {
     const raw = b && b['x.' + it.k];
     const one = String(Array.isArray(raw) ? raw[0] || '' : raw || '');
     if (it.type === 'select') { const o = it.opts.find((p) => p.ko === one); if (o) ex[it.k] = o.ko; }
@@ -245,6 +284,8 @@ function itemsRow(b, items, role, lang) {
       const sel = it.opts.filter((p) => got.includes(p.ko)).map((p) => p.ko);
       if (sel.length) ex[it.k] = sel;
     } else if (it.type === 'check') { if (one) ex[it.k] = CHECK_VALUE; }
+    /* 숫자는 앞뒤 빈칸만 떼고 그대로 둔다 — 숫자가 아니면 itemsInvalid가 되돌린다(적은 값은 다시 보여 준다) */
+    else if (it.type === 'number') ex[it.k] = clip(one, 20);
     else ex[it.k] = it.type === 'text' ? clip(one, 200) : one;
   });
   if (isVisitor(role)) ex.신청언어 = lang;
@@ -253,7 +294,9 @@ function itemsRow(b, items, role, lang) {
   return v;
 }
 const itemVal = (it, v) => (it.base ? v[it.k] : (v.extra || {})[it.k]) || '';
-const itemsMissing = (items, v) => items.some((it) => !it.hidden && it.need && !itemVal(it, v));
+const itemsMissing = (items, v) => items.some((it) => !it.hidden && it.need && it.type !== 'note' && !itemVal(it, v));
+/* 숫자 칸에 숫자 아닌 값 — 처음 걸린 항목(라벨 글자에 쓴다). 브라우저 검사를 건너뛰고 보내도 서버가 막는다 */
+const itemsInvalid = (items, v) => items.find((it) => !it.hidden && !it.base && it.type === 'number' && itemVal(it, v) && !NUM.test(String(itemVal(it, v)))) || null;
 /* 저장값(국문) → 보이는 글자(국·영) */
 const optLabel = (it, val, lang) => {
   if (it.type !== 'select' && it.type !== 'multi') return val;
@@ -309,7 +352,7 @@ const shape = (r) => ({
   enabled: r.enabled === 'yes', created_at: r.created_at || '', created_by: r.created_by || '',
   submits: Number(r.submits) || 0, last_at: r.last_at || '',
   /* 받을 항목 — custom: 링크에 저장한 목록이 있나(없으면 기본 칸) */
-  items: itemsOf(r), custom: !!parseItems(r.fields),
+  items: itemsOf(r), custom: !!parseItems(r.fields) || isDemo(r.role),
   /* 헤더 이미지 파일 이름 — 비면 헤더 없음 */
   header: r.header || '',
   /* 구글 시트 전송 { type, tab } — null이면 안 보냄(lib/sheet-webhook.js) */
@@ -530,7 +573,7 @@ async function acceptWith(client, id, by) {
     const today = kstStamp(Date.now()).slice(0, 10);
     /* 링크에 받을 항목 목록이 있으면 메모 줄을 그 라벨·순서로 */
     const lk = sub.token ? (await client.query('SELECT fields FROM register_links WHERE token = $1', [sub.token])).rows[0] : null;
-    const note = [[`${viaOf(sub.via)[2]}(${sub.created_at})`, v.memo].filter(Boolean).join(' — '), extraLines(v, lk ? parseItems(lk.fields) : null)]
+    const note = [[`${viaOf(sub.via)[2]}(${sub.created_at})`, v.memo].filter(Boolean).join(' — '), extraLines(v, lk ? formItems({ fields: lk.fields, role: sub.role }) : null)]
       .filter(Boolean).join('\n');
     /* 같은 행사·같은 유형으로 이미 있으면 그 줄을 확정하고 메모를 덧붙인다 */
     const dup = (await client.query(`SELECT id, note, confirmed_at FROM participations
@@ -748,15 +791,27 @@ const L = {
     doneLead: (ev) => `${ev} 참가 신청이 정상적으로 접수되었습니다.`,
     doneNext: '사무국에서 신청 내용을 확인한 후, 기재하신 이메일로 참가 확정 및 행사 안내를 보내드릴 예정입니다.',
     doneSum: '접수 내용', doneAt: '접수 일시', doneClose: '신청해 주셔서 감사합니다. 이 창은 닫으셔도 됩니다.',
-    gone: '유효하지 않은 링크이거나 신청이 마감되었습니다. 행사 사무국으로 문의해 주시기 바랍니다.' },
+    gone: '유효하지 않은 링크이거나 신청이 마감되었습니다. 행사 사무국으로 문의해 주시기 바랍니다.',
+    badNum: (lab) => `«${lab}»에는 숫자만 적어 주세요 (0~999)` },
   en: { sub: 'Registration', consent: 'I agree that the information above may be collected and used to run this event (notices and contact). It is kept in the organizer\'s database and deleted on request.',
     send: 'Submit', need: 'Please fill in the required fields', badMail: 'Please check your email address', noConsent: 'Please agree to the data collection notice',
     done: 'Registration received', fail: 'We were unable to process your registration due to a temporary error. Please try again shortly.',
     doneLead: (ev) => `Your registration for ${ev} has been successfully received.`,
     doneNext: 'Our secretariat will review your submission and send confirmation and event details to the email address you provided.',
     doneSum: 'Submission summary', doneAt: 'Received', doneClose: 'Thank you for registering. You may now close this window.',
-    gone: 'This link is no longer valid or registration has closed. Please contact the event secretariat.' },
+    gone: 'This link is no longer valid or registration has closed. Please contact the event secretariat.',
+    badNum: (lab) => `Please enter numbers only for “${lab}” (0–999)` },
 };
+/* «데모» 링크의 제목·접수 완료 문구 — «참가 확정»을 약속하지 않는다(선정·일정은 사무국이 조율해 따로 안내) */
+const DEMO_L = {
+  ko: { sub: '참가기업 데모 신청', done: '데모 신청이 접수되었습니다',
+    doneLead: (ev) => `${ev} 참가기업 데모 신청이 정상적으로 접수되었습니다.`,
+    doneNext: '데모는 강의 사이 10분 동안 제2전시장 이벤트인사이트 클래스 무대에서 진행됩니다. 사무국에서 신청 내용을 확인한 뒤 일정을 조율해 기재하신 연락처로 따로 안내드리겠습니다.' },
+  en: { sub: 'Exhibitor Demo Application', done: 'Demo application received',
+    doneLead: (ev) => `Your exhibitor demo application for ${ev} has been successfully received.`,
+    doneNext: 'Demos take place in 10-minute slots between lectures on the Event Insight Class stage in Exhibition Hall 2. Our secretariat will review your application, coordinate the schedule and contact you separately.' },
+};
+const textsFor = (row, lang) => (isDemo(row && row.role) ? { ...L[lang], ...DEMO_L[lang] } : L[lang]);
 const langOf = (q) => (q === 'en' ? 'en' : 'ko');
 const period = (a, b) => [a, b].filter(Boolean).filter((x, i, arr) => arr.indexOf(x) === i).join(' ~ ');
 
@@ -783,30 +838,42 @@ function visitorFields(lang, pick) {
 
 /* 받을 항목 하나 → 신청서 칸. 기본 5칸은 예전과 같은 input(name=key), 나머지는 name=«x.<보내는 이름>» */
 const MULTI_HINT = { ko: '(여러 개 고를 수 있어요)', en: '(Multiple selection allowed)' };
+/* 안내 글·칸 아래 도움말·숫자 칸 — 이걸 쓰는 신청서에만 붙인다(안 쓰는 링크는 예전과 같은 바이트) */
+const ITEM_CSS = `
+  .note { margin:0 0 4px; padding:12px 14px; background:#eff6ff; border:1px solid #dbeafe; border-radius:10px; color:#1e3a8a; font-size:14px; white-space:pre-line; }
+  .fhint { font-size:12.5px; color:var(--dim); margin:-2px 0 6px; }
+  input.num { max-width:180px; }`;
+const itemsCss = (items) => (items && items.some((it) => !it.hidden && (it.type === 'note' || it.type === 'number' || it.hint || it.hintEn)) ? ITEM_CSS : '');
+const hintOf = (it, lang) => {
+  const h = lang === 'en' ? it.hintEn || it.hint : it.hint;
+  return h ? `<div class="fhint">${esc(h)}</div>` : '';
+};
 function itemField(it, i, lang, vals) {
   const lab = esc(it[lang] || it.ko), req = it.need ? '<span class="req">*</span>' : '', id = `f-${i}`;
-  const val = String(itemVal(it, vals));
+  if (it.type === 'note') return `<p class="note">${lab}</p>`;
+  const val = String(itemVal(it, vals)), hint = hintOf(it, lang);
   if (it.base) {
     const f = FIELDS.find((x) => x.k === it.k);
-    return `<label for="${id}">${lab}${req}</label><input id="${id}" name="${f.k}" maxlength="${f.max}"${it.need ? ' required' : ''} type="${f.type || 'text'}" value="${esc(val)}" autocomplete="${{ name: 'name', org: 'organization', title: 'organization-title', email: 'email', phone: 'tel' }[f.k] || 'off'}">`;
+    return `<label for="${id}">${lab}${req}</label>${hint}<input id="${id}" name="${f.k}" maxlength="${f.max}"${it.need ? ' required' : ''} type="${f.type || 'text'}" value="${esc(val)}" autocomplete="${{ name: 'name', org: 'organization', title: 'organization-title', email: 'email', phone: 'tel' }[f.k] || 'off'}">`;
   }
   const name = esc('x.' + it.k), need = it.need ? ' required' : '';
-  if (it.type === 'area') return `<label for="${id}">${lab}${req}</label><textarea id="${id}" name="${name}" maxlength="2000"${need}>${esc(val)}</textarea>`;
+  if (it.type === 'number') return `<label for="${id}">${lab}${req}</label>${hint}<input class="num" id="${id}" name="${name}" type="number" inputmode="numeric" min="0" max="999" step="1" value="${esc(val)}"${need}>`;
+  if (it.type === 'area') return `<label for="${id}">${lab}${req}</label>${hint}<textarea id="${id}" name="${name}" maxlength="2000"${need}>${esc(val)}</textarea>`;
   if (it.type === 'check') return `<label class="consent"><input type="checkbox" id="${id}" name="${name}" value="${CHECK_VALUE}"${need}${val ? ' checked' : ''}>${lab}${req}</label>`;
   if (it.type === 'select' || it.type === 'multi') {
     const multi = it.type === 'multi', sel = new Set(multi ? val.split(', ') : [val]);
-    return `<label>${lab}${req}${multi ? ` <span class="hint">${esc(MULTI_HINT[lang])}</span>` : ''}</label>
+    return `<label>${lab}${req}${multi ? ` <span class="hint">${esc(MULTI_HINT[lang])}</span>` : ''}</label>${hint}
     <div class="chips">${it.opts.map((o, j) => `<label class="chip" for="${id}-${j}"><input type="${multi ? 'checkbox' : 'radio'}" id="${id}-${j}" name="${name}" value="${esc(o.ko)}"${!multi && it.need ? ' required' : ''}${sel.has(o.ko) ? ' checked' : ''}>${esc(o[lang] || o.ko)}</label>`).join('')}</div>`;
   }
-  return `<label for="${id}">${lab}${req}</label><input id="${id}" name="${name}" maxlength="200" type="text" value="${esc(val)}"${need}>`;
+  return `<label for="${id}">${lab}${req}</label>${hint}<input id="${id}" name="${name}" maxlength="200" type="text" value="${esc(val)}"${need}>`;
 }
 
 function formPage(row, lang, vals = {}, error = '', base = '') {
-  const t = L[lang], hero = heroImg(row, base);
+  const t = textsFor(row, lang), hero = heroImg(row, base);
   const head = `${hero}<div class="lang"><a href="?lang=ko" class="${lang === 'ko' ? 'on' : ''}">한국어</a><a href="?lang=en" class="${lang === 'en' ? 'on' : ''}">English</a></div>
     <h1>${esc(row.event_name || '')}</h1>
     <div class="meta">${esc(row.title || t.sub)}${period(row.date_start, row.date_end) ? ' · ' + esc(period(row.date_start, row.date_end)) : ''}${row.location ? ' · ' + esc(row.location) : ''}</div>`;
-  const items = parseItems(row.fields);
+  const items = formItems(row);
   const fields = items ? items.map((it, i) => (it.hidden ? '' : itemField(it, i, lang, vals))).join('') : fieldsFor(row.role).map((f) => {
     const lab = `<label for="f-${f.k}">${esc(f[lang])}${f.need ? '<span class="req">*</span>' : ''}</label>`;
     const attrs = `id="f-${f.k}" name="${f.k}" maxlength="${f.max}"${f.need ? ' required' : ''}`;
@@ -820,15 +887,15 @@ function formPage(row, lang, vals = {}, error = '', base = '') {
       <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
       <label class="consent"><input type="checkbox" name="consent" value="yes" required>${esc(t.consent)}</label>
       <button type="submit">${esc(t.send)}</button>
-    </form></div>`, lang, hero ? HERO_CSS : '');
+    </form></div>`, lang, (hero ? HERO_CSS : '') + itemsCss(items));
 }
 
 /* 접수 완료 — 무엇이 어디로 접수됐는지 보여 준다(나중에 «제대로 냈나» 묻는 일이 줄도록) */
 function donePage(row, v, lang) {
-  const t = L[lang], vt = V[lang], pick = v._pick || {};
+  const t = textsFor(row, lang), vt = V[lang], pick = v._pick || {};
   const pur = PURPOSES.find((p) => p.k === pick.purpose);
   const prefLab = (pick.pref || []).map((ko) => (PREF_FIELDS.find((f) => f.ko === ko) || {})[lang] || ko).join(', ');
-  const items = parseItems(row.fields);
+  const items = formItems(row);
   const sum = items ? items.filter((it) => !it.hidden && itemVal(it, v))
     .map((it) => `<tr><th>${esc(it[lang] || it.ko)}</th><td>${esc(optLabel(it, itemVal(it, v), lang))}</td></tr>`).join('') : fieldsFor(row.role).filter((f) => v[f.k]).map((f) => `<tr><th>${esc(f[lang])}</th><td>${esc(v[f.k])}</td></tr>`).join('')
     + (pur ? `<tr><th>${esc(vt.purpose)}</th><td>${esc(pur[lang])}</td></tr>` : '')
@@ -882,13 +949,15 @@ publicRouter.post('/:token', async (req, res, next) => {
     /* 숨은 칸을 채웠으면 사람이 아니다 — 받은 척만 한다 */
     if (clip(b.website)) return res.type('html').send(donePage(row, {}, lang));
     /* 링크에 받을 항목 목록이 있으면 그 목록으로 읽고 검사한다 */
-    const items = parseItems(row.fields);
+    const items = formItems(row);
     const v = items ? itemsRow(b, items, row.role, lang) : cleanRow(b);
     /* 바이어·참가자 링크는 홈페이지 폼과 같은 칸 — 폼 칸(purpose·pref·message)을 홈페이지와 같은 extra로 바꾼다 */
     const pick = !items && isVisitor(row.role) ? visitorPick(b) : null;
     if (pick) { const ex = visitorExtra(pick, lang); if (Object.keys(ex).length) v.extra = ex; }
     const back = (msg) => res.status(400).type('html').send(formPage(row, lang, { ...v, _pick: pick || {} }, msg));
     if (items ? itemsMissing(items, v) : missingFor(row.role, v)) return back(t.need);
+    const badNum = items && itemsInvalid(items, v);
+    if (badNum) return back(t.badNum(badNum[lang] || badNum.ko));
     if (!EMAIL.test(v.email)) return back(t.badMail);
     if (b.consent !== 'yes') return back(t.noConsent);
     let subId;

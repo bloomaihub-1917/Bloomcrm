@@ -15,10 +15,12 @@ import { loadRegisterFields, saveRegisterFields, previewRegisterFields } from '.
 import { escapeHtml } from '../utils.js';
 import { trackAction } from '../core/audit-log.js';
 
-const KIND = { text: '한 줄', area: '여러 줄', select: '하나 선택', multi: '복수 선택', check: '체크(동의)' };
+const KIND = { text: '한 줄', area: '여러 줄', select: '하나 선택', multi: '복수 선택', check: '체크(동의)', number: '숫자', note: '안내 글' };
 const BASE_KIND = { email: '이메일', phone: '전화' };
-const strip = (it) => ({ k: it.k, ko: it.ko, en: it.en || '', type: it.type, need: !!it.need, hidden: !!it.hidden,
-  opts: it.opts || [], ...(it.base ? { base: true } : {}) });
+/* hint·hintEn = 칸 아래 도움말(비면 안 보냄 — 안 쓴 링크의 저장 모양은 예전 그대로) */
+const strip = (it) => ({ k: it.k, ko: it.ko, en: it.en || '', type: it.type, need: it.type === 'note' ? false : !!it.need, hidden: !!it.hidden,
+  opts: it.opts || [], ...(it.type !== 'note' && String(it.hint || '').trim() ? { hint: String(it.hint).trim() } : {}),
+  ...(it.type !== 'note' && String(it.hintEn || '').trim() ? { hintEn: String(it.hintEn).trim() } : {}), ...(it.base ? { base: true } : {}) });
 const optsText = (opts) => (opts || []).map((o) => (o.en ? `${o.ko} | ${o.en}` : o.ko)).join('\n');
 const parseOpts = (s) => String(s || '').split('\n').map((l) => l.split('|')).map(([ko, en]) => ({ ko: (ko || '').trim(), en: (en || '').trim() })).filter((o) => o.ko);
 
@@ -74,16 +76,24 @@ function rowHtml(it, i){
       <button class="btn" style="font-size:10px;padding:1px 6px;line-height:1.2" data-act="up" data-i="${i}" title="위로"${i ? '' : ' disabled'}>▲</button>
       <button class="btn" style="font-size:10px;padding:1px 6px;line-height:1.2" data-act="down" data-i="${i}" title="아래로"${i < ed.items.length - 1 ? '' : ' disabled'}>▼</button></div>
     <div style="width:150px;flex:none;padding-top:5px">${key}</div>
-    <input class="fi" data-i="${i}" data-p="ko" value="${escapeHtml(it.ko)}" placeholder="라벨(국문)" style="flex:2;min-width:150px;font-size:12px">
-    <input class="fi" data-i="${i}" data-p="en" value="${escapeHtml(it.en || '')}" placeholder="라벨(영문)" style="flex:1.4;min-width:120px;font-size:12px">
+    ${it.type === 'note'
+      ? `<textarea class="fi" data-i="${i}" data-p="ko" rows="3" placeholder="안내 글(국문)" style="flex:2;min-width:150px;font-size:12px;resize:vertical">${escapeHtml(it.ko)}</textarea>
+    <textarea class="fi" data-i="${i}" data-p="en" rows="3" placeholder="안내 글(영문)" style="flex:1.4;min-width:120px;font-size:12px;resize:vertical">${escapeHtml(it.en || '')}</textarea>`
+      : `<input class="fi" data-i="${i}" data-p="ko" value="${escapeHtml(it.ko)}" placeholder="라벨(국문)" style="flex:2;min-width:150px;font-size:12px">
+    <input class="fi" data-i="${i}" data-p="en" value="${escapeHtml(it.en || '')}" placeholder="라벨(영문)" style="flex:1.4;min-width:120px;font-size:12px">`}
     <div style="width:110px;flex:none;padding-top:${it.base ? 6 : 0}px">${kind}</div>
     <div class="${hasOpts ? '' : 'rf-noopt'}" style="flex:2;min-width:160px">${hasOpts
       ? `<textarea class="fi" data-i="${i}" data-p="opts" rows="${Math.min(5, Math.max(2, (it.opts || []).length))}" placeholder="한 줄에 하나 · 국문 | English" style="font-size:11.5px;width:100%;resize:vertical">${escapeHtml(optsText(it.opts))}</textarea>
         <div data-warn="${i}" style="font-size:11px;color:var(--re);margin-top:2px;display:${hasComma(it) ? 'block' : 'none'}">${COMMA_MSG}</div>`
       : '<span style="font-size:11px;color:var(--i5)">—</span>'}</div>
-    <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;color:var(--i3);flex:none;padding-top:5px;white-space:nowrap">
-      <input type="checkbox" data-i="${i}" data-p="need"${it.need ? ' checked' : ''}${fixed ? ' disabled' : ''}>필수</label>
+    <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;color:var(--i3);flex:none;padding-top:5px;white-space:nowrap${it.type === 'note' ? ';visibility:hidden' : ''}">
+      <input type="checkbox" data-i="${i}" data-p="need"${it.need ? ' checked' : ''}${fixed || it.type === 'note' ? ' disabled' : ''}>필수</label>
     <div style="width:58px;flex:none;text-align:right;padding-top:2px">${act}</div>
+    ${it.type === 'note' ? '' : !(it.hint || it.hintEn || it._hint) ? `<div style="flex-basis:100%;padding-left:196px">
+      <button class="btn" style="font-size:10.5px;padding:1px 8px" data-act="hint" data-i="${i}" title="칸 아래에 작은 글로 나오는 안내(예: 홍보영상은 30초 이내)">＋ 도움말</button></div>` : `<div style="flex-basis:100%;display:flex;gap:8px;padding-left:196px;flex-wrap:wrap">
+      <input class="fi" data-i="${i}" data-p="hint" value="${escapeHtml(it.hint || '')}" placeholder="칸 아래 도움말(국문, 비워도 돼요)" style="flex:2;min-width:150px;font-size:11.5px">
+      <input class="fi" data-i="${i}" data-p="hintEn" value="${escapeHtml(it.hintEn || '')}" placeholder="도움말(영문)" style="flex:1.4;min-width:120px;font-size:11.5px">
+      <span style="flex:2.6;min-width:0"></span></div>`}
   </div>`;
 }
 
@@ -151,6 +161,8 @@ function onInput(e){
   else if(p === 'type'){
     if(e.type !== 'change') return;
     it.type = t.value;
+    /* 안내 글은 받는 값이 없다 — 필수를 끄고, 보내는 이름이 비었으면 «안내N»으로(라벨이 긴 글이라 따라가지 않는다) */
+    if(it.type === 'note'){ it.need = false; if(!it.k){ let n = 1; while(ed.items.some((x) => x.k === `안내${n}`)) n++; it.k = `안내${n}`; it._auto = false; } }
     if((it.type === 'select' || it.type === 'multi') && !(it.opts || []).length) it.opts = [];
     render();
     return;
@@ -164,7 +176,7 @@ function onInput(e){
   else {
     it[p] = t.value;
     /* 새 항목의 보내는 이름은 따로 고치기 전까지 국문 라벨을 따른다(홈페이지 JSON의 extra key도 국문) */
-    if(p === 'ko' && it._auto){
+    if(p === 'ko' && it._auto && it.type !== 'note'){
       it.k = t.value.trim().slice(0, 40);
       const kIn = t.closest('.rf-row')?.querySelector('[data-p="k"]');
       if(kIn) kIn.value = it.k;
@@ -183,6 +195,7 @@ function onClick(e){
   else if(a === 'down' && i < items.length - 1){ [items[i + 1], items[i]] = [items[i], items[i + 1]]; render(); }
   else if(a === 'hide'){ items[i].hidden = true; items[i].need = false; render(); }
   else if(a === 'unhide'){ items[i].hidden = false; render(); }
+  else if(a === 'hint'){ items[i]._hint = true; render(); document.querySelector(`#reg-fields [data-p="hint"][data-i="${i}"]`)?.focus(); }
   else if(a === 'del'){ items.splice(i, 1); render(); }
   else if(a === 'add'){
     items.push({ k: '', ko: '', en: '', type: 'text', need: false, hidden: false, opts: [], _auto: true });
@@ -209,7 +222,7 @@ function check(){
     if(!it.k) return `«${it.ko || '새 항목'}»의 보내는 이름을 적어 주세요`;
     if(seen.has(it.k)) return `보내는 이름 «${it.k}»가 두 번 있어요`;
     seen.add(it.k);
-    if(!it.hidden && !String(it.ko || '').trim()) return `«${it.k}»의 라벨(국문)을 적어 주세요`;
+    if(!it.hidden && !String(it.ko || '').trim()) return it.type === 'note' ? `«${it.k}»의 안내 글(국문)을 적어 주세요` : `«${it.k}»의 라벨(국문)을 적어 주세요`;
     if(!it.hidden && (it.type === 'select' || it.type === 'multi') && !(it.opts || []).length) return `«${it.ko}»의 선택지를 적어 주세요`;
     if(hasComma(it)) return `«${it.ko || it.k}» — ${COMMA_MSG}`;
   }
@@ -251,7 +264,8 @@ function downloadSheet(){
   ed.items.filter((it) => !it.hidden).forEach((it, n) => rows.push([n + 1, it.k, BASE.includes(it.k) ? '최상위' : 'extra', it.ko, it.en || '',
     it.need ? '필수' : '선택', it.base ? (BASE_KIND[it.k] || '한 줄') : KIND[it.type],
     (it.opts || []).map((o) => o.ko + (o.en ? ` (${o.en})` : '')).join(' / '),
-    it.type === 'check' ? "체크하면 extra에 '동의'로 보냄" : it.type === 'multi' ? '배열로 보내도 됨(쉼표로 이어 저장)' : '']));
+    it.type === 'check' ? "체크하면 extra에 '동의'로 보냄" : it.type === 'multi' ? '배열로 보내도 됨(쉼표로 이어 저장)'
+      : it.type === 'number' ? '숫자만(0~999)' : it.type === 'note' ? '안내 글 — 보내지 않음' : '']));
   rows.push([rows.length, 'consent', '최상위', '개인정보 수집·이용 동의', 'Privacy consent', '필수', '체크(동의)', '', "값 'yes'여야 접수"]);
   const ws = XLSX.utils.aoa_to_sheet(rows);
   ws['!cols'] = [4, 18, 8, 28, 24, 6, 12, 50, 30].map((w) => ({ wch: w }));
