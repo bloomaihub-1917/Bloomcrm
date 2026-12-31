@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════
-   features/exhibition/exh-settings-modal.js — 행사 설정 모달 — 단계별 마감일 + 프로그램북 글자수 한도
+   features/exhibition/exh-settings-modal.js — 행사 설정 모달 — 단계별 마감일 + 프로그램북 글자수 한도 + 간판 언어
    (modules/exh-tab.js에서 떼어 냈다. 이 파일은 그 탭의 도우미를 쓰지만 탭은 이 파일을
     import하지 않는다 — 화면의 onclick(window)으로만 부른다. 그래서 고리가 생기지 않는다.
     window에 거는 것은 맨 아래, 이 파일을 읽는 것은 app.js.)
@@ -10,7 +10,7 @@ import { dueInputHtml, followCfg, readDueInput } from '../../shared/mail/follow-
 import { exhEvent } from '../../state.js';
 import { escapeHtml } from '../../utils.js';
 import { exhCfg, setExhCfg } from './exh-calc.js';
-import { BOOK_LIMIT_DEFAULT, DUE_STEPS, bookLimit, exhEventOptions, renderExh, saveExhCfgToSheet } from '../../modules/exh-tab.js';
+import { BOOK_LIMIT_DEFAULT, DUE_STEPS, bookLimit, exhEventOptions, fasciaLang, renderExh, saveExhCfgToSheet } from '../../modules/exh-tab.js';
 
 /* ══════════════════════════════════════════
    행사 설정 모달 — 단계별 마감일 + 프로그램북 글자수 한도
@@ -50,6 +50,15 @@ export function openExhCfg(){
         <input class="fi" type="number" id="cfg-book-words" value="${escapeHtml(lim.words)}" min="1"></div>
     </div>
 
+    <div style="font-size:var(--fs-12);font-weight:700;color:var(--i2);margin:18px 0 4px">간판 언어</div>
+    <div style="font-size:var(--fs-11_5);color:var(--i4);margin-bottom:8px">
+      기본 시공 간판에 넣을 상호의 언어입니다. 간판명을 따로 안 적은 곳은 이 언어의 프로그램북 게재명을 쓰고,
+      칸 이름·«이름 없음» 경고도 이 언어를 따릅니다. 이미 적어 둔 간판명은 바뀌지 않습니다.</div>
+    <div class="fg"><select class="fi" id="cfg-fascia-lang" aria-label="간판 언어">
+      <option value="en"${fasciaLang(exhEvent) === 'en' ? ' selected' : ''}>영문 (기본)</option>
+      <option value="ko"${fasciaLang(exhEvent) === 'ko' ? ' selected' : ''}>국문</option>
+    </select></div>
+
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
       <button class="btn" onclick="closeExhCfg()">취소</button>
       <button class="btn bp" onclick="saveExhCfg()">저장</button>
@@ -69,7 +78,10 @@ export async function saveExhCfg(){
   const words = Number(document.getElementById('cfg-book-words')?.value);
   if(!(chars > 0) || !(words > 0)){ alert('글자수·단어수 한도는 1 이상이어야 해요.'); return; }
 
+  /* 간판 언어 — 영문은 기본값이라 칸을 아예 안 담는다(설정을 안 건드린 행사와 같은 모양) */
+  const lang = document.getElementById('cfg-fascia-lang')?.value === 'ko' ? 'ko' : 'en';
   const cfg = { ...prev, due, book: { chars, words } };
+  if(lang === 'ko') cfg.fascia_lang = 'ko'; else delete cfg.fascia_lang;
   setExhCfg(exhEvent, cfg);
   const r = await saveExhCfgToSheet(exhEvent, cfg);
   if(!r.ok){ setExhCfg(exhEvent, prev); return; }   // 실패하면 되돌린다
@@ -85,6 +97,8 @@ export async function saveExhCfg(){
   if(pl.chars !== chars || pl.words !== words){
     changed.push(`프로그램북 한도 ${pl.chars || BOOK_LIMIT_DEFAULT.chars}자·${pl.words || BOOK_LIMIT_DEFAULT.words}단어 → ${chars}자·${words}단어`);
   }
+  const pLang = prev.fascia_lang === 'ko' ? 'ko' : 'en';
+  if(pLang !== lang) changed.push(`간판 언어 ${pLang === 'ko' ? '국문' : '영문'} → ${lang === 'ko' ? '국문' : '영문'}`);
   if(changed.length) trackAction('edit', '행사 설정 변경', exhEvent, changed.join(' / '));
 
   closeExhCfg();

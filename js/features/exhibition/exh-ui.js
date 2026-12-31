@@ -16,6 +16,7 @@ export const exhUi = {
   gFil: 'all',   // all | todo | late | none | got
   payFil: 'all',   // all | paid | partial | unpaid | none — 금액 현황의 기업별 세부
   baseFil: '',
+  baseUnconf: false,   // 기본 시공 보기 — 간판명 «미확인»만
   boothTypeFil: '',
   qtyDiffFil: false,   // 청구 부스 수 ≠ 실제 부스 수인 기업만
   hideBookList: true,   // 협력사(exhibitors.scope='book')를 «기업리스트»에서 숨김 — 기본 숨김(오너 12-16). 위쪽 숫자·카드도 같이 뺀다. 요약 탭·정산은 그대로

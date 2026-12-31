@@ -25,3 +25,10 @@ test('미지정·부스 없음·모르는 이름은 해당 없음 — 지어내�
   for (const t of ['', null, undefined, 'No Booth', '푸드트럭', '비독립부스']) assert.equal(boothKindOf(t), '', String(t));
   assert.equal(isSelfBuild(null), false);
 });
+
+test('EVK 친환경 특별관도 간판(오너 12-31) — 크기 글자가 붙어도 같다, 다른 이름은 그대로', async () => {
+  const { boothKindOf, isSelfBuild } = await load();
+  for (const t of ['친환경 특별관 6㎡', '친환경 특별관', '친환경특별관 (2*3)']) assert.equal(boothKindOf(t), 'fascia', t);
+  assert.equal(isSelfBuild({ booth_type: '친환경 특별관 6㎡' }), false);
+  for (const t of ['특별관', '비친환경 특별관', '친환경 부스']) assert.equal(boothKindOf(t), '', t);
+});

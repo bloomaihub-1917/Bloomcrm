@@ -12,8 +12,10 @@ const EXACT = {
   print:  ['Block System A', 'Block System B', 'Block System C', 'Lighting Booth'],
 };
 /* 앞머리로 알아보는 이름 — 뒤에 크기(«(3*3)», «(2*3)»)가 붙어도 같은 종류다.
-   조립부스는 상호 간판이 계약에 들어 있어 간판명을 받는다. */
-const PREFIX = [[/^독립\s*부스/, 'self'], [/^조립\s*부스/, 'fascia']];
+   조립부스는 상호 간판이 계약에 들어 있어 간판명을 받는다.
+   EVK «친환경 특별관 6㎡»도 간판이 들어간다(오너 12-31) — 이 종류는 기본 시공(간판) 단계에만 쓰이고
+   부스 수·청구·무료 품목·배치도 크기는 부스 타입 글자·품목으로 따로 정해져 여기 영향을 안 받는다. */
+const PREFIX = [[/^독립\s*부스/, 'self'], [/^조립\s*부스/, 'fascia'], [/^친환경\s*특별관/, 'fascia']];
 
 /* 'self' | 'fascia' | 'print' | '' (모르는 이름·미지정·부스 없음은 '') */
 export function boothKindOf(type){

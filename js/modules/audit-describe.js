@@ -58,7 +58,7 @@ const F = {
   extra_equipment: '추가 비품', booth_qty: '부스 수', billed_booth_qty: '청구 부스 수', booth_qty_note: '청구 수 차이 사유', booth_confirmed: '부스 확정', booth_confirmed_at: '부스 확정일',
   booth_design_received_at: '도면 받은 날', booth_design_checked_at: '도면 검토일', booth_design_result: '도면 검토 결과',
   booth_design_note: '도면 메모', work_report_at: '작업 신고서 받은 날', booth_shared: '부스 함께 씀', scope: '참가 범위',
-  fascia_name: '간판명', base_recv_at: '기본 시공 자료 받은 날', base_done_at: '기본 시공 완료', base_note: '기본 시공 메모',
+  fascia_name: '간판명', base_recv_at: '간판명 확인·기본 시공 자료 받은 날', base_done_at: '기본 시공 완료', base_note: '기본 시공 메모',
   settled: '완납 처리', settled_note: '정산 메모', pay_due_date: '입금 기한', gap_ack: '금액 차이 확인', reissue_ack: '다시 발행 확인',
   tax_contact_name: '세금계산서 담당자', tax_contact_email: '세금계산서 이메일', tax_contact_phone: '세금계산서 연락처',
   graphic_stage: '그래픽 단계', graphic_received_at: '그래픽 받은 날', graphic_to_team_at: '그래픽팀 전달일',

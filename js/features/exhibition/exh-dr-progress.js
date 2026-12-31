@@ -6,7 +6,7 @@
 ═══════════════════════════════════════════════════════════════ */
 
 import { trackAction } from '../../core/audit-log.js';
-import { BASE_KINDS, applyBoothItems, baseDoneCheck, baseKind, baseRecvAt, baseRecvItems, bookMissing, bookName, boothItemsPending, boothTypeOptions, fasciaName, hostOptions, introOver, isBookOnly, isBoothExc, isBoothGiven, isSharedBooth, patchExh, refreshExhViews } from '../../modules/exh-tab.js';
+import { BASE_KINDS, applyBoothItems, baseDoneCheck, baseKind, baseRecvAt, baseRecvItems, bookMissing, bookName, boothItemsPending, boothTypeOptions, fasciaAuto, fasciaName, fasciaOkButton, fasciaText, hostOptions, introOver, isBookOnly, isBoothExc, isBoothGiven, isSharedBooth, patchExh, refreshExhViews } from '../../modules/exh-tab.js';
 import { EXH_APPS, EXH_ITEMS, appsFor, currentUser, exhEvent, getExhibitorById, getOrgById, invoicesFor, isVoided, itemsFor, liveItemsFor, openAppFor, paymentsFor } from '../../state.js';
 import { escAttr, escapeHtml, td } from '../../utils.js';
 import { CANCELLED, boothQtyInfo, currencyOf, eventUsesFloor, fmtMoney, invoiceGap, isBillable, isExrentalApp, diffItems, issueAmounts, money, needsReissue, reissuePlan } from './exh-calc.js';
@@ -529,18 +529,17 @@ function baseWorkBlock(x){
   const v = BASE_KINDS[k];
   return sct(`기본 시공 — ${v.label}`,
     (k === 'fascia'
-      ? `<div class="fg"><label class="fl">간판명 (영문)</label>
+      ? (() => { const ft = fasciaText(x); return `<div class="fg"><label class="fl">${escapeHtml(ft.label)}</label>
           <input class="fi" style="font-size:var(--fs-12)" value="${escapeHtml(x.fascia_name || '')}"
-            placeholder="${escapeHtml(bookName(x).en || '게재 영문명이 없어요')}"
-            title="비우면 프로그램북 게재 영문명을 그대로 씁니다 — 간판만 다르면 여기에 적으세요"
+            placeholder="${escapeHtml(fasciaAuto(x) || `게재 ${ft.word}명이 없어요`)}"
+            title="비우면 ${escapeHtml(ft.src)}을 그대로 씁니다 — 간판만 다르면 여기에 적으세요"
             onchange="setExhField('${escAttr(x.id)}','fascia_name',this.value,'간판명')">
           ${fasciaName(x)
             ? `<div style="font-size:var(--fs-10_5);color:var(--i5);margin-top:3px">간판에 나갈 이름 — <b>${escapeHtml(fasciaName(x))}</b>${
-                x.fascia_name ? ' (간판만 따로 적음)' : ' (프로그램북 게재 영문명)'}</div>`
-            : '<div style="font-size:var(--fs-10_5);color:var(--re);margin-top:3px">게재 영문명이 비어 있어 간판을 만들 수 없어요 — 프로그램북 탭에서 넣거나 여기에 직접 적으세요.</div>'}</div>
-        <div class="fg"><label class="fl">간판명 확정</label>
-          <input type="date" class="fi" style="font-size:var(--fs-12)" value="${escapeHtml(baseRecvAt(x))}"
-            onchange="setBaseRecvAt('${escAttr(x.id)}',this.value)"></div>`
+                x.fascia_name ? ' (간판만 따로 적음)' : ` (${escapeHtml(ft.src)})`}</div>`
+            : `<div style="font-size:var(--fs-10_5);color:var(--re);margin-top:3px">게재 ${ft.word}명이 비어 있어 간판을 만들 수 없어요 — 프로그램북 탭에서 넣거나 여기에 직접 적으세요.</div>`}</div>
+        <div class="fg"><label class="fl">간판명 확인</label>
+          <div style="padding:3px 0">${fasciaOkButton(x)}</div></div>`; })()
       /* 이 날짜는 그래픽 현황의 «받을 파일»과 같은 자리다 — 기본 제공 그래픽
          항목의 받은 날을 읽고 쓴다. 두 화면이 각자 적던 시절에는 한쪽이 받음,
          다른 쪽이 미수령이었다. */

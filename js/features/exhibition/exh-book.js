@@ -11,7 +11,7 @@ import { API_BASE_URL, EQUIP_CATALOG, EXH_ITEMS, catalogFor, codeList, exhEvent,
 import { escAttr, escapeHtml, isMobile, td } from '../../utils.js';
 import { TCELL, TPILL, activeExhibitors, currencyOf, fmtMoney, num, reloadExhibitors } from './exh-calc.js';
 import { exhUi } from './exh-ui.js';
-import { BASE_KINDS, BOOK_FIELDS, applyCell, baseDoneAt, baseDoneCheck, baseItems, baseKind, baseRecvAt, baseRecvItems, baseState, bookLimit, bookMissing, bookName, boothSortKey, coCell, designPill, dueInfo, emptyView, exhLockNotice, exhLocked, exhNames, fasciaName, guardWrite, hasDesignOrder, introLen, introOver, nameCell, patchExh, refreshExhViews, renderExh, saveExhItem, saveExhibitor, setBaseDoneAt, setBaseFil, setBaseRecvAt, setExhField, viewShell, visibleList } from '../../modules/exh-tab.js';
+import { BASE_KINDS, BOOK_FIELDS, applyCell, baseDoneAt, baseDoneCheck, baseKind, baseRecvAt, baseRecvItems, baseState, bookLimit, fasciaAuto, fasciaOk, fasciaOkButton, fasciaText, fillFasciaOk, bookMissing, bookName, boothSortKey, coCell, designPill, dueInfo, emptyView, exhLockNotice, exhLocked, exhNames, fasciaName, guardWrite, hasDesignOrder, introLen, introOver, nameCell, patchExh, refreshExhViews, renderExh, saveExhItem, saveExhibitor, setBaseDoneAt, setBaseFil, setBaseRecvAt, setExhField, viewShell, visibleList } from '../../modules/exh-tab.js';
 
 /* ══════════════════════════════════════════
    도록 순번 — 번호 하나에 자리 하나
@@ -181,23 +181,24 @@ export async function applyBaseDone(){
   const over = rows.filter(x => baseDoneAt(x) && baseDoneAt(x) !== v);
   const noName = rows.filter(x => baseKind(x) === 'fascia' && !fasciaName(x));
 
-  /* 간판은 우리가 도록 영문명으로 일괄 제작한다 — «간판명 확정»과 «간판 제작»이
+  /* 간판은 우리가 도록 게재명(행사 간판 언어)으로 일괄 제작한다 — «간판명 확정»과 «간판 제작»이
      한 동작이라, 제작 완료를 찍는데 확정일이 비어 있으면 화면에는 계속 «미수령»로
      남는다. 지어내는 날짜가 아니라 같은 날의 같은 일이므로 함께 찍는다.
      출력·시공 쪽은 다르다 — 거기 수령일은 기업에서 파일이 실제로 온 날이라
      우리가 만든 날로 대신할 수 없다. */
-  const alsoRecv = rows.filter(x => baseKind(x) === 'fascia' && !baseRecvAt(x));
+  /* 비어 있는 받은 날만 채운다(fillFasciaOk) — 있던 날짜나 간판이 아닌 그래픽(벽면 등)의 날짜는 덮지 않는다 */
+  const alsoRecv = rows.filter(x => baseKind(x) === 'fascia' && !fasciaOk(x));
 
   if(!confirm(`${rows.length}곳을 «제작 완료 ${v}»로 표시합니다.`
     + (alsoRecv.length ? `\n간판 ${alsoRecv.length}곳은 «간판명 확정»도 같은 날짜로 함께 찍습니다.` : '')
     + (over.length ? `\n이미 날짜가 적힌 ${over.length}곳도 이 날짜로 바뀝니다.` : '')
-    + (noName.length ? `\n\n⚠ 간판에 넣을 영문명이 없는 곳이 ${noName.length}곳 있어요 — 이름 없이 완료로 표시됩니다.\n   ${noName.slice(0, 5).map(x => exhNames(x).ko).join(', ')}${noName.length > 5 ? ' 외' : ''}` : ''))) return;
+    + (noName.length ? `\n\n⚠ 간판에 넣을 ${fasciaText().word} 이름이 없는 곳이 ${noName.length}곳 있어요 — 이름 없이 완료로 표시됩니다.\n   ${noName.slice(0, 5).map(x => exhNames(x).ko).join(', ')}${noName.length > 5 ? ' 외' : ''}` : ''))) return;
 
   for(const x of rows){
     /* 날짜는 항목 줄에 들어간다(항목이 없는 기업만 기업 칸에) — 읽는 자리와
        쓰는 자리가 갈리면 일괄로 찍어도 화면이 안 바뀐다. */
     await setBaseDoneAt(x.id, v);
-    if(alsoRecv.includes(x)) await setBaseRecvAt(x.id, v);
+    if(alsoRecv.includes(x)) await fillFasciaOk(x.id, v);
   }
   exhUi.baseSel.clear();
   renderExh();
@@ -215,15 +216,23 @@ export async function clearBaseDone(){
   renderExh();
 }
 
+/* 간판명 «미확인»만 보기 켜고 끄기 */
+export function toggleBaseUnconf(){ exhUi.baseUnconf = !exhUi.baseUnconf; renderExh(); }
+
 export function renderBaseView(list){
   const all = list.filter(x => baseKind(x));
   if(!all.length) return emptyView('기본 시공 대상이 없어요 — 기본부스·조립부스·블록부스·라이팅부스가 있어야 합니다');
   /* 받는 것도 하는 일도 종류마다 다르다. 간판명은 상호를 받아 간판을 만들고,
      출력·시공은 디자인 파일을 받아 출력한다 — 같은 날 같은 사람이 하는 일이
      아니라, 한쪽만 보고 싶을 때가 대부분이다. */
-  const rows = !exhUi.baseFil ? all
+  const byFil = !exhUi.baseFil ? all
     : exhUi.baseFil === 'design' ? all.filter(hasDesignOrder)
     : all.filter(x => baseKind(x) === exhUi.baseFil);
+  /* 간판명 «미확인»만 — 종류 알약과 함께 걸린다(간판이 아닌 줄은 빠진다) */
+  const rows = exhUi.baseUnconf ? byFil.filter(x => baseKind(x) === 'fascia' && !fasciaOk(x)) : byFil;
+  const fasciaAll = all.filter(x => baseKind(x) === 'fascia');
+  const okN = fasciaAll.filter(fasciaOk).length;
+  const ft = fasciaText();
 
   const bk = (x) => { const k = boothSortKey(x); return k === Infinity ? 1e9 : k; };
   rows.sort((a, b) => bk(a) - bk(b));
@@ -251,6 +260,11 @@ export function renderBaseView(list){
           title="${escapeHtml(d.map(x => exhNames(x).ko).join(', ') + ' — 우리가 그려서 출력·시공합니다')}"
           onclick="setBaseFil('design')">디자인 의뢰 ${d.length}</button>` : '';
       })()
+    /* 간판명 확인 완료 N / 미확인 N — 미확인을 누르면 그것만 본다(다시 누르면 전부) */
+    + (fasciaAll.length ? `<span class="pill p-green" id="fascia-ok-n" title="간판명 «확인 완료» — 간판 대상 ${fasciaAll.length}곳 중">확인 완료 ${okN}</span>`
+      + `<button class="pill ${exhUi.baseUnconf ? 'p-blue' : fasciaAll.length - okN ? 'p-amber' : 'p-gray'}" id="fascia-unconf-n"
+          style="border:0;cursor:pointer;font:inherit" onclick="toggleBaseUnconf()"
+          title="${exhUi.baseUnconf ? '눌러서 전부 보기' : '눌러서 간판명 미확인만 보기'}">미확인 ${fasciaAll.length - okN}${exhUi.baseUnconf ? ' ✓' : ''}</button>` : '')
     + `<span class="pill ${gotN === rows.length ? 'p-green' : 'p-amber'}">수령 ${gotN}/${rows.length}</span>`
     + `<span class="pill ${doneN === rows.length ? 'p-green' : 'p-gray'}">작업 완료 ${doneN}/${rows.length}</span>`
     + (due
@@ -258,18 +272,19 @@ export function renderBaseView(list){
           due.days < 0 ? ` · ${-due.days}일 지남` : due.days === 0 ? ' · 오늘' : ` · D-${due.days}`}</span>`
       : `<span class="pill p-gray" title="설정 › 행사 관리에서 «기본 시공» 마감을 넣으면 남은 날이 표시됩니다">수령 마감 미설정</span>`)
     + (() => { const no = rows.filter(x => baseKind(x) === 'fascia' && !fasciaName(x));
-        return no.length ? `<span class="pill p-red" title="${escapeHtml(no.map(x => exhNames(x).ko).join(', '))}">영문명 없음 ${no.length}</span>` : ''; })()
-    + '<span style="font-size:var(--fs-10_5);color:var(--i5);margin-left:2px">간판은 영문으로 나갑니다 · 추가 발주가 아니라 계약에 들어 있는 것들이에요 — 기업이 조용해도 우리가 만들어 세웁니다</span>';
+        return no.length ? `<span class="pill p-red" title="${escapeHtml(no.map(x => exhNames(x).ko).join(', '))}">${ft.none} ${no.length}</span>` : ''; })()
+    + `<span style="font-size:var(--fs-10_5);color:var(--i5);margin-left:2px">간판은 ${ft.word}으로 나갑니다(행사 설정 «간판 언어») · 추가 발주가 아니라 계약에 들어 있는 것들이에요 — 기업이 조용해도 우리가 만들어 세웁니다</span>`;
 
   /* 받는 것이 무엇인지가 부스 타입마다 달라, 칸 하나에 두 가지를 담는다.
      기본부스는 간판에 넣을 상호를 적는 것 자체가 «받음»이다. */
   const recvCell = (x) => baseKind(x) === 'fascia'
     ? `<input class="fi" style="${TCELL}${x.fascia_name ? ';font-weight:600' : ''}${
         fasciaName(x) ? '' : ';border-color:var(--re)'}"
-        placeholder="${escapeHtml(bookName(x).en || '게재 영문명이 없어요')}" value="${escapeHtml(x.fascia_name || '')}"
+        placeholder="${escapeHtml(fasciaAuto(x) || `게재 ${ft.word}명이 없어요`)}" value="${escapeHtml(x.fascia_name || '')}"
+        aria-label="${escapeHtml(ft.label)}"
         title="${escapeHtml(x.fascia_name ? '간판만 따로 적은 이름이에요'
-          : bookName(x).en ? '프로그램북 게재 영문명을 그대로 씁니다 — 간판만 다르면 여기에 적으세요'
-          : '게재 영문명이 비어 있어요 — 프로그램북 탭에서 넣거나 여기에 직접 적으세요')}"
+          : fasciaAuto(x) ? `${ft.src}을 그대로 씁니다 — 간판만 다르면 여기에 적으세요`
+          : `게재 ${ft.word}명이 비어 있어요 — 프로그램북 탭에서 넣거나 여기에 직접 적으세요`)}"
         onclick="event.stopPropagation()"
         onchange="setExhField('${escAttr(x.id)}','fascia_name',this.value,'간판명')">`
     /* 디자인을 의뢰한 곳은 받을 것이 없다 — 우리가 그린다. 같은 칸을 «우리
@@ -286,14 +301,8 @@ export function renderBaseView(list){
             : '기업에서 디자인 파일을 받은 날')}"
         onchange="setBaseRecvAt('${escAttr(x.id)}',this.value)">`;
 
-  /* 확정·완료 날짜는 그래픽 항목 줄에 적힌다(항목이 아직 없는 기업만 기업 칸).
-     읽는 자리와 쓰는 자리를 함께 옮겨야 고친 값이 되돌아오지 않는다. */
-  const baseDate = (x, which) => `<input type="date" class="fi" style="${TCELL}"
-    value="${escapeHtml(which === 'done' ? baseDoneAt(x) : baseRecvAt(x))}" onclick="event.stopPropagation()"
-    title="${escapeHtml(baseItems(x).length
-      ? `그래픽의 «${baseItems(x).map(i => i.name || '').filter(Boolean).join(' · ')}»와 같은 칸이에요`
-      : '')}"
-    onchange="${which === 'done' ? 'setBaseDoneAt' : 'setBaseRecvAt'}('${escAttr(x.id)}',this.value)">`;
+  /* 간판명 확인은 한 번 누르는 단추(fasciaOkButton) — 값은 그대로 «간판명 확정» 자리(간판 그래픽 항목
+     받은 날, 항목이 없으면 base_recv_at). 확인 완료면 옆에 날짜 칸, 간판 항목을 못 가리면 예전 날짜 칸. */
 
   const noteCell = (x) => `<input class="fi" style="${TCELL}"
     placeholder="비고" value="${escapeHtml(x.base_note || '')}" onclick="event.stopPropagation()"
@@ -332,9 +341,9 @@ export function renderBaseView(list){
       </div>
       <div style="font-size:var(--fs-11);color:var(--i4);margin-bottom:4px">${escapeHtml(x.booth_type || '')} · ${escapeHtml(BASE_KINDS[k].label)}${designPill(x)}</div>
       <div style="display:flex;gap:6px;align-items:center;margin-bottom:4px">
-        <span style="font-size:var(--fs-11);color:var(--i4);min-width:64px">${escapeHtml(BASE_KINDS[k].recv)}</span>${recvCell(x)}</div>
+        <span style="font-size:var(--fs-11);color:var(--i4);min-width:64px;white-space:nowrap">${escapeHtml(k === 'fascia' ? ft.label : BASE_KINDS[k].recv)}</span>${recvCell(x)}</div>
       ${k === 'fascia' ? `<div style="display:flex;gap:6px;align-items:center;margin-bottom:4px">
-        <span style="font-size:var(--fs-11);color:var(--i4);min-width:64px">확정</span>${baseDate(x, 'recv')}</div>` : ''}
+        <span style="font-size:var(--fs-11);color:var(--i4);min-width:64px">간판명 확인</span>${fasciaOkButton(x)}</div>` : ''}
       <div style="display:flex;gap:6px;align-items:center">
         <span style="font-size:var(--fs-11);color:var(--i4);min-width:64px">${escapeHtml(BASE_KINDS[k].done)}</span>${baseDoneCheck(x)}</div>
     </div>`;
@@ -350,7 +359,7 @@ export function renderBaseView(list){
       <th style="min-width:120px">부스 타입</th>
       <th style="min-width:96px">해야 할 일</th>
       <th style="width:200px;min-width:200px">받을 것</th>
-      <th style="width:132px;min-width:132px">확정</th>
+      <th style="width:236px;min-width:236px;text-align:center" title="간판명 확인 — 누르면 확인 완료 ↔ 미확인, 확인 완료면 옆 칸에서 날짜를 고칩니다">간판명 확인</th>
       <th style="width:96px;min-width:96px;text-align:center">우리 작업</th>
       <th style="width:96px;min-width:96px;text-align:center">상태</th>
       <th style="min-width:150px">비고</th>
@@ -366,8 +375,8 @@ export function renderBaseView(list){
           x.booth_qty && x.booth_qty !== '1' ? ` <span style="color:var(--i5)">×${escapeHtml(x.booth_qty)}</span>` : ''}</td>
         <td><span class="pill ${BASE_KINDS[k].cls}" style="${TPILL}">${escapeHtml(BASE_KINDS[k].label)}</span>${designPill(x)}</td>
         <td>${recvCell(x)}</td>
-        <td>${k === 'fascia'
-          ? baseDate(x, 'recv')
+        <td style="text-align:center">${k === 'fascia'
+          ? fasciaOkButton(x, TPILL, { compact: true })
           : '<span style="display:inline-block;width:100%;text-align:center;font-size:var(--fs-11);color:var(--i6)">·</span>'}</td>
         <td style="text-align:center">${baseDoneCheck(x, TPILL)}</td>
         <td style="text-align:center">${mark(x)}</td>
@@ -855,6 +864,7 @@ window.submitNewGraphicOrder = submitNewGraphicOrder;
 window.toggleBaseSel    = toggleBaseSel;
 window.toggleBaseSelAll = toggleBaseSelAll;
 window.applyBaseDone    = applyBaseDone;
+window.toggleBaseUnconf = toggleBaseUnconf;
 window.clearBaseDone    = clearBaseDone;
 window.renderBookView = renderBookView;   // 탭(exh-tab.js)이 window로 부른다
 window.modalShell = modalShell;   // 탭(exh-tab.js)이 window로 부른다

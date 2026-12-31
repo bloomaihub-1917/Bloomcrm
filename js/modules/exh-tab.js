@@ -374,7 +374,8 @@ async function setBaseDate(exhId, field, itemField, v, label){
   if(!gi.length){ await patchExh(exhId, { [field]: v }, label); return; }
   /* 항목 저장은 드로어가 갖고 있다 — 이 파일이 그쪽을 import하면 순환 참조라
      window 경유로 부른다(이 파일의 다른 드로어 호출과 같은 방식). */
-  for(const i of gi) await window.setItemField?.(i.id, itemField, v);
+  /* 하나가 실패하면 멈춘다 — 저장 실패 알림이 항목마다 한 번씩 뜨지 않게 */
+  for(const i of gi) if(!await window.setItemField?.(i.id, itemField, v)) break;
   refreshExhViews();
 }
 export const setBaseRecvAt = (exhId, v) =>
@@ -405,8 +406,8 @@ export function baseState(x){
   if(!k) return { state: 'na' };
   /* 간판명은 도록 이름에서 자동으로 채워지니 «적혀 있다»가 «받았다»는 뜻이
      못 된다. 사람이 확정한 날(base_recv_at)로만 판단한다. */
-  // 간판은 영문명이 있어야 만든다. 확정 도장을 찍었어도 이름이 없으면 못 만든다.
-  if(k === 'fascia' && !fasciaName(x)) return { state: 'warn', text: '영문명 없음' };
+  // 간판은 그 행사 간판 언어(영문/국문)의 이름이 있어야 만든다. 확정 도장을 찍었어도 이름이 없으면 못 만든다.
+  if(k === 'fascia' && !fasciaName(x)) return { state: 'warn', text: fasciaText(x).none };
   const got = baseRecvAt(x);
   if(!got)             return { state: 'todo', text: '미수령' };
   if(!baseDoneAt(x))   return { state: 'part', text: '수령 · 작업 전' };
@@ -1792,14 +1793,153 @@ export const bookName = (x) => ({
   custom: !!(String(x.book_name_ko || '').trim() || String(x.book_name_en || '').trim()),
 });
 
-/* 간판에 넣을 상호 — 영문이다. 따로 안 적으면 도록 영문명을 그대로 쓴다.
-   같은 이름을 두 번 적게 하면 한쪽만 고쳐지고, 개막날 간판과 도록의 상호가
-   다르게 된다.
+/* 간판 언어 — 행사 설정(exh_cfg.fascia_lang)이 정한다. 값이 없으면 영문(지금까지의
+   모든 행사). 국내 행사(이벤트코리아)는 간판을 국문으로 단다(오너 12-31).
+   간판에 쓰는 언어를 이 자리 말고 다른 데서 따로 판단하지 않는다 — 칸 이름표·
+   대신 보여 주는 이름·«이름 없음» 경고가 서로 다른 언어를 보게 된다. */
+export const fasciaLang = (evKey) => exhCfg(evKey).fascia_lang === 'ko' ? 'ko' : 'en';
+const FASCIA_TEXT = {
+  en: { label: '간판명 (영문)', src: '프로그램북 게재 영문명', none: '영문명 없음', word: '영문' },
+  ko: { label: '간판명 (국문)', src: '프로그램북 게재 국문명', none: '국문명 없음', word: '국문' },
+};
+/* 화면 문구 — 기업(x)을 주면 그 기업의 행사, 아니면 지금 고른 행사 */
+export const fasciaText = (x) => FASCIA_TEXT[fasciaLang(x && x.event_id)];
+/* 따로 안 적었을 때 간판에 나갈 이름(도록 게재명 → CRM 이름) */
+export const fasciaAuto = (x) => fasciaLang(x.event_id) === 'ko' ? bookName(x).ko : bookName(x).en;
 
-   국문으로 되돌리지 않는다. 영문명이 없으면 빈 값을 내보내 화면이 «영문명 없음»
-   으로 잡게 한다 — 국문을 대신 넣으면 그 부스만 한글 간판이 걸리는데, 그건
-   붙이고 나서야 보인다. */
-export const fasciaName = (x) => String(x.fascia_name || '').trim() || bookName(x).en;
+/* 간판에 넣을 상호. 따로 안 적으면 도록 게재명을 그대로 쓴다 — 영문 행사는 영문명,
+   국문 행사는 국문명. 같은 이름을 두 번 적게 하면 한쪽만 고쳐지고, 개막날 간판과
+   도록의 상호가 다르게 된다.
+
+   영문 행사에서는 국문으로 되돌리지 않는다. 영문명이 없으면 빈 값을 내보내 화면이
+   «영문명 없음»으로 잡게 한다 — 국문을 대신 넣으면 그 부스만 한글 간판이 걸리는데,
+   그건 붙이고 나서야 보인다. 국문 행사도 마찬가지로 영문으로 되돌리지 않는다. */
+export const fasciaName = (x) => String(x.fascia_name || '').trim() || fasciaAuto(x);
+
+/* 간판명 확인 — 새 칸을 만들지 않고 «간판명 확정» 자리를 그대로 쓴다.
+   어느 줄에 적나(fasciaTarget):
+   - 기본 제공 그래픽 항목이 없으면 기업 칸 base_recv_at
+   - 항목이 하나면 그 항목의 받은 날(지금 운영의 간판 부스는 전부 0개 또는 «G-900 부스 간판 제작» 1개, 12-31 읽기)
+   - 항목이 둘 이상(간판·벽면 등)이면 이름에 «간판»이 든 항목만. 그런 항목이 없으면 어느 것이 간판인지
+     모르므로 단추를 내지 않고 예전 날짜 칸을 쓴다(mode 'date') — 간판 확인이 벽면 파일을 «받음»으로
+     바꾸거나 지우면 안 된다. */
+export function fasciaTarget(x){
+  const gi = baseItems(x);
+  if(!gi.length) return { mode: 'exh', items: [] };
+  if(gi.length === 1) return { mode: 'items', items: gi };
+  const sign = gi.filter(i => /간판/.test(String(i.name || '')));
+  return sign.length ? { mode: 'items', items: sign } : { mode: 'date', items: [] };
+}
+/* 확인한 날 — 비면 미확인. 간판 항목이 여럿이면 전부 받은 날이 있어야 확인 완료 */
+export function fasciaOkDate(x){
+  const t = fasciaTarget(x);
+  if(t.mode === 'exh') return String(x.base_recv_at || '').trim();
+  if(t.mode === 'date') return baseRecvAt(x);
+  if(t.items.some(i => !String(i.received_at || '').trim())) return '';
+  return t.items.map(i => String(i.received_at || '')).sort().pop();
+}
+export const fasciaOk = (x) => !!fasciaOkDate(x);
+/* 뒤 단계가 하나라도 찍혔나 — 기본 제공 그래픽 항목 중 하나만 제작 완료여도 되돌리지 않는다
+   (baseDoneAt은 «전부 끝나야 완료»라 여기 쓰면 하나만 끝난 곳이 빠진다) */
+export function fasciaDoneAny(x){
+  const gi = baseItems(x);
+  if(gi.length) return gi.map(i => String(i.done_at || '').trim()).filter(Boolean).sort().pop() || '';
+  return String(x.base_done_at || '').trim();
+}
+/* 단추를 못 누르는 까닭(없으면 '').
+   제작 완료가 찍힌 곳은 미확인으로 되돌리지 않는다 — 확정을 지우면 제작 완료가 남은 채 «미수령»으로
+   보이고, 제작 완료를 같이 지우면 한 일이 사라진다. 이름이 없는 곳은 확인 완료로 찍지 않는다. */
+export function fasciaOkBlock(x){
+  if(baseKind(x) !== 'fascia') return '이 부스는 간판 대상이 아니에요';
+  if(fasciaTarget(x).mode === 'date') return '기본 제공 그래픽이 여럿이라 어느 것이 간판인지 몰라요 — 날짜 칸에 직접 적어 주세요';
+  const done = fasciaDoneAny(x);
+  if(fasciaOk(x) && done) return `간판 제작 완료(${done})가 찍혀 있어 미확인으로 되돌리지 않아요 — 제작 완료를 먼저 풀어 주세요`;
+  if(!fasciaOk(x) && !fasciaName(x)) return `간판에 넣을 ${fasciaText(x).word} 이름이 없어 확인할 수 없어요`;
+  return '';
+}
+/* 간판 줄에만 적는다. fill이면 비어 있는 받은 날만 채우고(있던 날짜는 덮지 않는다), 아니면 v로 맞춘다.
+   여러 줄을 적다 실패하면 거기서 멈춘다 — 저장 실패 알림이 줄마다 뜨지 않게(알림은 저장 함수가 한 번 띄운다). */
+async function writeFasciaDate(x, v, { fill = false } = {}){
+  const t = fasciaTarget(x);
+  /* 어느 것이 간판인지 모르는 곳은 «빈 칸만 채우기»일 때만 — 있던 날짜는 어느 줄이든 안 건드린다 */
+  const items = t.mode === 'date' ? (fill ? baseItems(x) : null) : t.items;
+  if(!items) return false;
+  if(t.mode === 'exh'){
+    if(fill && String(x.base_recv_at || '').trim()) return true;
+    const r = await patchExh(x.id, { base_recv_at: v }, v ? '간판명 확인' : '간판명 미확인');
+    return !!(r && r.ok);
+  }
+  for(const i of items){
+    if(fill && String(i.received_at || '').trim()) continue;
+    if(String(i.received_at || '') === String(v)) continue;
+    /* 항목 저장은 드로어가 갖고 있다 — window 경유(setBaseDate와 같은 까닭) */
+    const ok = await window.setItemField?.(i.id, 'received_at', v);
+    if(!ok) { refreshExhViews(); return false; }
+  }
+  refreshExhViews();
+  return true;
+}
+/* 미확인으로 되돌릴 때 지워질 날짜 — 오늘 찍은 것만이면 묻지 않는다 */
+function fasciaClearList(x){
+  const t = fasciaTarget(x);
+  const ds = t.mode === 'exh' ? [String(x.base_recv_at || '').trim()]
+    : t.items.map(i => String(i.received_at || '').trim());
+  return ds.filter(Boolean);
+}
+async function fasciaUnconfirm(x){
+  const ds = fasciaClearList(x);
+  const old = ds.filter(d => d.slice(0, 10) !== td());
+  if(old.length && !confirm(`«${exhNames(x).ko}» 간판명을 미확인으로 되돌리면 확인 날짜 ${[...new Set(ds)].join(', ')}이(가) 지워집니다. 되돌릴까요?`)){
+    refreshExhViews(); return false;
+  }
+  return writeFasciaDate(x, '');
+}
+/* 한 번 눌러 확인 완료 ↔ 미확인. 확인은 비어 있는 받은 날만 오늘로 채운다 */
+export async function toggleFasciaOk(exhId){
+  const x = getExhibitorById(exhId);
+  if(!x || fasciaOkBlock(x)) return;
+  if(fasciaOk(x)) await fasciaUnconfirm(x);
+  else await writeFasciaDate(x, td(), { fill: true });
+}
+/* 일괄 «제작 완료»가 간판명 확정을 함께 찍을 때 — 비어 있는 받은 날만 채운다 */
+export async function fillFasciaOk(exhId, v){
+  const x = getExhibitorById(exhId);
+  return x ? writeFasciaDate(x, v || td(), { fill: true }) : false;
+}
+/* 확인 완료인 곳의 확인 날짜 고치기 — 비우면 미확인으로 되돌리는 것과 같다(같은 막힘·같은 확인) */
+export async function setFasciaOkDate(exhId, v){
+  const x = getExhibitorById(exhId);
+  if(!x) return;
+  v = String(v || '').trim();
+  if(!v){
+    if(fasciaOkBlock(x)){ alert(fasciaOkBlock(x)); refreshExhViews(); return; }
+    await fasciaUnconfirm(x); return;
+  }
+  if(fasciaTarget(x).mode === 'date'){ await setBaseRecvAt(exhId, v); return; }
+  await writeFasciaDate(x, v);
+}
+/* 기본 시공 표·기업 서랍 진행 탭이 같은 것을 쓴다.
+   간판이 어느 항목인지 모르는 곳은 예전 날짜 칸, 확인 완료인 곳은 단추 옆에 확인 날짜 칸. */
+export function fasciaOkButton(x, extra = '', { compact = false } = {}){
+  if(fasciaTarget(x).mode === 'date'){
+    return `<input type="date" class="fi" style="font-size:var(--fs-12);max-width:150px" value="${escAttr(baseRecvAt(x))}"
+      data-fascia-ok="${fasciaOk(x) ? 'yes' : 'no'}" onclick="event.stopPropagation()"
+      title="${escAttr(fasciaOkBlock(x))}" onchange="setBaseRecvAt('${escAttr(x.id)}',this.value)">`;
+  }
+  const on = fasciaOk(x), block = fasciaOkBlock(x);
+  const tip = block || (on ? `${fasciaOkDate(x)}에 확인했어요 — 누르면 미확인으로 되돌립니다`
+    : '간판명을 확인했으면 누르세요 — 누른 날로 «확인 완료»가 됩니다');
+  const btn = `<button onclick="event.stopPropagation();toggleFasciaOk('${escAttr(x.id)}')"${block ? ' disabled' : ''}
+    class="pill ${on ? 'p-green' : 'p-amber'}" data-fascia-ok="${on ? 'yes' : 'no'}"
+    style="border:0;cursor:${block ? 'not-allowed' : 'pointer'};font:inherit;padding:0 10px;white-space:nowrap;${block ? 'opacity:.75;' : ''}${extra}"
+    title="${escAttr(tip)}">${on ? '✓ 확인 완료' : '미확인'}</button>`;
+  if(!on) return btn;
+  const date = `<input type="date" class="fi" data-fascia-date="1" value="${escAttr(fasciaOkDate(x))}"
+    style="font-size:var(--fs-11_5);padding:2px 5px;width:${compact ? '118px' : '136px'}"
+    title="확인한 날 — 고칠 수 있어요(비우면 미확인으로 되돌립니다)" onclick="event.stopPropagation()"
+    onchange="setFasciaOkDate('${escAttr(x.id)}',this.value)">`;
+  return `<span style="display:inline-flex;gap:5px;align-items:center;flex-wrap:wrap">${btn}${date}</span>`;
+}
 
 /* 도록에 낼 정보를 다 채웠나 — 빠진 칸을 모아 알려준다 */
 export function bookMissing(x){
@@ -1836,7 +1976,7 @@ const FIELD_LABEL = {
   book_phone:'도록 연락처', book_website:'도록 홈페이지', book_intro:'도록 소개',
   scope:'참가 범위', host_key:'대표 기업',
   book_name_ko:'게재 국문명', book_name_en:'게재 영문명',
-  fascia_name:'간판명', base_recv_at:'간판명 확정·디자인 수령',
+  fascia_name:'간판명', base_recv_at:'간판명 확인·디자인 수령',
   base_done_at:'간판 제작·출력 완료', base_note:'기본 시공 비고',
   builder:'시공사명', builder_contact:'시공 담당자', builder_tel:'시공사 유선', builder_mobile:'시공사 휴대폰', builder_email:'시공사 이메일',
   grade:'등급', booth_confirmed:'부스 확정', booth_confirmed_at:'부스 확정일',
@@ -2213,6 +2353,8 @@ window.setBaseFil = setBaseFil;
 window.setBaseRecvAt = setBaseRecvAt;
 window.setBaseDoneAt = setBaseDoneAt;
 window.toggleBaseDone = toggleBaseDone;
+window.toggleFasciaOk = toggleFasciaOk;
+window.setFasciaOkDate = setFasciaOkDate;
 window.setGraphicView = setGraphicView;
 window.setGraphicFil = setGraphicFil;
 window.setPayFil = setPayFil;
