@@ -10,6 +10,7 @@ const { bodyParts, mailText, norm, AUTO_SUBJ, isAutoReply, prevDay, syncSentHand
 const { ensureExtra, isSpam, isBulk, domainOf, FREE_MAIL, mailWarnings } = require('./screen');
 const { isDaemon, recordBounce } = require('./bounces');
 const { envAddrs, packAddrs, isStaffFrom, matchStaffMail } = require('./staff-mail');
+const { wantsThread, gmailThreadUrl } = require('./thread-url');
 
 /* ── 받은메일함 → 연사·참가사 기록 ──
    상대가 보낸 메일도 그 사람 기록에 쌓는다. 보낸 사람 주소가 이 행사 연사(마스터DB
@@ -105,7 +106,9 @@ const syncInboxHandler = async (req, res) => {
            300통 본문을 다 받아 읽으면 큰 메일함은 60초를 넘겼다 */
         stage = '받은메일함 머리 읽기';
         const heads = [];
-        for await (const m of (n ? client.fetch(`${Math.max(1, n - 299)}:*`, { envelope: true, internalDate: true, uid: true }) : [])) {
+        // Gmail 메일함이면 스레드 번호(X-GM-THRID)도 같이 받아 thread_url을 채운다(thread-url.js). 다른 메일함은 예전 그대로
+        const gm = wantsThread(b, client);
+        for await (const m of (n ? client.fetch(`${Math.max(1, n - 299)}:*`, { envelope: true, internalDate: true, uid: true, ...(gm ? { threadId: true } : {}) }) : [])) {
           if (m.internalDate && new Date(m.internalDate).getTime() < since) continue;
           total++;
           const env = m.envelope || {};
@@ -120,7 +123,7 @@ const syncInboxHandler = async (req, res) => {
           const dt = env.date || m.internalDate || Date.now();
           const date = kstDate(dt), subject = String(env.subject || '').trim(), uid = String(m.uid || '');
           const to = envAddrs(env.to), cc = envAddrs(env.cc);
-          const base = { uid, from, fromName: f0.name || '', date, at: kstStamp(dt), subject, to, cc };
+          const base = { uid, from, fromName: f0.name || '', date, at: kstStamp(dt), subject, to, cc, thread: gm ? gmailThreadUrl(m.threadId, b) : null };
           /* 직원이 회사 계정으로 보내며 이 메일함을 참조로 건 메일 — 받는 사람(To→Cc)이 상대다.
              상대가 한 곳으로 정해지면 그 사람의 «보낸 기록»으로 남긴다. 못 정하면 아래 «주인 없는 메일»로
              (받는 사람을 함께 저장해 사람이 고를 때 보인다). 이미 주인 없는 메일에 있는 것은
@@ -203,7 +206,7 @@ const syncInboxHandler = async (req, res) => {
               const bt = bodyText(mail);
               found.push({
                 t: who.t, id: who.id, name: who.t === 'sp' ? spName.get(who.id) : exName.get(who.id), uid: h.uid,
-                category: '받은 메일', date, at, subject, dup, files: bt.files, body: bt.text,
+                category: '받은 메일', date, at, subject, dup, files: bt.files, body: bt.text, thread: h.thread,
                 from: [fmtAddr(fw.from), [...fw.to, ...fw.cc].length ? `→ ${[...fw.to, ...fw.cc].map((x) => x.addr).join(', ')}` : ''].filter(Boolean).join(' '),
                 fwdBy: h.fromName || h.from,
                 // 원래 보낸 사람이 그 연사 본인일 때만 «회신 받음»으로 센다 — 주최사가 연사에게 보낸 메일은 회신이 아니다
@@ -221,7 +224,7 @@ const syncInboxHandler = async (req, res) => {
             const spam = isSpam(mail), promo = !spam && isBulk(mail);
             const bt = spam ? { text: '' } : bodyText(mail);
             unknown.push({ uid: h.uid, at: h.at, from: h.from, fromName: h.fromName, subject: h.subject, to: h.to, cc: h.cc,
-              body: bt.text, warnings: spam || promo ? [] : mailWarnings(mail), status: spam ? 'filtered' : promo ? 'promo' : 'new' });
+              body: bt.text, warnings: spam || promo ? [] : mailWarnings(mail), status: spam ? 'filtered' : promo ? 'promo' : 'new', thread: h.thread });
             continue;
           }
           const bt = mail ? bodyText(mail) : { text: '', files: 0 };
@@ -230,7 +233,7 @@ const syncInboxHandler = async (req, res) => {
             found.push({
               t: h.who.t, id: h.who.id, name: h.who.t === 'sp' ? spName.get(h.who.id) : exName.get(h.who.id), uid: h.uid,
               category: '직원 발송', dir: 'out', date: h.date, at: h.at, subject: h.subject, from: staffCounterpart(h.to, h.cc),
-              dup: h.dup, files: bt.files, body: bt.text, staffBy: h.fromName || h.from,
+              dup: h.dup, files: bt.files, body: bt.text, staffBy: h.fromName || h.from, thread: h.thread,
             });
             continue;
           }
@@ -241,7 +244,7 @@ const syncInboxHandler = async (req, res) => {
             // 아는 사람이어도 스팸 표시·경고가 있으면 분류에 남긴다(버리지 않는다 — 실제 회신이 잘못 걸리기도 한다)
             category: spam ? '받은 메일 · ⚠ 스팸 의심' : warns.length ? '받은 메일 · ⚠ 확인' : '받은 메일',
             date: h.date, at: h.at, subject: h.subject, from: h.fromName ? `${h.fromName} <${h.from}>` : h.from, dup: h.dup,
-            files: bt.files, body: bt.text,
+            files: bt.files, body: bt.text, thread: h.thread,
           });
         }
       } finally { lock.release(); }
@@ -275,15 +278,15 @@ const syncInboxHandler = async (req, res) => {
         const sp0 = f.t === 'sp';
         await pool.query(`
           INSERT INTO ${sp0 ? 'speaker_logs' : 'exhibitor_logs'} (id, ${sp0 ? 'speaker_id' : 'exhibitor_id'}, kind, ts, direction,
-            channel, counterpart, category, subject, body, answered_at, answer, status, author_email, author_name, mail_box, mail_uid)
-          VALUES ($1,$2,'note',$3,$11,'이메일',$4,$5,$6,$7,'','',$12,$8,$9,'INBOX',$10)`,
+            channel, counterpart, category, subject, body, answered_at, answer, status, author_email, author_name, mail_box, mail_uid, thread_url)
+          VALUES ($1,$2,'note',$3,$11,'이메일',$4,$5,$6,$7,'','',$12,$8,$9,'INBOX',$10,$13)`,
         [`${sp0 ? 'SL' : 'XL'}-${Date.now()}-${Math.floor(Math.random() * 100000)}`, f.id, f.at, f.from, f.category,
           f.subject, f.body, req.user?.email || '',
           f.staffBy ? `${f.staffBy} 발송 (받은메일함 참조에서 가져옴)`
             : f.fwdBy ? `${f.fwdBy} 전달 (받은메일함에서 가져옴)` : `${req.user?.name || req.user?.email || ''} (받은메일함에서 가져옴)`, f.uid,
           f.dir === 'out' ? 'out' : 'in',
           // 직원이 보낸 메일은 답할 일이 아니다 — 보낸메일함 가져오기(sync-sent.js)의 보낸 기록과 같이 'done'
-          f.dir === 'out' ? 'done' : 'open']);
+          f.dir === 'out' ? 'done' : 'open', f.thread || null]);
         added++;
       }
       // 이미 가져온 받은 기록에 원문 위치를 채운다
@@ -297,10 +300,10 @@ const syncInboxHandler = async (req, res) => {
       for (const u of unknown) {
         /* 받는 사람·참조도 남긴다 — 직원이 보낸 메일은 이게 상대다(추천·CRM 탭·다시 붙이기가 읽는다) */
         const r = await pool.query(`INSERT INTO mail_unassigned (id, event_id, mail_box, mail_uid, ts, from_addr, from_name, subject, body,
-            warnings, status, created_at, to_addrs, cc_addrs) VALUES ($1,$2,'INBOX',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+            warnings, status, created_at, to_addrs, cc_addrs, thread_url) VALUES ($1,$2,'INBOX',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
           ON CONFLICT (event_id, mail_box, mail_uid) DO NOTHING`,
         [`MU-${Date.now()}-${Math.floor(Math.random() * 100000)}`, eventId, u.uid, u.at, u.from, u.fromName, u.subject, u.body,
-          JSON.stringify(u.warnings), u.status || 'new', kstStamp(Date.now()), packAddrs(u.to), packAddrs(u.cc)]);
+          JSON.stringify(u.warnings), u.status || 'new', kstStamp(Date.now()), packAddrs(u.to), packAddrs(u.cc), u.thread || null]);
         if (u.status === 'new') unassigned += r.rowCount || 0;
       }
     }

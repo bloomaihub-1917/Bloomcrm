@@ -52,7 +52,7 @@ const RULES = {
     builder: N, builder_contact: N, builder_tel: H, builder_mobile: H, builder_email: H,
   },
   exhibitor_contacts: { name: N, email: H, phone: H, note: H },
-  exhibitor_logs: { counterpart: N, subject: H, body: H, answer: H },
+  exhibitor_logs: { counterpart: N, subject: H, body: H, answer: H, thread_url: H },   // thread_url: 메일함 스레드 주소(계정 주소가 들어간다) — 화면은 «***»를 링크로 안 본다
   exhibitor_apps: { file_name: H, summary: H, note: H },
   exhibitor_invoices: { title: N },
   exhibitor_tax_invoices: { title: N },
@@ -69,7 +69,7 @@ const RULES = {
   // 파일 이름에 회사명·사람 이름이 들어간다
   watch_files: { name: N, rel_path: H, note: H },
   speaker_contacts: { name: N, email: H, phone: H, note: H },
-  speaker_logs: { counterpart: N, subject: H, body: H, answer: H },
+  speaker_logs: { counterpart: N, subject: H, body: H, answer: H, thread_url: H },   // thread_url: 메일함 스레드 주소(계정 주소가 들어간다) — 화면은 «***»를 링크로 안 본다
   round_members: { org_name: N, caution: H, budget: H, decider: H, next_todo: H, want_booth: H },
   contact_attempts: { contact_name: N, phone: H, note: H },
   newsletter_recipients: { email: H, name: N, org_name: N, note: H, unsubscribe_note: H },

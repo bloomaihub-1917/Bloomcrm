@@ -1,5 +1,6 @@
 const express = require('express');
 const pool = require('../db/pool');
+const { okMailTag } = require('../lib/mail/thread-url');
 const { readOrders, settleApplyOrders } = require('../db/apply-order');
 const { maskRows } = require('../middleware/test-mask');
 const { roundCategory, replaceSector, canonicalSector } = require('../lib/round-category');
@@ -173,7 +174,8 @@ const TABLES = {
     table: 'exhibitor_logs', pk: 'id', idPrefix: 'XL-',
     columns: ['id', 'exhibitor_id', 'kind', 'ts', 'direction', 'channel', 'counterpart', 'category',
       'subject', 'body', 'answered_at', 'answer', 'status', 'author_email', 'author_name',
-      'read_at', 'read_by'],
+      'read_at', 'read_by',
+      'mail_tag'],   // 메일 분류 — 화면에서 고른다(js/shared/mail/mail-thread.js). thread_url은 받은메일 가져오기만 채우고 화면은 못 바꾼다 (db/migrations/add-mail-tag-thread.js가 먼저 운영에)
   },
 
   /* ── 컨퍼런스 · 연사 관리 ──
@@ -261,7 +263,8 @@ const TABLES = {
     table: 'speaker_logs', pk: 'id', idPrefix: 'SL-',
     columns: ['id', 'speaker_id', 'kind', 'ts', 'direction', 'channel', 'counterpart', 'category',
       'subject', 'body', 'answered_at', 'answer', 'status', 'author_email', 'author_name',
-      'read_at', 'read_by'],
+      'read_at', 'read_by',
+      'mail_tag'],   // 메일 분류 — 화면에서 고른다(js/shared/mail/mail-thread.js). thread_url은 받은메일 가져오기만 채우고 화면은 못 바꾼다 (db/migrations/add-mail-tag-thread.js가 먼저 운영에)
   },
   /* 뉴스레터 발송 명단 — 연락처와 따로, 메일 주소 한 줄 = 한 명 (db/migrations/add-newsletter-recipients.js).
      화면은 로그인 때 읽지 않고 «뉴스레터 명단»을 열 때 읽는다 — 표가 아직 없는 DB에서도 로그인이 깨지지 않게 */
@@ -768,6 +771,10 @@ router.post('/', async (req, res) => {
     return res.status(400).json({ ok: false, error: `${sheet}는 통째로 바꿀 수 없어요` });
   }
 
+  /* 메일 분류는 정해진 6개와 빈칸만 — 화면 버그나 손으로 보낸 값이 엉뚱한 분류를 남기지 않게(lib/mail/thread-url.js) */
+  if (LOG_BODY_TABLES.has(sheet) && [data, ...(dataRows || [])].some((d) => d && typeof d === 'object' && !okMailTag(d.mail_tag))) {
+    return res.status(400).json({ ok: false, error: '메일 분류는 불참·취소·세금계산서·협찬·문의·반송 중에서 골라 주세요' });
+  }
   if (sheet === 'contacts' && action === 'merge') return mergeContacts(req, res, data || {});
   if (sheet === 'round_members' && action === 'reclassify') return reclassifyMember(req, res, data || {});
 

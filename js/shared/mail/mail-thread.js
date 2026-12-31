@@ -8,7 +8,7 @@
    기존 category(받은 메일·회신·반송 등)는 그대로 두고, 같은 글자면 분류 표시를 다시 붙이지 않는다.
    값이 없으면 아무것도 그리지 않는다 — 예전 줄은 화면이 그대로다.
 ══════════════════════════════════════════════════════════════ */
-import { escapeHtml } from '../../utils.js';
+import { escapeHtml, escAttr } from '../../utils.js';
 
 /* 버튼으로 열어 줄 메일 서비스 — https이고 이 주소일 때만. 나머지(javascript:, http:, 다른 사이트)는 버튼을 안 그린다.
    메일플러그 웹메일은 회사마다 주소가 달라 아직 넣지 않았다(주소가 정해지면 여기에 더한다) */
@@ -22,6 +22,9 @@ export function safeThreadUrl(v){
     return u.protocol === 'https:' && !u.username && !u.password && THREAD_HOSTS.includes(u.hostname.toLowerCase()) ? u.href : '';
   } catch(e){ return ''; }
 }
+
+/* 사람이 고르는 분류 — 서버가 받는 값(backend-node/lib/mail/thread-url.js MAIL_TAGS)과 한 쌍. 한쪽을 바꾸면 다른 쪽도 */
+export const MAIL_TAGS = ['불참', '취소', '세금계산서', '협찬', '문의', '반송'];
 
 const norm = (v) => String(v || '').replace(/\s+/g, '').trim();
 const TAG_TONE = { '불참': 'p-red', '취소': 'p-red', '반송': 'p-red', '세금계산서': 'p-amber', '협찬': 'p-green', '문의': 'p-blue' };
@@ -50,4 +53,17 @@ export function mailMetaLine(l, shown = []){
   const tag = mailTagHtml(l, shown), btn = threadBtnHtml(l);
   if(!tag && !btn) return '';
   return `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px" data-mail-meta>${tag}${btn}</div>`;
+}
+
+/* 펼친 메일 아래 «분류» 고르기 — 저장은 mail-mark.js setMailTag(바꾼 칸 mail_tag만 보낸다).
+   t는 'sp'(연사) | 'ex'(참가사). 목록 밖의 옛 값이 있으면 그 값도 보이게 남긴다(고르면 바뀐다) */
+export function mailTagPickHtml(t, l){
+  if(!l || !l.id) return '';
+  const cur = String(l.mail_tag || '').trim();
+  const opts = [...MAIL_TAGS, ...(cur && !MAIL_TAGS.includes(cur) ? [cur] : [])];
+  return `<label style="display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-10_5);color:var(--i4)" title="메일 분류 — 불참·취소·세금계산서 등으로 나눠 둡니다">분류
+    <select class="fi" data-mail-tag-pick style="font-size:var(--fs-10_5);width:auto;padding:2px 6px" onchange="setMailTag('${t === 'sp' ? 'sp' : 'ex'}','${escAttr(l.id)}',this.value)">
+      <option value=""${cur ? '' : ' selected'}>없음</option>
+      ${opts.map((v) => `<option value="${escapeHtml(v)}"${v === cur ? ' selected' : ''}>${escapeHtml(v)}</option>`).join('')}
+    </select></label>`;
 }

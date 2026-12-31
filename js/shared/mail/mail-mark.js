@@ -19,6 +19,7 @@ import { syncSentMail, syncInboxMail, mailAccountOf } from '../../api/mail-send.
 import { nowStamp, td, escapeHtml, escAttr } from '../../utils.js';
 import { trackAction } from '../../core/audit-log.js';
 import { unassignedCount } from './mail-original.js';
+import { MAIL_TAGS, mailTagPickHtml } from './mail-thread.js';
 
 export const isInbound = (l) => l && l.direction === 'in';
 // 처리까지 끝난 메일은 안 읽음으로 세지 않는다 — 다 처리했는데 «안 읽음 1»이 남았다
@@ -62,8 +63,10 @@ export function mailActionsHtml(t, l){
   const id = escAttr(l.id);
   // 원문 보기 — 이미지·표를 봐야 할 때 메일함에서 원본을 가져와 안전한 칸에 띄운다(mail-original.js)
   const orig = l.mail_uid ? `<button class="btn" style="font-size:var(--fs-10_5)" onclick="openMailOriginal('${t}','${id}')">원문 보기</button>` : '';
-  if(!isInbound(l)) return orig ? `<div style="display:flex;gap:6px;margin-top:6px">${orig}</div>` : '';
-  return `<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+  // 분류 고르기 — 받은·보낸 메일 모두(mail-thread.js)
+  const pick = mailTagPickHtml(t, l);
+  if(!isInbound(l)) return `<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center">${orig}${pick}</div>`;
+  return `<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center">
     ${orig}
     <button class="btn bp" style="font-size:var(--fs-10_5)" onclick="replyMail('${t}','${id}')">↩ 회신</button>
     <button class="btn" style="font-size:var(--fs-10_5)" onclick="pinMail('${t}','${id}')" title="이 메일을 모든 탭 위에 붙여 두고 내용을 칸에 넣습니다">📌 고정</button>
@@ -71,6 +74,7 @@ export function mailActionsHtml(t, l){
       ? `<button class="btn" style="font-size:var(--fs-10_5)" onclick="setMailDone('${t}','${id}',false)">처리 취소</button>`
       : `<button class="btn bp" style="font-size:var(--fs-10_5)" onclick="setMailDone('${t}','${id}',true)">✓ 처리 완료</button>`}
     <button class="btn" style="font-size:var(--fs-10_5)" onclick="markMailUnread('${t}','${id}')">안 읽음으로</button>
+    ${pick}
   </div>`;
 }
 /* 펼칠 때 부른다 — <details ontoggle> */
@@ -116,6 +120,21 @@ export async function setMailDone(t, id, done){
   if(r && r.ok === false){ Object.assign(l, prev); if(!r.locked) alert('저장하지 못했어요.'); }
   rerender();
 }
+/* 분류 고르기 — mail_tag만 보낸다. 실패하면 되돌린다(잠긴 행사는 저장 쪽이 알린다) */
+export async function setMailTag(t, id, v){
+  const l = find(t, id);
+  if(!l) return;
+  const tag = String(v || '').trim();
+  if(tag && !MAIL_TAGS.includes(tag)){ alert('분류는 목록에서 골라 주세요.'); rerender(); return; }
+  const prev = l.mail_tag;
+  if((prev || '') === tag) return;
+  l.mail_tag = tag;
+  const r = await save(t, { id, mail_tag: tag });
+  if(r && r.ok === false){ l.mail_tag = prev; if(!r.locked) alert('분류를 저장하지 못했어요.'); }
+  else trackAction('edit', '메일 분류', '', `${l.subject || id} — ${prev || '없음'} → ${tag || '없음'}`);
+  rerender();
+}
+
 /* 처리·읽음을 바꾸면 그 메일이 보이는 곳을 모두 다시 그린다 — 대시보드를 빠뜨려
    «처리 완료»를 눌러도 대시보드에 그대로 남아 있었다 */
 function rerender(){
@@ -361,3 +380,4 @@ window.mailToInquiry = mailToInquiry;
 window.markMailRead = markMailRead;
 window.markMailUnread = markMailUnread;
 window.setMailDone = setMailDone;
+window.setMailTag = setMailTag;
