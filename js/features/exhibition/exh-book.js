@@ -277,16 +277,20 @@ export function renderBaseView(list){
 
   /* 받는 것이 무엇인지가 부스 타입마다 달라, 칸 하나에 두 가지를 담는다.
      기본부스는 간판에 넣을 상호를 적는 것 자체가 «받음»이다. */
+  /* 간판명·비고는 긴 이름이 잘리지 않게 줄을 바꿔 다 보여 주는 칸(textarea, 높이는 글자만큼 — .base-wrap).
+     한 줄 칸이던 때와 같게: Enter는 줄바꿈 대신 저장(칸에서 나가며 change), 붙여 넣은 줄바꿈은 띄어쓰기로(한 줄 칸과 같은 값). */
+  const WRAP = `class="fi base-wrap" rows="1" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur()}"`;
+  const oneLine = `this.value.replace(/\\r\\n|\\r|\\n/g,' ')`;
   const recvCell = (x) => baseKind(x) === 'fascia'
-    ? `<input class="fi" style="${TCELL}${x.fascia_name ? ';font-weight:600' : ''}${
+    ? `<textarea ${WRAP} style="${x.fascia_name ? 'font-weight:600' : ''}${
         fasciaName(x) ? '' : ';border-color:var(--re)'}"
-        placeholder="${escapeHtml(fasciaAuto(x) || `게재 ${ft.word}명이 없어요`)}" value="${escapeHtml(x.fascia_name || '')}"
+        placeholder="${escapeHtml(fasciaAuto(x) || `게재 ${ft.word}명이 없어요`)}"
         aria-label="${escapeHtml(ft.label)}"
         title="${escapeHtml(x.fascia_name ? '간판만 따로 적은 이름이에요'
           : fasciaAuto(x) ? `${ft.src}을 그대로 씁니다 — 간판만 다르면 여기에 적으세요`
           : `게재 ${ft.word}명이 비어 있어요 — 프로그램북 탭에서 넣거나 여기에 직접 적으세요`)}"
         onclick="event.stopPropagation()"
-        onchange="setExhField('${escAttr(x.id)}','fascia_name',this.value,'간판명')">`
+        onchange="setExhField('${escAttr(x.id)}','fascia_name',${oneLine},'간판명')">${escapeHtml(x.fascia_name || '')}</textarea>`
     /* 디자인을 의뢰한 곳은 받을 것이 없다 — 우리가 그린다. 같은 칸을 «우리
        디자인 완료»로 읽게 이름표를 바꿔 단다. 칸을 따로 만들지 않는 건, 뒤에
        오는 «출력 완료»와의 앞뒤 관계가 똑같기 때문이다. */
@@ -304,9 +308,9 @@ export function renderBaseView(list){
   /* 간판명 확인은 한 번 누르는 단추(fasciaOkButton) — 값은 그대로 «간판명 확정» 자리(간판 그래픽 항목
      받은 날, 항목이 없으면 base_recv_at). 확인 완료면 옆에 날짜 칸, 간판 항목을 못 가리면 예전 날짜 칸. */
 
-  const noteCell = (x) => `<input class="fi" style="${TCELL}"
-    placeholder="비고" value="${escapeHtml(x.base_note || '')}" onclick="event.stopPropagation()"
-    onchange="setExhField('${escAttr(x.id)}','base_note',this.value,'기본 시공 비고')">`;
+  const noteCell = (x) => `<textarea ${WRAP}
+    placeholder="비고" aria-label="기본 시공 비고" onclick="event.stopPropagation()"
+    onchange="setExhField('${escAttr(x.id)}','base_note',${oneLine},'기본 시공 비고')">${escapeHtml(x.base_note || '')}</textarea>`;
 
   const mark = (x) => { const s = st(x);
     const c = s.state === 'done' ? 'p-green' : s.state === 'part' ? 'p-amber' : 'p-red';
@@ -349,20 +353,22 @@ export function renderBaseView(list){
     </div>`;
   }).join(''), actions);
 
-  return viewShell(pills, `<div class="tw"><table><thead><tr>
+  /* PC 1440에서 한 화면에 들어가게(.base-tbl): 칸 좌우 여백을 줄이고, 기업명·부스·부스 타입은 줄을 바꾼다.
+     폭을 못 박지 않고 최소 폭만 둔다 — 남는 폭은 표가 나눠 준다. 글자 크기·잘라 내기는 그대로 없음. */
+  return viewShell(pills, `<div class="tw"><table class="base-tbl"><thead><tr>
       <th style="min-width:26px"><input type="checkbox" ${allOn ? 'checked' : ''}
         onclick="event.stopPropagation();toggleBaseSelAll()" title="지금 보이는 곳을 모두 선택/해제"
         style="cursor:pointer"></th>
-      <th style="min-width:44px;text-align:right">신청순</th>
-      <th style="min-width:56px">부스</th>
-      <th style="min-width:150px">기업</th>
-      <th style="min-width:120px">부스 타입</th>
-      <th style="min-width:96px">해야 할 일</th>
-      <th style="width:200px;min-width:200px">받을 것</th>
-      <th style="width:236px;min-width:236px;text-align:center" title="간판명 확인 — 누르면 확인 완료 ↔ 미확인, 확인 완료면 옆 칸에서 날짜를 고칩니다">간판명 확인</th>
-      <th style="width:96px;min-width:96px;text-align:center">우리 작업</th>
-      <th style="width:96px;min-width:96px;text-align:center">상태</th>
-      <th style="min-width:150px">비고</th>
+      <th style="min-width:36px;text-align:right">신청순</th>
+      <th style="min-width:40px">부스</th>
+      <th style="min-width:120px">기업</th>
+      <th style="min-width:90px">부스 타입</th>
+      <th style="min-width:80px">해야 할 일</th>
+      <th style="min-width:180px">받을 것</th>
+      <th style="min-width:128px;text-align:center" title="간판명 확인 — 누르면 확인 완료 ↔ 미확인, 확인 완료면 옆 칸에서 날짜를 고칩니다">간판명 확인</th>
+      <th style="min-width:80px;text-align:center">우리 작업</th>
+      <th style="min-width:80px;text-align:center">상태</th>
+      <th style="min-width:110px">비고</th>
     </tr></thead><tbody>
     ${rows.map(x => {
       const k = baseKind(x);
