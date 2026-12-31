@@ -431,6 +431,7 @@ const { ensureExtra, isSpam, isBulk, domainOf, FREE_MAIL, mailWarnings } = requi
 
 /* «메일 원문을 안전한 HTML로»은 ../lib/mail/original-html.js로 떼어 냈다 */
 const { safeOriginalHtml } = require('../lib/mail/original-html');
+const { maskMailLog } = require('../lib/mail/log-mask');
 
 /* 원문 보기 — 기록에 남긴 메일함·번호로 그때 가져온다(저장하지 않는다) */
 router.get('/original/:t/:id', async (req, res) => {
@@ -803,10 +804,15 @@ cron.post('/mail-sync', async (req, res) => {
   const skip = { ok: true, added: 0, stamped: 0, replied: 0 };
   const sent = part === 'inbox' ? skip : await runHandler(syncSentLocked, eventId);
   const inbox = part === 'sent' ? skip : await runHandler(syncInboxLocked, eventId);
+  /* 이 응답은 공개 Actions 기록에 찍힌다 — 오류 문구(메일 서버가 돌려준 글 포함)의 주소를 가리고,
+     어느 메일함인지는 종류(gmail·mailplug·naverworks)로만 알린다 */
+  const box = await boxOf(eventId).catch(() => null);
+  const mask = (s) => maskMailLog(s, box ? [box.username, box.from_addr] : []);
   res.json({
     ok: !!(sent.ok && inbox.ok),
-    sent: sent.ok ? { added: sent.added, stamped: sent.stamped } : { error: sent.error },
-    inbox: inbox.ok ? { added: inbox.added, replied: inbox.replied } : { error: inbox.error },
+    kind: box ? (box.provider || 'mailplug') : null,
+    sent: sent.ok ? { added: sent.added, stamped: sent.stamped } : { error: mask(sent.error) },
+    inbox: inbox.ok ? { added: inbox.added, replied: inbox.replied } : { error: mask(inbox.error) },
   });
 });
 

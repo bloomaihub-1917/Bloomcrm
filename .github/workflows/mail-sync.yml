@@ -3,7 +3,8 @@
 # 보낸메일함·받은메일함을 읽어 연사·참가사 기록에 남긴다(사람이 «지금 가져오기»를
 # 누를 때와 같은 서버 처리기). 로그인 대신 CRON_SECRET(GitHub 저장소 Secrets와
 # Vercel backend-node 환경변수에 같은 값)으로 서버를 부른다.
-# 이 기록은 공개 저장소에서 보이므로 건수만 찍는다 — 행사·사람 이름, 메일 제목은 남기지 않는다.
+# 이 기록은 공개 저장소에서 보이므로 건수만 찍는다 — 행사·사람 이름, 메일 제목, 메일 주소는 남기지 않는다.
+# 메일함은 «행사 순번(종류)»로 적는다(예: 행사 5(naverworks)) — 서버(lib/mail/log-mask.js)와 아래 mask가 주소를 가린다.
 name: mail-sync
 
 on:
@@ -26,6 +27,10 @@ jobs:
           SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           if [ -z "$SECRET" ]; then echo "CRON_SECRET이 없어 건너뜀"; exit 0; fi
+          # 서버가 이미 가리지만, 혹시 새 오류 문구에 섞여 와도 메일 주소는 찍지 않는다(mask-begin~mask-end는 테스트가 읽는다)
+          # mask-begin
+          mask() { sed -E 's/[^][:space:]"<>(){},;:\\[]+(@|%40)[^][:space:]"<>(){},;:\\[]+/<메일 주소>/g'; }
+          # mask-end
           events=$(curl -sf -H "x-cron-secret: $SECRET" "$API/api/cron/mail-events" | jq -r '.events[]') || { echo "행사 목록을 못 읽음"; exit 1; }
           n=0
           while IFS= read -r ev; do
@@ -35,7 +40,8 @@ jobs:
             # 보낸메일함·받은메일함을 따로 부른다 — 큰 메일함은 둘을 60초 안에 못 끝낸다
             for part in sent inbox; do
             res=$(curl -s --max-time 70 -X POST -H "x-cron-secret: $SECRET" "$API/api/cron/mail-sync?event=$enc&part=$part")
-            echo "행사 $n $part: $(echo "$res" | jq -c '{ok, "보낸": .sent.added, "받은": .inbox.added, "회신체크": .inbox.replied, "오류": ((.sent.error // "") + (.inbox.error // ""))}' 2>/dev/null || echo '응답 없음(시간 초과일 수 있음 — 다음 차례에 이어서)')"
+            kind=$(echo "$res" | jq -r '.kind // "?"' 2>/dev/null || echo '?')
+            echo "행사 $n($kind) $part: $(echo "$res" | jq -c '{ok, "보낸": .sent.added, "받은": .inbox.added, "회신체크": .inbox.replied, "오류": ((.sent.error // "") + (.inbox.error // ""))}' 2>/dev/null || echo '응답 없음(시간 초과일 수 있음 — 다음 차례에 이어서)')" | mask
             done
           done <<< "$events"
           echo "행사 ${n}개 처리"
